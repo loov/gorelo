@@ -78,6 +78,18 @@ func TestExtractBuildTag(t *testing.T) {
 			want: "linux && cgo",
 		},
 		{
+			name: "filename reserved GOARCH",
+			path: "foo_sparc64.go",
+			src:  "package p\n",
+			want: "sparc64",
+		},
+		{
+			name: "filename GOOS reserved GOARCH",
+			path: "foo_linux_mips64p32le.go",
+			src:  "package p\n",
+			want: "linux && mips64p32le",
+		},
+		{
 			name: "prefix before first underscore is ignored",
 			path: "linux.go",
 			src:  "package p\n",
