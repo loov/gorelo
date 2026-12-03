@@ -1,0 +1,21 @@
+# Renaming to a predeclared name is allowed when nothing in the package
+# uses the builtin.
+
+Size=cap
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func Size(s []int) int { return len(s) }
+
+func Count(s []int) int { return Size(s) }
+-- golden/a.go --
+package pkg
+
+func cap(s []int) int { return len(s) }
+
+func Count(s []int) int { return cap(s) }

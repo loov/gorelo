@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -179,6 +180,9 @@ func detectConflicts(cc *compileCtx) error {
 		return err
 	}
 	if err := checkLocalCaptures(cc); err != nil {
+		return err
+	}
+	if err := checkFileScopeClashes(cc); err != nil {
 		return err
 	}
 
@@ -1102,6 +1106,94 @@ func checkLocalCaptures(cc *compileCtx) error {
 		}
 	}
 	return nil
+}
+
+// checkFileScopeClashes returns an error when a declaration renamed or
+// moved into a package takes a name that a file of that package imports,
+// which the compiler rejects, or a predeclared name such as len that
+// code in the package uses, which would then refer to the declaration.
+func checkFileScopeClashes(cc *compileCtx) error {
+	ix := cc.ix
+	for _, rr := range cc.resolved {
+		if rr.File == nil || (rr.TargetName == rr.Group.Name && !rr.isCrossPackageMove()) {
+			continue
+		}
+		switch rr.Group.Kind {
+		case mast.ObjectFunc, mast.ObjectConst, mast.ObjectVar, mast.ObjectTypeName:
+		default:
+			continue
+		}
+		if !rr.Group.IsPackageScope() {
+			continue
+		}
+		name := rr.TargetName
+
+		type region struct {
+			file       *ast.File
+			start, end token.Pos
+		}
+		var regions []region
+		for _, path := range sortedKeys(ix.FilesByPath) {
+			f := ix.FilesByPath[path]
+			if filepath.Dir(path) != rr.TargetDir || strings.HasSuffix(f.Syntax.Name.Name, "_test") {
+				continue
+			}
+			for _, imp := range f.Syntax.Imports {
+				impName := packageNameForImport(ix, importPath(imp))
+				if imp.Name != nil {
+					impName = imp.Name.Name
+				}
+				if impName == name {
+					return fmt.Errorf("name collision: %q is also the name of an import in %q",
+						name, path)
+				}
+			}
+			regions = append(regions, region{f.Syntax, f.Syntax.Pos(), f.Syntax.End()})
+		}
+		if types.Universe.Lookup(name) == nil {
+			continue
+		}
+		for _, other := range cc.resolved {
+			s := cc.spans[other]
+			if s != nil && other.TargetDir == rr.TargetDir && other.isCrossPackageMove() {
+				tf := ix.Fset.File(other.File.Syntax.Pos())
+				regions = append(regions, region{other.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End)})
+			}
+		}
+		for _, r := range regions {
+			if use := predeclaredUse(ix, r.file, r.start, r.end, name); use.IsValid() {
+				return fmt.Errorf("name collision: %q would shadow the predeclared %q used at %v",
+					name, name, ix.Fset.Position(use))
+			}
+		}
+	}
+	return nil
+}
+
+// predeclaredUse returns the position of a reference to the predeclared
+// identifier name in [start, end) of file, or token.NoPos. Identifiers
+// that mast links to a declaration are not predeclared references, and
+// neither are selectors.
+func predeclaredUse(ix *mast.Index, file *ast.File, start, end token.Pos, name string) token.Pos {
+	found := token.NoPos
+	selectors := make(map[*ast.Ident]bool)
+	ast.Inspect(file, func(n ast.Node) bool {
+		if found.IsValid() || n == nil || n.End() <= start || n.Pos() >= end {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.ImportSpec:
+			return false
+		case *ast.SelectorExpr:
+			selectors[n.Sel] = true
+		case *ast.Ident:
+			if n.Name == name && n != file.Name && !selectors[n] && n.Pos() >= start && ix.Group(n) == nil {
+				found = n.Pos()
+			}
+		}
+		return true
+	})
+	return found
 }
 
 // existingImportName returns the name under which the file at path

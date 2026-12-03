@@ -1,0 +1,21 @@
+# Error: renaming Format to fmt clashes with the fmt import in b.go,
+# since a name cannot be declared in both the package and a file block.
+
+Format=fmt
+
+@error name collision: "fmt" is also the name of an import in
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func Format() string { return "" }
+-- input/b.go --
+package pkg
+
+import "fmt"
+
+func Print() { fmt.Println(Format()) }

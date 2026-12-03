@@ -1,0 +1,17 @@
+# Error: renaming Size to len declares len at package scope, so the call
+# to the builtin len in Count would refer to Size instead.
+
+Size=len
+
+@error name collision: "len" would shadow the predeclared "len" used at
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func Size(s []int) int { return 0 }
+
+func Count(s []int) int { return Size(s) + len(s) }
