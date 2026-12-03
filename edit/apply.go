@@ -562,6 +562,9 @@ func applyToFile(src []byte, prims []Primitive) ([]byte, error) {
 		if ki.kind != kj.kind {
 			return ki.kind < kj.kind
 		}
+		if ki.length != kj.length {
+			return ki.length > kj.length
+		}
 		return ki.side < kj.side
 	})
 
@@ -598,10 +601,14 @@ func applyToFile(src []byte, prims []Primitive) ([]byte, error) {
 // sortKey is the comparison key used to order primitives within a file
 // during application. Inserts at a boundary come before the
 // Delete/Replace at the same boundary (kind Insert < kind Span), and
-// Side=Before comes before Side=After at the same boundary.
+// Side=Before comes before Side=After at the same boundary. Spans
+// sharing a Start are ordered longest first, so the walk keeps the
+// enclosing span and drops the contained one regardless of insertion
+// order.
 type sortKey struct {
 	offset int
 	kind   int
+	length int
 	side   Side
 }
 
@@ -610,9 +617,9 @@ func primSortKey(prim Primitive) sortKey {
 	case Insert:
 		return sortKey{offset: x.Anchor.Offset, kind: 0, side: x.Side}
 	case Delete:
-		return sortKey{offset: x.Span.Start, kind: 1}
+		return sortKey{offset: x.Span.Start, kind: 1, length: spanArea(x.Span)}
 	case Replace:
-		return sortKey{offset: x.Span.Start, kind: 1}
+		return sortKey{offset: x.Span.Start, kind: 1, length: spanArea(x.Span)}
 	}
 	return sortKey{}
 }
