@@ -185,6 +185,11 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 				continue
 			}
 		}
+		// Ignored helper files (e.g. a "package main" generator) can sit
+		// next to a library; they are not part of this package.
+		if name := f.Name.Name; name != pkg.Name && name != pkg.Name+"_test" {
+			continue
+		}
 
 		parsed = append(parsed, parsedFile{
 			path:     path,
@@ -590,8 +595,13 @@ func discoverPkgName(dir string) string {
 		if e.IsDir() || !isGoFileName(name) || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.PackageClauseOnly)
+		path := filepath.Join(dir, name)
+		src, err := os.ReadFile(path)
+		// "ignore" files are often generators with their own package clause.
+		if err != nil || extractBuildTag(path, src) == "ignore" {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly)
 		if err != nil || f.Name == nil {
 			continue
 		}

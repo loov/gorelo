@@ -88,6 +88,30 @@ func TestLegacyPlusBuildConstraint(t *testing.T) {
 	}
 }
 
+// TestForeignPackageClauseNotAttached verifies that an ignored generator
+// file declaring a different package (package main next to a library) is
+// not attached to the library package.
+func TestForeignPackageClauseNotAttached(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go":         "package m\n\nfunc F() {}\n",
+		"gen.go":       "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+		"p/gen.go":     "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+		"p/p_plan9.go": "package p\n\nfunc P() {}\n",
+	})
+	for _, pkg := range ix.Pkgs {
+		for _, f := range pkg.Files {
+			if f.Syntax.Name.Name != pkg.Name {
+				t.Errorf("%s (package %s) attached to package %s", f.Path, f.Syntax.Name.Name, pkg.Name)
+			}
+		}
+	}
+	if !hasPkg(ix, "m/p") {
+		t.Error("m/p not loaded")
+	}
+	groupAt(t, ix, "p/p_plan9.go", "P", 0)
+}
+
 func hasFile(ix *mast.Index, base string) bool {
 	for _, pkg := range ix.Pkgs {
 		for _, f := range pkg.Files {
