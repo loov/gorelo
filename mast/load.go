@@ -526,35 +526,35 @@ func isGoFileName(name string) bool {
 // It checks //go:build directives, legacy // +build lines (used only when
 // there is no //go:build line) and filename-based constraints.
 func extractBuildTag(path string, src []byte) string {
-	var plusBuild constraint.Expr
-	for line := range strings.SplitSeq(string(src), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if after, ok := strings.CutPrefix(line, "//go:build "); ok {
-			return after
-		}
-		if strings.HasPrefix(line, "package ") {
-			break
-		}
-		if constraint.IsPlusBuild(line) {
-			if e, err := constraint.Parse(line); err == nil {
-				if plusBuild == nil {
-					plusBuild = e
-				} else {
-					plusBuild = &constraint.AndExpr{X: plusBuild, Y: e}
+	// The header is every comment before the package clause, including
+	// /* */ blocks such as license headers.
+	f, _ := parser.ParseFile(token.NewFileSet(), "", src, parser.PackageClauseOnly|parser.ParseComments)
+	if f != nil {
+		var plusBuild constraint.Expr
+		for _, cg := range f.Comments {
+			if cg.Pos() >= f.Package {
+				break
+			}
+			for _, c := range cg.List {
+				if constraint.IsGoBuild(c.Text) {
+					if e, err := constraint.Parse(c.Text); err == nil {
+						return e.String()
+					}
+				}
+				if constraint.IsPlusBuild(c.Text) {
+					if e, err := constraint.Parse(c.Text); err == nil {
+						if plusBuild == nil {
+							plusBuild = e
+						} else {
+							plusBuild = &constraint.AndExpr{X: plusBuild, Y: e}
+						}
+					}
 				}
 			}
-			continue
 		}
-		if strings.HasPrefix(line, "//") || strings.HasPrefix(line, "/*") {
-			continue
+		if plusBuild != nil {
+			return plusBuild.String()
 		}
-		break
-	}
-	if plusBuild != nil {
-		return plusBuild.String()
 	}
 
 	// Check filename-based constraints (e.g., *_linux.go, *_linux_amd64.go).

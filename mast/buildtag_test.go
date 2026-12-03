@@ -66,6 +66,18 @@ func TestExtractBuildTag(t *testing.T) {
 			want: "darwin",
 		},
 		{
+			name: "block comment before directive",
+			path: "foo.go",
+			src:  "/*\nCopyright\n*/\n\n//go:build !integration\n\npackage p\n",
+			want: "!integration",
+		},
+		{
+			name: "directive after package clause",
+			path: "foo.go",
+			src:  "package p\n\n//go:build linux\n",
+			want: "",
+		},
+		{
 			name: "plain test file",
 			path: "foo_test.go",
 			src:  "package p\n",

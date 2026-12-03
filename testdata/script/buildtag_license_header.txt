@@ -1,0 +1,38 @@
+# A //go:build line after a /* */ license header still constrains the
+# file, so both variants of cfg are renamed.
+exec gorelo apply 'cfg.F=G'
+grep 'G int' a.go
+grep 'G int' a_int.go
+grep 'c.G' use.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+/*
+Copyright
+*/
+
+//go:build !integration
+
+package m
+
+type cfg struct{ F int }
+-- a_int.go --
+/*
+Copyright
+*/
+
+//go:build integration
+
+package m
+
+type cfg struct{ F int }
+-- use.go --
+package m
+
+func use() int {
+	c := cfg{F: 1}
+	return c.F
+}
