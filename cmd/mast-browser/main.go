@@ -11,6 +11,7 @@ import (
 	"html"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -186,6 +187,7 @@ func run(dir, listen, cpuprofile string) (err error) {
 
 	srv := &http.Server{
 		Addr:              listen,
+		Handler:           localHostOnly(http.DefaultServeMux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		// WriteTimeout is generous so large file responses can finish.
@@ -590,6 +592,23 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 	// Encode errors after headers are sent mean the client went away,
 	// which is not actionable on a local dev server.
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// localHostOnly rejects requests whose Host header is not a loopback
+// name, so a DNS-rebinding page cannot read source through the browser.
+func localHostOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		switch host {
+		case "localhost", "127.0.0.1", "::1", "[::1]":
+			next.ServeHTTP(w, r)
+		default:
+			http.Error(w, "forbidden host", http.StatusForbidden)
+		}
+	})
 }
 
 // utf16Len returns the length of s in UTF-16 code units, which is how
