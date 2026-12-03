@@ -93,6 +93,13 @@ Type.Method=!newFn                   # detach and rename
 Type.Method=! -> util.go             # detach and move
 ```
 
+Remove (refused while references remain; a type takes its methods):
+
+```
+Helper=-                             # delete a declaration
+Type.Method=-                        # delete a method
+```
+
 Move a whole file (preserves declaration order and doc comments; the
 destination must not exist):
 

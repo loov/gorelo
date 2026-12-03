@@ -129,6 +129,19 @@ Server.Start=!startServer         # detach and rename to startServer
 Server.Start=! -> util.go         # detach and move
 ```
 
+### Removing declarations
+
+Remove a declaration with `=-`:
+
+```
+Helper=-
+Server.debug=-
+```
+
+Removing a type also removes its methods. Gorelo refuses the removal
+while code that stays still refers to the declaration. It cannot see a
+method that is only needed to satisfy an interface.
+
 ### Moving whole files
 
 Point the arrow from a `.go` source path to a `.go` destination path to

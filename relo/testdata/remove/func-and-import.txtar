@@ -1,0 +1,28 @@
+# Removing a function drops its doc comment and the import only it used.
+
+Helper=-
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Helper is unused.
+func Helper() string { return fmt.Sprint(1) }
+
+func Keep() string { return strings.ToUpper("a") }
+-- golden/a.go --
+package pkg
+
+import (
+	"strings"
+)
+
+func Keep() string { return strings.ToUpper("a") }

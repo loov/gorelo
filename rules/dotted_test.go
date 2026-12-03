@@ -32,6 +32,9 @@ func TestParseItemDotted(t *testing.T) {
 		{"gopkg.in/yaml.v3.Node#Kind", Item{Source: "gopkg.in/yaml.v3", Name: "Node", Field: "Kind"}},
 		{"Server#opts", Item{Name: "Server", Field: "opts"}},
 		{"server.go", Item{Source: "server.go", IsFileMove: true}},
+		{"Helper=-", Item{Name: "Helper", Remove: true}},
+		{"Server.Start=-", Item{Name: "Server", Field: "Start", Remove: true}},
+		{"./util.Helper=-", Item{Source: "./util", Name: "Helper", Remove: true}},
 	}
 	for _, tt := range tests {
 		got, err := ParseItem(tt.tok)

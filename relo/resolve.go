@@ -275,7 +275,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				// has to take them along, since methods must live in the
 				// type's package, and tests elsewhere may still call them,
 				// so they go to the target file with a warning.
-				if isTestFile(file.Path) && !isTestFile(typeRelo.TargetFile) {
+				if isTestFile(file.Path) && !isTestFile(typeRelo.TargetFile) && !isRemoval(typeRelo) {
 					if filepath.Dir(file.Path) == typeRelo.TargetDir {
 						continue
 					}
@@ -336,7 +336,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 
 	// Warn about orphaned methods.
 	for _, rr := range resolved {
-		if rr.Group.Kind != mast.ObjectMethod || !rr.isCrossFileMove() {
+		if rr.Group.Kind != mast.ObjectMethod || !rr.isCrossFileMove() || isRemoval(rr) {
 			continue
 		}
 		// Find the receiver type name from the method's function decl.

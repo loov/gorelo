@@ -91,6 +91,16 @@
 // "#" may be written in place of the first "." (ServerOptions#Listen).
 // It is only needed after some package sources; see below.
 //
+// # Removing declarations
+//
+// Use =- to delete a declaration, or a method of a type:
+//
+//	Helper=-
+//	Server.debug=-
+//
+// Removing a type also removes its methods. The removal is refused
+// while code that stays refers to the declaration.
+//
 // # Attaching and detaching methods
 //
 // A top-level function can be turned into a method on a type by

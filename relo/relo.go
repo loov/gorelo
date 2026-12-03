@@ -16,6 +16,7 @@ type Relo struct {
 	Rename   string     // new name; empty = keep original
 	Detach   bool       // convert method to standalone function
 	MethodOf string     // convert function to method on this type
+	Remove   bool       // delete the declaration; refused while references remain
 }
 
 // FileMove describes a whole-file relocation. Every top-level declaration in
@@ -100,6 +101,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	if err != nil {
 		return nil, err
 	}
+	if err := prepareRemovals(ix, userRelos); err != nil {
+		return nil, err
+	}
 	expanded, fmInfos, err := expandFileMoves(ix, fileMoves, userRelos)
 	if err != nil {
 		return nil, err
@@ -129,6 +133,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 		return nil, err
 	}
 	cc.spans = spans
+	if err := checkRemovals(cc); err != nil {
+		return nil, err
+	}
 
 	// Phase 4-5: check build constraints and detect conflicts.
 	checkConstraints(cc)
@@ -173,6 +180,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	if err := checkImportCycles(cc); err != nil {
 		return nil, err
 	}
+	dropRemovedFiles(cc.plan)
 
 	return cc.plan, nil
 }

@@ -26,6 +26,7 @@ type Item struct {
 	Field       string // optional field path (e.g. "Listen", "Limits.min")
 	FieldRename string // optional new field name
 	Detach      bool   // convert method to standalone function (Type.Name=!newName)
+	Remove      bool   // delete the declaration (Name=- or Type.Method=-)
 	MethodOf    string // convert function to method on this type (name=Type.Method)
 	IsFileMove  bool   // the item is a whole-file move; Source holds the source path
 }

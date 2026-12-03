@@ -145,6 +145,9 @@ Rule syntax:
   Type.Method=!newFn                   # detach and rename
   Type.Method=! -> util.go             # detach and move
 
+  Helper=-                             # remove a declaration
+  Type.Method=-                        # remove a method
+
   file.go:Server -> target.go          # disambiguate by source file
   ./pkg.Name -> target.go              # disambiguate by relative package
   ./pkg.Type.Field=NewField            # field or method behind a package

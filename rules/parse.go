@@ -199,6 +199,8 @@ func validateNames(item Item, tok string) error {
 //	[source:]Type.field=new              field rename
 //	[source:]Type.method=!               detach method (keep name)
 //	[source:]Type.method=!new            detach method and rename
+//	[source:]name=-                      remove declaration
+//	[source:]Type.method=-               remove method
 //	package.name[...]                    package-qualified form of any above
 //
 // "#" may replace the first "." after the type name. After a package
@@ -300,7 +302,9 @@ func ParseItem(tok string) (Item, error) {
 		if strings.HasPrefix(rhs, "!") {
 			return Item{}, fmt.Errorf("'=!' only valid after a method reference in %q", tok)
 		}
-		if typ, method, ok := strings.Cut(rhs, "#"); ok {
+		if rhs == "-" {
+			item.Remove = true
+		} else if typ, method, ok := strings.Cut(rhs, "#"); ok {
 			// Attach: fn=Type#Method.
 			item.MethodOf = typ
 			item.Rename = method
@@ -327,7 +331,9 @@ func ParseItem(tok string) (Item, error) {
 		if item.Field == "" {
 			return Item{}, fmt.Errorf("missing field name before '=' in %q", tok)
 		}
-		if strings.HasPrefix(rhs, "!") {
+		if rhs == "-" {
+			item.Remove = true
+		} else if strings.HasPrefix(rhs, "!") {
 			item.Detach = true
 			item.FieldRename = rhs[1:]
 			if strings.ContainsAny(item.FieldRename, "#=") {

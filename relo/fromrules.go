@@ -71,6 +71,9 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 					if len(locals) == 0 {
 						return nil, nil, fmt.Errorf("could not find field %q in struct %q", item.Field, item.Name)
 					}
+					if item.Remove {
+						return nil, nil, fmt.Errorf("local %q in %q cannot be removed", locals[0].Name, item.Name)
+					}
 					if rule.Dest != "" && item.FieldRename == "" {
 						return nil, nil, fmt.Errorf("local %q in %q cannot be moved, only renamed", locals[0].Name, item.Name)
 					}
@@ -81,6 +84,7 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				}
 				r.Ident = id
 				r.Rename = item.FieldRename
+				r.Remove = item.Remove
 
 			default:
 				id := ix.FindDef(item.Name, source)
@@ -93,8 +97,12 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				}
 				r.Ident = id
 				r.Rename = item.Rename
+				r.Remove = item.Remove
 			}
 
+			if r.Remove && rule.Dest != "" {
+				return nil, nil, fmt.Errorf("%q cannot be both removed and moved to %q", item.Name, rule.Dest)
+			}
 			if rule.Dest != "" {
 				// Fields cannot be moved, only renamed. Skip MoveTo
 				// for field renames so they work inside <- / -> blocks.
