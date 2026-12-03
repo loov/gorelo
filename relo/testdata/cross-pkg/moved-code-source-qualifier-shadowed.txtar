@@ -1,0 +1,34 @@
+# Moved code has a local variable named like the source package. The
+# reference to a symbol staying in the source package must use an
+# import alias that the local does not shadow.
+
+F -> b/b.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func F() int {
+	a := 1
+	return a + G()
+}
+
+func G() int { return 1 }
+-- golden/a/a.go --
+package a
+
+func G() int { return 1 }
+-- golden/b/b.go --
+package b
+
+import (
+	ma "example.com/m/a"
+)
+
+func F() int {
+	a := 1
+	return a + ma.G()
+}

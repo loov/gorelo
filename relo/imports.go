@@ -25,6 +25,11 @@ type importChange struct {
 	// used maps local name → import path for all entries in Existing and Add.
 	// Maintained incrementally by loadExistingImports and addImportEntry.
 	used map[string]string
+
+	// reserved holds identifiers declared or referenced in the file (or
+	// declared at package scope) that a new import must not be named
+	// after, since they would shadow or clash with it.
+	reserved map[string]bool
 }
 
 // importEntry is a single import to add.
@@ -91,19 +96,23 @@ func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry import
 	}
 
 	desired := importEntryLocalName(entry)
-	if owner, exists := ic.used[desired]; exists {
-		if owner == entry.Path {
-			return desired // already imported (existing or queued)
-		}
+	if owner, exists := ic.used[desired]; exists && owner == entry.Path {
+		return desired // already imported (existing or queued)
+	}
+	taken := func(name string) bool {
+		_, used := ic.used[name]
+		return used || ic.reserved[name]
+	}
+	if taken(desired) {
 		alias := parentPrefixedName(entry.Path)
 		if alias == "" || alias == desired {
 			alias = desired
 		}
-		if _, taken := ic.used[alias]; taken {
+		if taken(alias) {
 			base := alias
 			for i := 2; ; i++ {
 				alias = base + strconv.Itoa(i)
-				if _, taken := ic.used[alias]; !taken {
+				if !taken(alias) {
 					break
 				}
 			}
@@ -155,13 +164,26 @@ func loadExistingImports(ic *importChange, ix *mast.Index, filePath string) {
 	if ic.used == nil {
 		ic.used = make(map[string]string)
 	}
+	if ic.reserved == nil {
+		ic.reserved = make(map[string]bool)
+	}
 	if ix == nil {
 		return
 	}
 	file := ix.FilesByPath[filePath]
+	pkg := findPkgForDir(ix, filepath.Dir(filePath))
+	if file != nil {
+		pkg = file.Pkg
+	}
+	if pkg != nil {
+		for _, f := range pkg.Files {
+			reservePackageScopeNames(ic.reserved, f.Syntax)
+		}
+	}
 	if file == nil {
 		return
 	}
+	reserveNamesInRange(ic.reserved, ix, file.Syntax, file.Syntax.Pos(), file.Syntax.End())
 	for _, imp := range file.Syntax.Imports {
 		impPath := importPath(imp)
 		ie := importEntry{Path: impPath}
@@ -171,6 +193,73 @@ func loadExistingImports(ic *importChange, ix *mast.Index, filePath string) {
 		ic.Existing = append(ic.Existing, ie)
 		ic.used[importEntryLocalName(ie)] = impPath
 	}
+}
+
+// reserveSpanNames reserves the identifiers in [start, end) of file
+// for imports added to filePath. Code moved into filePath brings its
+// local names along, and a new import must not be shadowed by them.
+func reserveSpanNames(is *importSet, ix *mast.Index, filePath string, file *ast.File, start, end token.Pos) {
+	ic := is.ensureFile(filePath)
+	loadExistingImports(ic, ix, filePath)
+	reserveNamesInRange(ic.reserved, ix, file, start, end)
+}
+
+// reservePackageScopeNames adds the names of top-level declarations in
+// file to reserved. An import may not share a name with them.
+func reservePackageScopeNames(reserved map[string]bool, file *ast.File) {
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				reserved[d.Name.Name] = true
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch sp := spec.(type) {
+				case *ast.TypeSpec:
+					reserved[sp.Name.Name] = true
+				case *ast.ValueSpec:
+					for _, n := range sp.Names {
+						reserved[n.Name] = true
+					}
+				}
+			}
+		}
+	}
+}
+
+// reserveNamesInRange adds to reserved the names of identifiers in
+// [start, end) of file that denote types, functions, variables or
+// constants, excluding selectors. This over-approximates the names in
+// scope at any use site in the range: a local declared anywhere in it
+// is reserved, which at worst gives an import an unnecessary alias.
+func reserveNamesInRange(reserved map[string]bool, ix *mast.Index, file *ast.File, start, end token.Pos) {
+	selectors := make(map[*ast.Ident]bool)
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil || n.End() <= start || n.Pos() >= end {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.ImportSpec:
+			return false
+		case *ast.SelectorExpr:
+			selectors[n.Sel] = true
+		case *ast.Ident:
+			if selectors[n] || n.Pos() < start || n.End() > end {
+				return true
+			}
+			grp := ix.Group(n)
+			if grp == nil {
+				return true
+			}
+			switch grp.Kind {
+			case mast.ObjectPackageName, mast.ObjectLabel, mast.ObjectField, mast.ObjectMethod:
+				return true
+			}
+			reserved[n.Name] = true
+		}
+		return true
+	})
 }
 
 // importEntryLocalName returns the local name an import entry will be

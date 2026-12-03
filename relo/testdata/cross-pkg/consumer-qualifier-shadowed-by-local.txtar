@@ -1,0 +1,38 @@
+# The consumer has a local variable named like the target package at
+# the use site. The import must get an alias so the new qualifier is
+# not shadowed.
+
+X -> b/x.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func X() int { return 1 }
+-- input/c/c.go --
+package c
+
+import "example.com/m/a"
+
+func F() int {
+	b := 2
+	return b + a.X()
+}
+-- golden/b/x.go --
+package b
+
+func X() int { return 1 }
+-- golden/c/c.go --
+package c
+
+import (
+	mb "example.com/m/b"
+)
+
+func F() int {
+	b := 2
+	return b + mb.X()
+}

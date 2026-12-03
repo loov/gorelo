@@ -138,6 +138,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 
 	// Phase 7: import changes accumulate into cc.imports.
 	cc.imports = &importSet{byFile: make(map[string]*importChange)}
+	reserveMovedNames(cc)
 	warnNontransferableImports(cc)
 
 	// Phase 7a: compute detach/attach structural edits.
@@ -159,6 +160,23 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	assemble(cc)
 
 	return cc.plan, nil
+}
+
+// reserveMovedNames reserves the identifiers of every cross-file moved
+// span in its target file before any import is registered there, so
+// that no import alias is chosen that the moved code would shadow.
+func reserveMovedNames(cc *compileCtx) {
+	for _, rr := range cc.resolved {
+		if !rr.isCrossFileMove() || rr.File == nil {
+			continue
+		}
+		s := cc.spans[rr]
+		if s == nil {
+			continue
+		}
+		tf := cc.ix.Fset.File(rr.File.Syntax.Pos())
+		reserveSpanNames(cc.imports, cc.ix, rr.TargetFile, rr.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End))
+	}
 }
 
 // qualifyEdit describes how to qualify a reference to a group that is
