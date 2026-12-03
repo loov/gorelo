@@ -1,0 +1,27 @@
+# Run from a subdirectory, gorelo still loads the whole module, so a
+# rename reaches importers outside the working directory. Rule paths
+# resolve against the working directory.
+cd sub
+exec gorelo apply 'Sub=Sub2'
+cd ..
+grep 'sub\.Sub2\(\)' main.go
+
+cd sub
+exec gorelo apply 'sub.go:Sub2 -> moved.go'
+exists moved.go
+! exists sub.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.go --
+package main
+
+import "example.com/m/sub"
+
+func main() { sub.Sub() }
+-- sub/sub.go --
+package sub
+
+func Sub() {}

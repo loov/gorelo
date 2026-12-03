@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/zeebo/clingy"
 
@@ -42,8 +45,11 @@ func run() int {
 	return 0
 }
 
-// loadIndex loads all packages under the working directory and returns the
-// index together with the absolute working directory.
+// loadIndex loads every package of the module that holds the working
+// directory, or of every module in its go.work workspace, and returns the
+// index together with the absolute working directory. Loading from the root
+// lets a rename reach importers outside the working directory; relative
+// paths in rules and arguments still resolve against the working directory.
 //
 // A working directory reached through a symlink is resolved first and
 // published as PWD, so os.Getwd, filepath.Abs (used here and in relo) and the
@@ -61,11 +67,74 @@ func loadIndex() (*mast.Index, string, error) {
 	if err := os.Setenv("PWD", dir); err != nil {
 		return nil, "", fmt.Errorf("resolving working directory: %w", err)
 	}
-	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	root, patterns, err := loadRoot(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	ix, err := mast.Load(&mast.Config{Dir: root}, patterns...)
 	if err != nil {
 		return nil, "", fmt.Errorf("loading packages: %w", err)
 	}
+	if len(ix.Pkgs) == 0 {
+		return nil, "", fmt.Errorf("no Go packages found in %s", root)
+	}
 	return ix, dir, nil
+}
+
+// loadRoot returns the directory to load packages from and the patterns
+// that cover the build: the workspace root and each of its modules when
+// go.work is in effect, otherwise the main module's root. Outside any
+// module it falls back to dir itself.
+func loadRoot(dir string) (string, []string, error) {
+	out, err := goCmd(dir, "env", "GOWORK", "GOMOD")
+	if err != nil {
+		return "", nil, err
+	}
+	gowork, gomod, _ := strings.Cut(out, "\n")
+	if gowork == "" || gowork == "off" {
+		if gomod == "" || gomod == os.DevNull {
+			return dir, []string{"./..."}, nil
+		}
+		root, err := filepath.EvalSymlinks(filepath.Dir(gomod))
+		if err != nil {
+			return "", nil, fmt.Errorf("resolving module root: %w", err)
+		}
+		return root, []string{"./..."}, nil
+	}
+
+	root, err := filepath.EvalSymlinks(filepath.Dir(gowork))
+	if err != nil {
+		return "", nil, fmt.Errorf("resolving workspace root: %w", err)
+	}
+	out, err = goCmd(root, "list", "-m", "-f", "{{.Dir}}")
+	if err != nil {
+		return "", nil, err
+	}
+	var patterns []string
+	for _, modDir := range strings.Fields(out) {
+		if d, err := filepath.EvalSymlinks(modDir); err == nil {
+			modDir = d
+		}
+		rel, err := filepath.Rel(root, modDir)
+		if err != nil {
+			return "", nil, fmt.Errorf("resolving workspace module %s: %w", modDir, err)
+		}
+		patterns = append(patterns, "./"+filepath.ToSlash(rel)+"/...")
+	}
+	return root, patterns, nil
+}
+
+// goCmd runs the go command in dir and returns its trimmed output.
+func goCmd(dir string, args ...string) (string, error) {
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("go %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 type cmdHelp struct{}

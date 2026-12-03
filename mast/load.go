@@ -94,45 +94,46 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	// directory entirely. Walk the filesystem to find these directories and
 	// load them manually.
 	if cfg.Dir != "" {
-		var modPath, modDir string
+		// The walk skips nested modules, so each loaded module that
+		// does not hold cfg.Dir (a go.work member) gets a walk of its own.
+		roots := []string{cfg.Dir}
 		for _, pkg := range initial {
-			if pkg.Module != nil && pkg.Module.Dir != "" {
-				modPath = pkg.Module.Path
-				modDir = pkg.Module.Dir
-				break
+			if m := pkg.Module; m != nil && m.Dir != "" && !slices.Contains(roots, m.Dir) && !isWithin(cfg.Dir, m.Dir) {
+				roots = append(roots, m.Dir)
 			}
 		}
-		if modDir == "" {
-			modPath, modDir = readModulePath(cfg.Dir)
+		var missed []string
+		for _, root := range roots {
+			missed = append(missed, discoverMissedDirs(root, loadedDirs)...)
 		}
-
-		if modDir != "" {
-			missed := discoverMissedDirs(cfg.Dir, loadedDirs)
-			for _, dir := range missed {
-				rel, err := filepath.Rel(modDir, dir)
-				if err != nil {
-					continue
-				}
-				pkgPath := modPath
-				if rel != "." {
-					pkgPath = modPath + "/" + filepath.ToSlash(rel)
-				}
-
-				name := discoverPkgName(dir)
-				if name == "" {
-					continue
-				}
-
-				synth := &packages.Package{
-					PkgPath: pkgPath,
-					Name:    name,
-					GoFiles: []string{filepath.Join(dir, "_.go")},
-				}
-
-				pkgs, errs := loadPackage(ix, synth, pkgsCfg, depPkgs)
-				ix.Pkgs = append(ix.Pkgs, pkgs...)
-				ix.Errors = append(ix.Errors, errs...)
+		for _, dir := range missed {
+			modPath, modDir := readModulePath(dir)
+			if modDir == "" {
+				continue
 			}
+			rel, err := filepath.Rel(modDir, dir)
+			if err != nil {
+				continue
+			}
+			pkgPath := modPath
+			if rel != "." {
+				pkgPath = modPath + "/" + filepath.ToSlash(rel)
+			}
+
+			name := discoverPkgName(dir)
+			if name == "" {
+				continue
+			}
+
+			synth := &packages.Package{
+				PkgPath: pkgPath,
+				Name:    name,
+				GoFiles: []string{filepath.Join(dir, "_.go")},
+			}
+
+			pkgs, errs := loadPackage(ix, synth, pkgsCfg, depPkgs)
+			ix.Pkgs = append(ix.Pkgs, pkgs...)
+			ix.Errors = append(ix.Errors, errs...)
 		}
 	}
 
@@ -774,6 +775,12 @@ func ReadModulePath(dir string) string {
 		}
 	}
 	return ""
+}
+
+// isWithin reports whether path is dir or lies below it.
+func isWithin(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // readModulePath reads the module path and directory from the go.mod file

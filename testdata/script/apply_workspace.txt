@@ -1,0 +1,35 @@
+# In a go.work workspace gorelo loads every member module, so a rename
+# in one module updates the others that import it, whether run from the
+# member module or from the workspace root.
+cd a
+exec gorelo apply 'F=F2'
+cd ..
+grep 'a\.F2\(\)' b/b.go
+
+exec gorelo apply './a.F2=F3'
+grep 'a\.F3\(\)' b/b.go
+grep 'func F3' a/a.go
+
+-- go.work --
+go 1.21
+
+use ./a
+use ./b
+-- a/go.mod --
+module example.com/a
+
+go 1.21
+-- a/a.go --
+package a
+
+func F() {}
+-- b/go.mod --
+module example.com/b
+
+go 1.21
+-- b/b.go --
+package b
+
+import "example.com/a"
+
+func G() { a.F() }

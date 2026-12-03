@@ -214,6 +214,12 @@ test files and platform-specific variants like `_linux.go`, `_windows.go`)
 and type-checks each build-constraint group. This lets it track identifiers
 across all platforms in a single run.
 
+Gorelo loads every package of the module that holds the working
+directory, or every module of the `go.work` workspace when one is in
+effect, so running it from a subdirectory still updates importers
+elsewhere. File paths and `./pkg` qualifiers in rules resolve against
+the working directory.
+
 The compilation pipeline:
 
 1. Parse rules into relocation instructions
