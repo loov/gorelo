@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,7 +44,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		groupsByKey:  map[objectKey]*Group{},
 		universeUses: map[*ast.Ident]bool{},
 		methodSels:   map[*ast.Ident]*MethodSel{},
-		passes:       map[string][]checkedPass{},
+		passes:       map[string][]*checkedPass{},
 	}
 
 	// Step 1: Load packages via go/packages to get dependency type info.
@@ -317,29 +318,19 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 // typeCheckFiles partitions files by build constraints and type-checks
 // each partition under the given package path and name.
 func typeCheckFiles(ix *Index, files []parsedFile, fileMap map[*ast.File]*File, pkgPath, pkgName string, depPkgs map[string]*types.Package) {
-	sets := partitionFiles(files)
-
-	for _, set := range sets {
-		astFiles := make([]*ast.File, len(set))
-		for i, pf := range set {
+	for _, set := range partitionFiles(files) {
+		astFiles := make([]*ast.File, len(set.files))
+		for i, pf := range set.files {
 			astFiles[i] = pf.syntax
 		}
-		// Separate passes each end with their own tag group.
-		tag := ""
-		if len(sets) > 1 {
-			tag = set[len(set)-1].buildTag
-		}
-
 		tpkg, info := checkPass(ix, astFiles, fileMap, pkgPath, pkgName, func(path string) *types.Package {
 			return depPkgs[path]
 		})
-		ix.passes[pkgPath] = append(ix.passes[pkgPath], checkedPass{tag: tag, pkg: tpkg})
-		if hasUnresolvedSelectors(astFiles, info) {
-			ix.rechecks = append(ix.rechecks, recheck{
-				files: astFiles, fileMap: fileMap,
-				pkgPath: pkgPath, pkgName: pkgName, tag: tag,
-			})
-		}
+		ix.passes[pkgPath] = append(ix.passes[pkgPath], &checkedPass{
+			cfgs: set.cfgs, files: astFiles, fileMap: fileMap,
+			pkgPath: pkgPath, pkgName: pkgName, pkg: tpkg,
+			unresolved: hasUnresolvedSelectors(astFiles, info),
+		})
 	}
 }
 
@@ -369,18 +360,49 @@ func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkg
 	return tpkg, info
 }
 
-// checkedPass is the package one build-tag pass produced.
+// checkedPass is one type-check of a set of a package's files.
 type checkedPass struct {
-	tag string // the pass's tag group, or "" for a single pass of all files
-	pkg *types.Package
+	cfgs       []*buildConfig // the configurations selecting these files; nil for all
+	files      []*ast.File
+	fileMap    map[*ast.File]*File
+	pkgPath    string
+	pkgName    string
+	pkg        *types.Package
+	unresolved bool // left a selector or composite literal key unresolved
+
+	byPlatform map[string][]*buildConfig // cfgs by "goos/goarch", built on demand
 }
 
-// recheck is a pass that left selectors unresolved.
-type recheck struct {
-	files            []*ast.File
-	fileMap          map[*ast.File]*File
-	pkgPath, pkgName string
-	tag              string
+// covers reports whether the pass covers a configuration matching c.
+func (p *checkedPass) covers(c *buildConfig) bool {
+	if p.cfgs == nil {
+		return true
+	}
+	if p.byPlatform == nil {
+		p.byPlatform = map[string][]*buildConfig{}
+		for _, cfg := range p.cfgs {
+			k := cfg.goos + "/" + cfg.goarch
+			p.byPlatform[k] = append(p.byPlatform[k], cfg)
+		}
+	}
+	for _, cfg := range p.byPlatform[c.goos+"/"+c.goarch] {
+		if cfg.matches(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// passFor returns the pass covering c, or the first pass.
+func passFor(passes []*checkedPass, c *buildConfig) *checkedPass {
+	if c != nil {
+		for _, p := range passes {
+			if p.covers(c) {
+				return p
+			}
+		}
+	}
+	return passes[0]
 }
 
 // hasUnresolvedSelectors reports whether a pass left a selector or a
@@ -418,60 +440,75 @@ func hasUnresolvedSelectors(files []*ast.File, info *types.Info) bool {
 // Only direct imports are replaced: a type reached through a further
 // module package still has its host-platform method set.
 func recheckPasses(ix *Index, depPkgs map[string]*types.Package) {
-	for _, r := range ix.rechecks {
-		var imported []string
-		for _, f := range r.files {
-			for _, spec := range f.Imports {
-				path := strings.Trim(spec.Path.Value, `"`)
-				if len(ix.passes[path]) > 0 && path != r.pkgPath && !slices.Contains(imported, path) {
-					imported = append(imported, path)
-				}
+	for _, path := range slices.Sorted(maps.Keys(ix.passes)) {
+		for _, p := range ix.passes[path] {
+			if !p.unresolved {
+				continue
 			}
-		}
-		if len(imported) == 0 {
-			continue
-		}
-
-		// A tagged pass uses the imports' passes for the same tag. A pass
-		// of all files runs once per tag of the imports' passes, so each
-		// file sees its own platform's declarations.
-		variants := []string{r.tag}
-		if r.tag == "" {
-			for _, path := range imported {
-				if passes := ix.passes[path]; len(passes) > 1 {
-					for _, p := range passes {
-						if !slices.Contains(variants, p.tag) {
-							variants = append(variants, p.tag)
-						}
-					}
-				}
+			if imported := moduleImports(ix.passes, p); len(imported) > 0 {
+				recheck(ix, p, imported, depPkgs)
 			}
-			if len(variants) > 1 {
-				variants = variants[1:]
-			}
-		}
-
-		for _, tag := range variants {
-			checkPass(ix, r.files, r.fileMap, r.pkgPath, r.pkgName, func(path string) *types.Package {
-				if slices.Contains(imported, path) {
-					return passForTag(ix.passes[path], tag)
-				}
-				return depPkgs[path]
-			})
 		}
 	}
-	ix.rechecks = nil
 	ix.passes = nil
 }
 
-// passForTag returns the pass matching tag, or the first pass.
-func passForTag(passes []checkedPass, tag string) *types.Package {
-	for _, p := range passes {
-		if p.tag == tag {
-			return p.pkg
+// recheck repeats p importing the imported packages' own passes. Each
+// configuration p covers uses the passes covering it; a pass of all
+// files takes the configurations of the imports' passes, so each file
+// sees its own platform's declarations. p runs once per distinct choice.
+func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*types.Package) {
+	cfgs := p.cfgs
+	if cfgs == nil {
+		for _, path := range imported {
+			for _, q := range ix.passes[path] {
+				cfgs = append(cfgs, q.cfgs...)
+			}
 		}
 	}
-	return passes[0].pkg
+	if len(cfgs) == 0 {
+		cfgs = []*buildConfig{nil}
+	}
+
+	var variants []map[string]*types.Package
+	seen := map[string]bool{}
+	for _, c := range cfgs {
+		chosen := map[string]*types.Package{}
+		var key strings.Builder
+		for _, path := range imported {
+			q := passFor(ix.passes[path], c)
+			chosen[path] = q.pkg
+			fmt.Fprintf(&key, "%p,", q)
+		}
+		if !seen[key.String()] {
+			seen[key.String()] = true
+			variants = append(variants, chosen)
+		}
+	}
+
+	for _, chosen := range variants {
+		checkPass(ix, p.files, p.fileMap, p.pkgPath, p.pkgName, func(path string) *types.Package {
+			if pkg, ok := chosen[path]; ok {
+				return pkg
+			}
+			return depPkgs[path]
+		})
+	}
+}
+
+// moduleImports returns the paths p's files import that mast loaded
+// itself, other than p's own package.
+func moduleImports(passes map[string][]*checkedPass, p *checkedPass) []string {
+	var imported []string
+	for _, f := range p.files {
+		for _, spec := range f.Imports {
+			path := strings.Trim(spec.Path.Value, `"`)
+			if len(passes[path]) > 0 && path != p.pkgPath && !slices.Contains(imported, path) {
+				imported = append(imported, path)
+			}
+		}
+	}
+	return imported
 }
 
 // importerFunc adapts a function to the types.Importer interface.
@@ -614,7 +651,12 @@ func filenameConstraint(name string) constraint.Expr {
 }
 
 // partitionFiles groups files into sets that can be type-checked together.
-func partitionFiles(files []parsedFile) [][]parsedFile {
+//
+// When tag groups declare the same name, the files cannot all be checked
+// at once. Each set is then the files one concrete build configuration
+// selects, as the go tool would build them, so every file is checked
+// with each file it compiles with.
+func partitionFiles(files []parsedFile) []fileSet {
 	var unconstrained []parsedFile
 	tagGroups := map[string][]parsedFile{}
 	var tagOrder []string
@@ -632,31 +674,184 @@ func partitionFiles(files []parsedFile) [][]parsedFile {
 
 	if len(tagGroups) == 0 {
 		if len(unconstrained) > 0 {
-			return [][]parsedFile{unconstrained}
+			return []fileSet{{files: unconstrained}}
 		}
 		return nil
 	}
 
-	// Check if constrained files conflict (define same top-level names).
-	if hasConflictingDefinitions(tagGroups, tagOrder) {
-		// One pass per tag group, each including unconstrained files.
-		sets := make([][]parsedFile, 0, len(tagOrder))
+	if !hasConflictingDefinitions(tagGroups, tagOrder) {
+		all := make([]parsedFile, 0, len(files))
+		all = append(all, unconstrained...)
 		for _, tag := range tagOrder {
-			set := make([]parsedFile, 0, len(unconstrained)+len(tagGroups[tag]))
-			set = append(set, unconstrained...)
-			set = append(set, tagGroups[tag]...)
-			sets = append(sets, set)
+			all = append(all, tagGroups[tag]...)
+		}
+		return []fileSet{{files: all}}
+	}
+
+	exprs := make([]constraint.Expr, len(tagOrder))
+	var custom []string
+	for i, tag := range tagOrder {
+		e, err := constraint.Parse("//go:build " + tag)
+		if err != nil {
+			e = &constraint.TagExpr{Tag: tag}
+		}
+		exprs[i] = e
+		collectCustomTags(e, &custom)
+	}
+
+	withTags := func(tags []int) fileSet {
+		set := slices.Clone(unconstrained)
+		for _, i := range tags {
+			set = append(set, tagGroups[tagOrder[i]]...)
+		}
+		return fileSet{files: set}
+	}
+
+	if len(custom) > maxCustomTags {
+		// Too many combinations to enumerate: check each tag group with
+		// the unconstrained files only. resolveUntracked links what this
+		// leaves unresolved by name.
+		sets := make([]fileSet, len(tagOrder))
+		for i := range tagOrder {
+			sets[i] = withTags([]int{i})
 		}
 		return sets
 	}
 
-	// No conflicts — all files together.
-	all := make([]parsedFile, 0, len(files))
-	all = append(all, unconstrained...)
-	for _, tag := range tagOrder {
-		all = append(all, tagGroups[tag]...)
+	// Group the configurations by the tag groups they select.
+	type selection struct {
+		tags []int
+		cfgs []*buildConfig
 	}
-	return [][]parsedFile{all}
+	var selections []*selection
+	byKey := map[string]*selection{}
+	selected := make([]bool, len(tagOrder))
+	key := make([]byte, len(tagOrder))
+	for _, goos := range slices.Sorted(maps.Keys(knownGOOS)) {
+		for _, goarch := range slices.Sorted(maps.Keys(knownGOARCH)) {
+			for mask := range 1 << len(custom) {
+				cfg := &buildConfig{goos: goos, goarch: goarch, tags: make(map[string]bool, len(custom))}
+				for i, tag := range custom {
+					cfg.tags[tag] = mask&(1<<i) != 0
+				}
+				var tags []int
+				for i, e := range exprs {
+					key[i] = '0'
+					if e.Eval(cfg.has) {
+						key[i] = '1'
+						tags = append(tags, i)
+						selected[i] = true
+					}
+				}
+				s := byKey[string(key)]
+				if s == nil {
+					s = &selection{tags: tags}
+					byKey[string(key)] = s
+					selections = append(selections, s)
+				}
+				s.cfgs = append(s.cfgs, cfg)
+			}
+		}
+	}
+
+	// A selection inside another one adds nothing: the larger set checks
+	// the same files with more of their neighbours.
+	var sets []fileSet
+	for _, s := range selections {
+		subsumed := slices.ContainsFunc(selections, func(o *selection) bool {
+			return len(o.tags) > len(s.tags) && isSubset(s.tags, o.tags)
+		})
+		if !subsumed {
+			set := withTags(s.tags)
+			set.cfgs = s.cfgs
+			sets = append(sets, set)
+		}
+	}
+	// A constraint no configuration satisfies is still checked.
+	for i, ok := range selected {
+		if !ok {
+			sets = append(sets, withTags([]int{i}))
+		}
+	}
+	return sets
+}
+
+// fileSet is a set of files type-checked together, and the build
+// configurations that select exactly these files; nil cfgs means all.
+type fileSet struct {
+	files []parsedFile
+	cfgs  []*buildConfig
+}
+
+// buildConfig is one concrete build: a GOOS, a GOARCH and a value for
+// each other tag a package's constraints mention.
+type buildConfig struct {
+	goos, goarch string
+	tags         map[string]bool
+}
+
+// has reports whether tag is satisfied, following go/build's matchTag.
+func (c *buildConfig) has(tag string) bool {
+	switch tag {
+	case c.goos, c.goarch:
+		return true
+	case "unix":
+		return unixOS[c.goos]
+	case "linux":
+		return c.goos == "android"
+	case "darwin":
+		return c.goos == "ios"
+	case "solaris":
+		return c.goos == "illumos"
+	}
+	return c.tags[tag]
+}
+
+// matches reports whether c and o can be the same build: the same
+// platform, and the same value for every tag both define.
+func (c *buildConfig) matches(o *buildConfig) bool {
+	if c.goos != o.goos || c.goarch != o.goarch {
+		return false
+	}
+	for tag, v := range c.tags {
+		if w, ok := o.tags[tag]; ok && v != w {
+			return false
+		}
+	}
+	return true
+}
+
+// maxCustomTags bounds the tags other than GOOS, GOARCH and unix whose
+// combinations partitionFiles enumerates; each doubles the configurations.
+const maxCustomTags = 6
+
+// collectCustomTags appends the tags of e other than GOOS, GOARCH and
+// unix to tags, once each.
+func collectCustomTags(e constraint.Expr, tags *[]string) {
+	switch e := e.(type) {
+	case *constraint.TagExpr:
+		if !knownGOOS[e.Tag] && !knownGOARCH[e.Tag] && e.Tag != "unix" && !slices.Contains(*tags, e.Tag) {
+			*tags = append(*tags, e.Tag)
+		}
+	case *constraint.NotExpr:
+		collectCustomTags(e.X, tags)
+	case *constraint.AndExpr:
+		collectCustomTags(e.X, tags)
+		collectCustomTags(e.Y, tags)
+	case *constraint.OrExpr:
+		collectCustomTags(e.X, tags)
+		collectCustomTags(e.Y, tags)
+	}
+}
+
+// isSubset reports whether every element of a is in b; b is sorted.
+func isSubset(a, b []int) bool {
+	for _, x := range a {
+		if _, ok := slices.BinarySearch(b, x); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // hasConflictingDefinitions checks if different tag groups define the same
@@ -713,6 +908,12 @@ var knownGOOS = map[string]bool{
 	"js": true, "linux": true, "nacl": true, "netbsd": true,
 	"openbsd": true, "plan9": true, "solaris": true, "wasip1": true,
 	"windows": true, "zos": true,
+}
+
+var unixOS = map[string]bool{
+	"aix": true, "android": true, "darwin": true, "dragonfly": true,
+	"freebsd": true, "hurd": true, "illumos": true, "ios": true,
+	"linux": true, "netbsd": true, "openbsd": true, "solaris": true,
 }
 
 var knownGOARCH = map[string]bool{

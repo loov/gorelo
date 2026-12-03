@@ -34,10 +34,9 @@ type Index struct {
 	// not resolve, typically because the imported package was type-checked
 	// for the host platform only.
 	unresolvedQualified []qualifiedRef
-	// passes holds each loaded package's checked passes by path, and
-	// rechecks the passes to repeat against them; both are load-time only.
-	passes   map[string][]checkedPass
-	rechecks []recheck
+	// passes holds each loaded package's checked passes by path, for
+	// rechecking passes against them; it is load-time only.
+	passes map[string][]*checkedPass
 	// methodSels holds, for the Sel ident of each selector that
 	// selects a method, how the selector reaches it.
 	methodSels map[*ast.Ident]*MethodSel

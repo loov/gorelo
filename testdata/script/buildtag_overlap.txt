@@ -1,0 +1,36 @@
+# b_linux_amd64.go compiles with a_linux.go and b_windows_amd64.go with
+# a_windows.go. Their uses of cfg.F are renamed with the declarations,
+# though no pass of a single tag sees both.
+exec gorelo apply 'cfg.F=G'
+grep 'G int' a_linux.go
+grep 'G int' a_windows.go
+grep 'c.G' b_linux_amd64.go
+grep 'c.G' b_windows_amd64.go
+grep 'cfg\{G: 1\}' c_amd64.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a_linux.go --
+package m
+
+type cfg struct{ F int }
+-- a_windows.go --
+package m
+
+type cfg struct{ F int }
+-- b_linux_amd64.go --
+package m
+
+func use(c cfg) int { return c.F }
+-- b_windows_amd64.go --
+package m
+
+func use(c cfg) int { return c.F }
+-- c_amd64.go --
+//go:build linux || windows
+
+package m
+
+var _ = use(cfg{F: 1})
