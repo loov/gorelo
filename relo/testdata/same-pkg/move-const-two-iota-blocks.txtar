@@ -1,0 +1,39 @@
+# Moving every spec of two iota blocks to one file keeps two blocks.
+# Merging them would make X take iota 2.
+
+A B X Y -> b.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+const (
+	A = iota
+	B
+)
+
+const (
+	X = iota
+	Y
+)
+
+func F() int { return 1 }
+-- golden/a.go --
+package pkg
+
+func F() int { return 1 }
+-- golden/b.go --
+package pkg
+
+const (
+	A = iota
+	B
+)
+
+const (
+	X = iota
+	Y
+)

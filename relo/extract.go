@@ -2,6 +2,7 @@ package relo
 
 import (
 	"bytes"
+	"fmt"
 	"sort"
 
 	ed "github.com/loov/gorelo/edit"
@@ -67,6 +68,12 @@ func emitCrossFileExtraction(cc *compileCtx) {
 		opts := ed.MoveOptions{Dedent: s.IsGrouped}
 		if s.IsGrouped {
 			opts.GroupKeyword = s.Keyword
+			if s.Keyword == "const" {
+				// iota and implicit repetition depend on the block a
+				// spec sits in, so specs from different const blocks
+				// must not merge into one block at the destination.
+				opts.GroupKeyword = fmt.Sprintf("const\x00%s:%d", srcPath, s.Decl.Pos())
+			}
 			opts.GroupRender = goBlockRenderer(s.Keyword)
 		} else {
 			opts.GroupRender = goItemRenderer()
