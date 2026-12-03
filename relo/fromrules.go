@@ -20,14 +20,8 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 	for _, rule := range parsed {
 		for _, item := range rule.Items {
 			if item.IsFileMove {
-				from := item.Source
-				if !filepath.IsAbs(from) {
-					from = filepath.Join(dir, from)
-				}
-				to := rule.Dest
-				if !filepath.IsAbs(to) {
-					to = filepath.Join(dir, to)
-				}
+				from := rulePath(dir, item.Source)
+				to := rulePath(dir, rule.Dest)
 				fileMoves = append(fileMoves, FileMove{From: from, To: to})
 				continue
 			}
@@ -113,10 +107,7 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				// so that resolve catches them as errors.
 				grp := ix.Group(r.Ident)
 				if grp == nil || grp.Kind != mast.ObjectField || r.Rename == "" {
-					r.MoveTo = rule.Dest
-					if !filepath.IsAbs(r.MoveTo) {
-						r.MoveTo = filepath.Join(dir, r.MoveTo)
-					}
+					r.MoveTo = rulePath(dir, rule.Dest)
 				}
 			}
 			relos = append(relos, r)
@@ -270,4 +261,15 @@ func findLocalDefs(ix *mast.Index, item rules.Item, source string) ([]*ast.Ident
 		return ix.FindLocalDefs(item.Name, parts[0], parts[1], source)
 	}
 	return nil, nil
+}
+
+// rulePath turns a path written in a rule into a native path. Rules use
+// forward slashes on every platform, so an absolute destination like
+// C:/x/b.go must still be cleaned into C:\x\b.go on Windows.
+func rulePath(dir, p string) string {
+	p = filepath.FromSlash(p)
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dir, p)
+	}
+	return filepath.Clean(p)
 }
