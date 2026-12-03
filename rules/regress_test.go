@@ -41,6 +41,22 @@ func TestParseRegressions(t *testing.T) {
 				Items: []Item{{Name: "Server"}, {Name: "Config"}},
 			}}},
 		},
+		{
+			name:  "tabs around forward arrow",
+			input: "A=B\t->\tfoo.go",
+			want: &File{Rules: []Rule{{
+				Dest:  "foo.go",
+				Items: []Item{{Name: "A", Rename: "B"}},
+			}}},
+		},
+		{
+			name:  "tabs around reverse arrow",
+			input: "foo.go\t<-\tA",
+			want: &File{Rules: []Rule{{
+				Dest:  "foo.go",
+				Items: []Item{{Name: "A"}},
+			}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,7 +79,16 @@ func TestParseRegressionErrors(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
-	}{}
+	}{
+		{"arrow without spaces", "A=B->x.go"},
+		{"arrow attached to dest", "A -> ->x.go"},
+		{"reverse arrow attached", "x.go<- A"},
+		{"mixed arrows", "dst.go <- A -> B.go"},
+		{"two forward arrows", "A -> B -> c.go"},
+		{"arrow in continuation", "server.go <-\n\tA -> b.go"},
+		{"multiple destinations", "A -> x.go y.go"},
+		{"multiple reverse destinations", "x.go y.go <- A"},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

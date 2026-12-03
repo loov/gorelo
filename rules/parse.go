@@ -50,7 +50,7 @@ func Parse(filename string, data []byte) (*File, error) {
 			if current == nil {
 				return nil, fmt.Errorf("%s:%d: unexpected indented line", filename, lineno)
 			}
-			items, err := parseItems(trimmed)
+			items, err := parseItems(strings.Fields(trimmed))
 			if err != nil {
 				return nil, fmt.Errorf("%s:%d: %w", filename, lineno, err)
 			}
@@ -81,63 +81,66 @@ func Parse(filename string, data []byte) (*File, error) {
 //
 // Lines with an arrow ("->" or "<-") are move rules. Lines without an
 // arrow are parsed as rename-only items with an empty destination.
+// Arrows must be separated from the surrounding tokens by whitespace.
 func parseLine(line string) (dest string, items []Item, err error) {
-	left, right, arrow, ok := splitArrow(line)
-	if !ok {
+	fields := strings.Fields(line)
+	arrow := -1
+	for i, f := range fields {
+		switch {
+		case f == "->" || f == "<-":
+			if arrow >= 0 {
+				return "", nil, fmt.Errorf("multiple arrows in rule")
+			}
+			arrow = i
+		case hasArrow(f):
+			return "", nil, fmt.Errorf("arrow in %q must be surrounded by whitespace", f)
+		}
+	}
+	if arrow < 0 {
 		// No arrow: rename-only items (e.g. "Foo=Bar" or "T#Field=NewField").
 		if !strings.ContainsAny(line, "=#") {
 			return "", nil, fmt.Errorf("expected '->' or '<-'")
 		}
-		items, err = parseItems(line)
+		items, err = parseItems(fields)
 		return "", items, err
 	}
 
-	switch arrow {
-	case "->":
-		if right == "" {
-			return "", nil, fmt.Errorf("missing destination after '->'")
-		}
-		if left == "" {
+	left, right := fields[:arrow], fields[arrow+1:]
+	if fields[arrow] == "->" {
+		if len(left) == 0 {
 			return "", nil, fmt.Errorf("missing items before '->'")
 		}
+		switch {
+		case len(right) == 0:
+			return "", nil, fmt.Errorf("missing destination after '->'")
+		case len(right) > 1:
+			return "", nil, fmt.Errorf("expected a single destination after '->', got %q", strings.Join(right, " "))
+		}
 		items, err = parseItems(left)
-		return right, items, err
-
-	case "<-":
-		if left == "" {
-			return "", nil, fmt.Errorf("missing destination before '<-'")
-		}
-		if right != "" {
-			items, err = parseItems(right)
-		}
-		return left, items, err
+		return right[0], items, err
 	}
 
-	return "", nil, fmt.Errorf("expected '->' or '<-'")
+	switch {
+	case len(left) == 0:
+		return "", nil, fmt.Errorf("missing destination before '<-'")
+	case len(left) > 1:
+		return "", nil, fmt.Errorf("expected a single destination before '<-', got %q", strings.Join(left, " "))
+	}
+	items, err = parseItems(right)
+	return left[0], items, err
 }
 
-// splitArrow finds the first " -> " or " <- " (or trailing " <-"/"<-") in line.
-func splitArrow(line string) (left, right, arrow string, ok bool) {
-	for _, op := range []string{" -> ", " <- "} {
-		if before, after, ok0 := strings.Cut(line, op); ok0 {
-			return strings.TrimSpace(before),
-				strings.TrimSpace(after),
-				strings.TrimSpace(op),
-				true
-		}
-	}
-	// Handle trailing "<-" for multiline rules (e.g. "dest <-" or "dest\t<-").
-	if strings.HasSuffix(line, " <-") || strings.HasSuffix(line, "\t<-") {
-		return strings.TrimSpace(line[:len(line)-3]), "", "<-", true
-	}
-	return "", "", "", false
+func hasArrow(s string) bool {
+	return strings.Contains(s, "->") || strings.Contains(s, "<-")
 }
 
-// parseItems splits a whitespace-separated list of item tokens.
-func parseItems(s string) ([]Item, error) {
-	tokens := strings.Fields(s)
+// parseItems parses a list of item tokens.
+func parseItems(tokens []string) ([]Item, error) {
 	items := make([]Item, 0, len(tokens))
 	for _, tok := range tokens {
+		if hasArrow(tok) {
+			return nil, fmt.Errorf("unexpected arrow in %q", tok)
+		}
 		item, err := ParseItem(tok)
 		if err != nil {
 			return nil, err

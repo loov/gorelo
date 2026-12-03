@@ -35,6 +35,9 @@
 //	    Server
 //	    ServerOption
 //
+// The arrow must be separated from the items and the destination by
+// whitespace, and a rule has at most one arrow and one destination.
+//
 // In multiline notation, each indented line may contain one or more
 // whitespace-separated items. The block ends at the next blank line,
 // directive, or non-indented rule.
