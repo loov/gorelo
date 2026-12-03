@@ -20,6 +20,9 @@ type Index struct {
 
 	groups      map[*ast.Ident]*Group
 	groupsByKey map[objectKey]*Group
+	// universeUses holds idents some pass resolved to a builtin or
+	// universe object; they must not be linked by name later.
+	universeUses map[*ast.Ident]bool
 }
 
 // Group returns all idents that must be renamed together with id,

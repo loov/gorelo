@@ -60,6 +60,9 @@ func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
 
 	// Process Uses.
 	for ident, obj := range info.Uses {
+		if obj != nil && isBuiltinOrUniverse(obj) {
+			ix.universeUses[ident] = true
+		}
 		if shouldSkip(obj) {
 			continue
 		}
@@ -468,7 +471,7 @@ func resolveUntracked(ix *Index) {
 
 		for _, file := range pkg.Files {
 			for _, ident := range file.Syntax.Unresolved {
-				if _, tracked := ix.groups[ident]; tracked {
+				if _, tracked := ix.groups[ident]; tracked || ix.universeUses[ident] {
 					continue
 				}
 				grp, ok := pkgGroups[ident.Name]
