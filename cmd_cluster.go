@@ -160,7 +160,7 @@ func (c *cmdCluster) writeText(w interface{ Write([]byte) (int, error) }, ix *ma
 				if m.file != g.Nodes[nodeID].File {
 					continue
 				}
-				fmt.Fprintf(w, "    %-7s   .%-28s %s:%d\n", "method", m.name, m.file, m.line)
+				fmt.Fprintf(w, "    %-7s %-30s %s:%d\n", "method", grp.Name+"."+m.name, m.file, m.line)
 			}
 		}
 		fmt.Fprintln(w)

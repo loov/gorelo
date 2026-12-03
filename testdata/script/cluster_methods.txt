@@ -3,7 +3,7 @@
 exec gorelo cluster
 stdout -count=1 'Stop'
 stdout -count=1 'Get'
-stdout '\.Start'
+stdout '^    method +Server\.Start +a/a\.go:5$'
 
 # --rules output is valid input for check: cross-file methods use
 # Type#Method, and each cluster moves to a new file named after it.
