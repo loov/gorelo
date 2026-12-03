@@ -1,0 +1,29 @@
+# Method entries are named with their receiver, so methods sharing a
+# name stay apart.
+exec gorelo coverage -for DB '*.go:Run'
+stdout '^  A\.Run +a\.go:\d+ +Get$'
+stdout '^  B\.Run +a\.go:\d+ +Get, Put$'
+
+exec gorelo coverage -for DB --by-method '*.go:Run'
+stdout '^    A\.Run '
+stdout '^    B\.Run '
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+type DB struct{}
+
+func (DB) Get() {}
+func (DB) Put() {}
+
+type A struct{ db DB }
+
+func (a A) Run() { a.db.Get() }
+
+type B struct{ db DB }
+
+func (b B) Run() { b.db.Get(); b.db.Put() }

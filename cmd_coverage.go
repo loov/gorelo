@@ -78,6 +78,7 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 
 	type entryHit struct {
 		grp     *mast.Group
+		label   string // Type.Method for methods
 		methods []*mast.Group
 	}
 	cg := newCallGraph(ix)
@@ -89,14 +90,14 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 			ms = append(ms, m)
 		}
 		sort.Slice(ms, func(i, j int) bool { return ms[i].Name < ms[j].Name })
-		hits = append(hits, entryHit{grp: e, methods: ms})
+		hits = append(hits, entryHit{grp: e, label: cg.label(e), methods: ms})
 	}
 
 	sort.Slice(hits, func(i, j int) bool {
 		if len(hits[i].methods) != len(hits[j].methods) {
 			return len(hits[i].methods) < len(hits[j].methods)
 		}
-		return hits[i].grp.Name < hits[j].grp.Name
+		return hits[i].label < hits[j].label
 	})
 
 	result := coverageResult{
@@ -108,10 +109,12 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 		Entries: make([]coverageEntry, 0, len(hits)),
 	}
 
-	methodHits := make(map[*mast.Group][]*mast.Group, len(methods))
+	methodHits := make(map[*mast.Group][]coverageLoc, len(methods))
 	for _, h := range hits {
+		loc := groupLoc(ix, absDir, h.grp)
+		loc.Name = h.label
 		for _, m := range h.methods {
-			methodHits[m] = append(methodHits[m], h.grp)
+			methodHits[m] = append(methodHits[m], loc)
 		}
 	}
 
@@ -125,17 +128,14 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 			entry.File = relPath(absDir, def.File.Path)
 			entry.Line = ix.Fset.Position(def.Ident.Pos()).Line
 		}
-		callers := methodHits[m]
-		sort.Slice(callers, func(i, j int) bool { return callers[i].Name < callers[j].Name })
-		for _, t := range callers {
-			entry.Entries = append(entry.Entries, groupLoc(ix, absDir, t))
-		}
+		entry.Entries = append(entry.Entries, methodHits[m]...)
+		sort.Slice(entry.Entries, func(i, j int) bool { return entry.Entries[i].Name < entry.Entries[j].Name })
 		result.Methods = append(result.Methods, entry)
 	}
 
 	for _, h := range hits {
 		entry := coverageEntry{
-			Name:    h.grp.Name,
+			Name:    h.label,
 			Methods: make([]string, 0, len(h.methods)),
 		}
 		loc := groupLoc(ix, absDir, h.grp)
@@ -604,6 +604,16 @@ func (cg *callGraph) refsOf(g *mast.Group) []*mast.Group {
 	}
 	cg.refs[g] = refs
 	return refs
+}
+
+// label names g as Type.Method when it is a method, else by its name.
+func (cg *callGraph) label(g *mast.Group) string {
+	if def := g.DefIdent(); def != nil {
+		if fd := cg.funcs[def.Ident]; fd != nil && fd.Recv != nil {
+			return mast.ReceiverTypeName(fd.Recv) + "." + g.Name
+		}
+	}
+	return g.Name
 }
 
 // reachableTargets returns the subset of targets that are transitively
