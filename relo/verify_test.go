@@ -80,6 +80,25 @@ func TestVerifyRejectsNewTypeErrors(t *testing.T) {
 	}
 }
 
+func TestVerifyChecksIndirectImporters(t *testing.T) {
+	t.Parallel()
+
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go": "package a\n\ntype T struct{}\n\nfunc (T) M() int { return 1 }\n",
+		"b/b.go": "package b\n\nimport \"example.com/m/a\"\n\ntype T = a.T\n\ntype I interface{ M() int }\n",
+		"c/c.go": "package c\n\nimport \"example.com/m/b\"\n\nvar _ b.I = b.T{}\n",
+	})
+	// c never imports a, but renaming a.T.M breaks its use of b.T.
+	plan := &Plan{Edits: []FileEdit{{
+		Path:    filepath.Join(dir, "a", "a.go"),
+		Content: "package a\n\ntype T struct{}\n\nfunc (T) N() int { return 1 }\n",
+	}}}
+	err := Verify(ix, plan)
+	if !errContains(err, filepath.Join("c", "c.go")+":5:") {
+		t.Fatalf("got %v, want an error for c/c.go:5", err)
+	}
+}
+
 func TestVerifyChecksPlatformOfTouchedFile(t *testing.T) {
 	t.Parallel()
 

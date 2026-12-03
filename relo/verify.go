@@ -38,19 +38,35 @@ func Verify(ix *mast.Index, plan *Plan) error {
 		overlay[fe.Path] = []byte(fe.Content)
 	}
 
-	// Direct importers of an edited package see its new API.
-	editedPaths := make(map[string]bool)
-	for dir := range dirs {
-		if p := guessImportPath(dir); p != "" {
-			editedPaths[p] = true
-		}
-	}
+	// Every package that imports an edited one, directly or through
+	// others, sees its new API: an alias or an embedded type can carry
+	// it to packages that never import the edited one.
+	importers := make(map[string][]string)
 	for _, pkg := range ix.Pkgs {
 		for _, f := range pkg.Files {
 			for _, imp := range f.Syntax.Imports {
-				if editedPaths[importPath(imp)] {
-					dirs[filepath.Dir(f.Path)] = true
-				}
+				p := importPath(imp)
+				importers[p] = append(importers[p], filepath.Dir(f.Path))
+			}
+		}
+	}
+	var queue []string
+	for dir := range dirs {
+		queue = append(queue, dir)
+	}
+	seenPaths := make(map[string]bool)
+	for len(queue) > 0 {
+		dir := queue[0]
+		queue = queue[1:]
+		p := guessImportPath(dir)
+		if p == "" || seenPaths[p] {
+			continue
+		}
+		seenPaths[p] = true
+		for _, d := range importers[p] {
+			if !dirs[d] {
+				dirs[d] = true
+				queue = append(queue, d)
 			}
 		}
 	}
