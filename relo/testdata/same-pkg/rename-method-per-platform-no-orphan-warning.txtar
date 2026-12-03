@@ -1,0 +1,41 @@
+# Renaming a method in place that has one definition per build tag does
+# not move either copy, so there is no orphaned-method warning.
+
+File#close=shutdown
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/f.go --
+package f
+
+type File struct{ fd int }
+-- input/f_linux.go --
+package f
+
+func (f *File) close() { f.fd = -1 }
+
+func Use(f *File) { f.close() }
+-- input/f_windows.go --
+package f
+
+func (f *File) close() { f.fd = -2 }
+
+func Use(f *File) { f.close() }
+-- golden/f.go --
+package f
+
+type File struct{ fd int }
+-- golden/f_linux.go --
+package f
+
+func (f *File) shutdown() { f.fd = -1 }
+
+func Use(f *File) { f.shutdown() }
+-- golden/f_windows.go --
+package f
+
+func (f *File) shutdown() { f.fd = -2 }
+
+func Use(f *File) { f.shutdown() }
