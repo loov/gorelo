@@ -90,13 +90,9 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 
 	source := relo.ResolveSource(ix, item.Source, absDir)
 
-	id := ix.FindDef(item.Name, source)
-	if id == nil {
-		src := ""
-		if item.Source != "" {
-			src = " in " + item.Source
-		}
-		return depsResult{}, fmt.Errorf("could not find %q%s", item.Name, src)
+	id, err := findItem(ix, item, source)
+	if err != nil {
+		return depsResult{}, err
 	}
 
 	grp := ix.Group(id)
@@ -156,8 +152,13 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		return deps[i].Line < deps[j].Line
 	})
 
+	name := grp.Name
+	if item.Field != "" {
+		name = item.Name + "#" + item.Field
+	}
+
 	return depsResult{
-		Name:    grp.Name,
+		Name:    name,
 		Kind:    objectKindString(grp.Kind),
 		DefFile: relPath(absDir, defIdent.File.Path),
 		DefLine: ix.Fset.Position(defIdent.Ident.Pos()).Line,

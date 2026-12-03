@@ -6,6 +6,12 @@ stdout 'helperC'
 ! stdout 'helperB'
 ! stdout 'b/b\.go'
 
+# Type#Method shows the method's dependencies only.
+exec gorelo deps './a.Server#Stop'
+stdout '^Server#Stop  \(method, a/srv\.go:3\)'
+stdout 'helperC'
+! stdout 'helperA'
+
 -- go.mod --
 module example.com/m
 
