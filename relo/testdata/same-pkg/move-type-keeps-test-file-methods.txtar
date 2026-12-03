@@ -1,0 +1,41 @@
+# Moving a type within its package leaves methods declared in _test.go
+# files where they are, so production files never import "testing".
+
+T -> t.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package a
+
+type T struct{}
+
+func (T) Name() string { return "t" }
+-- input/a_test.go --
+package a
+
+import "testing"
+
+func (T) helper(t *testing.T) { t.Helper() }
+
+func TestT(t *testing.T) {
+	T{}.helper(t)
+}
+-- golden/t.go --
+package a
+
+type T struct{}
+
+func (T) Name() string { return "t" }
+-- golden/a_test.go --
+package a
+
+import "testing"
+
+func (T) helper(t *testing.T) { t.Helper() }
+
+func TestT(t *testing.T) {
+	T{}.helper(t)
+}

@@ -1,0 +1,47 @@
+# Moving a type cross-package has to take its methods along, including
+# one declared in a _test.go file. That method lands in production code,
+# so a warning points it out.
+
+T -> b/t.go
+
+@warn method "T.helper" is declared in test file "a_test.go" and moves into non-test file "t.go"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a/a.go --
+package a
+
+type T struct{}
+-- input/a/a_test.go --
+package a
+
+import "testing"
+
+func (T) helper(t *testing.T) { t.Helper() }
+
+func TestT(t *testing.T) {
+	T{}.helper(t)
+}
+-- golden/b/t.go --
+package b
+
+import (
+	"testing"
+)
+
+type T struct{}
+
+func (T) Helper(t *testing.T) { t.Helper() }
+-- golden/a/a_test.go --
+package a
+
+import (
+	"testing"
+	"example.com/pkg/b"
+)
+
+func TestT(t *testing.T) {
+	b.T{}.Helper(t)
+}

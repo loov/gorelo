@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"strings"
 	"unicode"
 
 	"github.com/loov/gorelo/mast"
@@ -269,6 +270,20 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 					continue
 				}
 
+				// Methods declared in a _test.go file stay there when the
+				// type remains in the same package. A cross-package move
+				// has to take them along, since methods must live in the
+				// type's package, and tests elsewhere may still call them,
+				// so they go to the target file with a warning.
+				if isTestFile(file.Path) && !isTestFile(typeRelo.TargetFile) {
+					if filepath.Dir(file.Path) == typeRelo.TargetDir {
+						continue
+					}
+					plan.Warnings.AddAtf(typeRelo, ix,
+						"method %q is declared in test file %q and moves into non-test file %q",
+						recvType+"."+grp.Name, filepath.Base(file.Path), filepath.Base(typeRelo.TargetFile))
+				}
+
 				// Auto-export unexported methods that have external callers
 				// when moving cross-package. Methods only called from
 				// sibling methods of the same type stay unexported.
@@ -505,4 +520,9 @@ func checkSameModule(source, target string) error {
 		}
 	}
 	return fmt.Errorf("destination %q is outside the module rooted at %q", target, srcRoot)
+}
+
+// isTestFile reports whether path names a Go test file.
+func isTestFile(path string) bool {
+	return strings.HasSuffix(path, "_test.go")
 }
