@@ -1047,10 +1047,17 @@ func checkLocalCaptures(cc *compileCtx) error {
 			// path again when the file's existing name is shadowed.
 			return nil
 		}
-		if name == id.Ident.Name && id.Qualifier == nil {
+		// A detached method's call sites drop their receiver, so
+		// t.Start() becomes the bare Start(t) even without a rename.
+		detached := rr != nil && rr.Relo.Detach
+		if name == id.Ident.Name && id.Qualifier == nil && !detached {
 			return nil // spelling unchanged
 		}
 		if decl, ok := captured(id, name); ok {
+			if detached && ctx == "" {
+				return fmt.Errorf("detached call to %q would be captured by a local declaration at %v",
+					name, ix.Fset.Position(decl))
+			}
 			if ctx != "" {
 				return fmt.Errorf("reference to %q in %q would be captured by a local declaration at %v",
 					name, ctx, ix.Fset.Position(decl))
