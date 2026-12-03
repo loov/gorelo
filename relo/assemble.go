@@ -186,7 +186,7 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 // under a name relo cannot tell, and is left alone.
 func (a *assembler) importPruning(path string) importPruning {
 	prunable := make(map[string]bool)
-	names := make(map[string]string)
+	var names map[string]string
 	if ic := a.imports.byFile[path]; ic != nil {
 		for _, e := range ic.Add {
 			prunable[e.Path] = true
@@ -199,25 +199,10 @@ func (a *assembler) importPruning(path string) importPruning {
 		}
 	}
 	if orig != nil {
-		// A selector whose X is a package name references the package
-		// of its Sel; X is the name the import is known by.
-		ast.Inspect(orig.Syntax, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			x, ok := sel.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			xg, g := a.ix.Group(x), a.ix.Group(sel.Sel)
-			if xg == nil || xg.Kind != mast.ObjectPackageName || g == nil || g.Pkg == "" {
-				return true
-			}
-			prunable[g.Pkg] = true
-			names[g.Pkg] = x.Name
-			return true
-		})
+		names = importNames(a.ix, orig.Syntax)
+		for impPath := range names {
+			prunable[impPath] = true
+		}
 	}
 	return importPruning{
 		prunable: prunable,

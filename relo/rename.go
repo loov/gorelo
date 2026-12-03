@@ -99,6 +99,9 @@ type spanRewriter struct {
 	// importByLocal maps source-file import local names to import paths.
 	importByLocal map[string]string
 
+	// srcNames maps import paths to the qualifier the source file uses.
+	srcNames map[string]string
+
 	// specByPath maps import path to import spec for the source file.
 	specByPath map[string]*ast.ImportSpec
 
@@ -193,10 +196,12 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 		}
 	}
 
-	// Build source-file import maps.
+	// Build source-file import maps. An unaliased import is known by
+	// its package's real name, which need not match the path.
+	sw.srcNames = importNames(ix, rr.File.Syntax)
 	for _, imp := range rr.File.Syntax.Imports {
 		impPath := importPath(imp)
-		sw.importByLocal[importLocalName(imp, impPath)] = impPath
+		sw.importByLocal[sw.srcLocalName(imp, impPath)] = impPath
 		sw.specByPath[impPath] = imp
 	}
 
@@ -218,15 +223,37 @@ func (sw *spanRewriter) registerExternalImport(impPath string) {
 	if spec == nil {
 		return
 	}
-	localName := importLocalName(spec, impPath)
+	localName := sw.srcLocalName(spec, impPath)
 	if localName == "." || localName == "_" {
 		return
 	}
+	// Reuse an import the destination already has, under its name;
+	// destLocal then rewrites the qualifier.
 	entry := importEntry{Path: impPath}
-	if spec.Name != nil && spec.Name.Name != guessImportLocalName(impPath) {
-		entry.Alias = spec.Name.Name
+	if localName != guessImportLocalName(impPath) && !sw.destImports(impPath) {
+		entry.Alias = localName
 	}
 	addImportEntry(sw.imports, sw.ix, sw.targetPath, entry)
+}
+
+// destImports reports whether the destination file already imports
+// impPath under a usable name.
+func (sw *spanRewriter) destImports(impPath string) bool {
+	ic := sw.imports.ensureFile(sw.targetPath)
+	loadExistingImports(ic, sw.ix, sw.targetPath)
+	_, ok := ic.localNameOf(impPath)
+	return ok
+}
+
+// srcLocalName returns the name the source file knows an import by.
+func (sw *spanRewriter) srcLocalName(spec *ast.ImportSpec, impPath string) string {
+	if spec.Name != nil {
+		return spec.Name.Name
+	}
+	if name, ok := sw.srcNames[impPath]; ok {
+		return name
+	}
+	return packageNameForImport(sw.ix, impPath)
 }
 
 // destLocal returns the local name the destination uses for impPath.

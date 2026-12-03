@@ -184,11 +184,19 @@ func loadExistingImports(ic *importChange, ix *mast.Index, filePath string) {
 		return
 	}
 	reserveNamesInRange(ic.reserved, ix, file.Syntax, file.Syntax.Pos(), file.Syntax.End())
+	// Existing entries are only consulted, never written back, so an
+	// unaliased one records its real name as Alias.
+	names := importNames(ix, file.Syntax)
 	for _, imp := range file.Syntax.Imports {
 		impPath := importPath(imp)
 		ie := importEntry{Path: impPath}
-		if imp.Name != nil {
+		switch {
+		case imp.Name != nil:
 			ie.Alias = imp.Name.Name
+		case names[impPath] != "":
+			ie.Alias = names[impPath]
+		default:
+			ie.Alias = packageNameForImport(ix, impPath)
 		}
 		ic.Existing = append(ic.Existing, ie)
 		ic.used[importEntryLocalName(ie)] = impPath
@@ -260,6 +268,31 @@ func reserveNamesInRange(reserved map[string]bool, ix *mast.Index, file *ast.Fil
 		}
 		return true
 	})
+}
+
+// importNames maps the import paths that file references through a
+// package-name qualifier to that qualifier. Unlike a guess from the
+// path, it gives the real name of a package such as
+// example.com/m/lru-cache declared as package lru.
+func importNames(ix *mast.Index, file *ast.File) map[string]string {
+	names := make(map[string]string)
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		x, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		xg, g := ix.Group(x), ix.Group(sel.Sel)
+		if xg == nil || xg.Kind != mast.ObjectPackageName || g == nil || g.Pkg == "" {
+			return true
+		}
+		names[g.Pkg] = x.Name
+		return true
+	})
+	return names
 }
 
 // importEntryLocalName returns the local name an import entry will be
