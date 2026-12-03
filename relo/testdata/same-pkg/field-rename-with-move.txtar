@@ -31,7 +31,6 @@ func (o *Options) String() string {
 -- golden/main.go --
 package pkg
 
-
 func NewOptions(addr string) *Options {
 	return &Options{Address: addr, Port: 80}
 }

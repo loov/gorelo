@@ -212,9 +212,20 @@ func removeUnusedImportsText(src string, p importPruning) string {
 
 	lines := strings.Split(src, "\n")
 	var out []string
-	for i, line := range lines {
+	for i := 0; i < len(lines); i++ {
 		if !removeLines[i+1] {
-			out = append(out, line)
+			out = append(out, lines[i])
+			continue
+		}
+		for i+1 < len(lines) && removeLines[i+2] {
+			i++
+		}
+		// A removed import declaration between two blank lines would
+		// leave both behind; keep one. Neither neighbor of an import
+		// line can be inside a raw string.
+		prevBlank := len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == ""
+		if prevBlank && i+1 < len(lines) && strings.TrimSpace(lines[i+1]) == "" {
+			i++
 		}
 	}
 

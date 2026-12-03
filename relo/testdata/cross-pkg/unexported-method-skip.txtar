@@ -53,6 +53,5 @@ func (w *Widget) render() {
 -- golden/src/widget.go --
 package src
 
-
 // Other stays here.
 func Other() {}

@@ -26,7 +26,6 @@ func Other() {}
 -- golden/src/input.go --
 package src
 
-
 // Other stays here.
 func Other() {}
 -- golden/dst/validation.go --

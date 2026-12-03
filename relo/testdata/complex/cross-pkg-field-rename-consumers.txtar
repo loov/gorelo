@@ -69,7 +69,6 @@ func (c *Config) Endpoint() string {
 -- golden/src/config.go --
 package src
 
-
 func Utility() {}
 -- golden/consumer/consumer.go --
 package consumer

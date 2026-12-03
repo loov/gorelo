@@ -42,7 +42,6 @@ func ReadAll(r *src.FileReader) ([]byte, error) {
 -- golden/src/reader.go --
 package src
 
-
 func Other() {}
 -- golden/dst/reader.go --
 package dst

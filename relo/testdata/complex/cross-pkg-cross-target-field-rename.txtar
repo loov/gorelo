@@ -63,5 +63,4 @@ func (s *Server) Addr() string {
 -- golden/src/types.go --
 package src
 
-
 func Remaining() {}

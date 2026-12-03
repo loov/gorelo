@@ -32,7 +32,6 @@ var Limit = 100
 -- golden/dst/existing.go --
 package dst
 
-
 func Wrapper() string { return Greet() }
 
 var MyLimit = Limit

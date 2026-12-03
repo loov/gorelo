@@ -40,6 +40,5 @@ var ErrNotFound = errors.New("not found")
 -- golden/config.go --
 package mypkg
 
-
 // InternalFlag is not moved.
 var InternalFlag = true

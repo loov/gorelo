@@ -41,7 +41,6 @@ func MakeConfig() *src.Config {
 -- golden/src/config.go --
 package src
 
-
 // Other stays.
 func Other() {}
 -- golden/dst/config.go --

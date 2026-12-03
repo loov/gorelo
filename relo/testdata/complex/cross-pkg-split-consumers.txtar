@@ -108,7 +108,6 @@ func Middleware(next func()) func() {
 -- golden/src/code.go --
 package src
 
-
 func Utility() string {
 	return "util"
 }

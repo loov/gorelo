@@ -50,12 +50,10 @@ func ParseJSON() {
 -- golden/parser.go --
 package mypkg
 
-
 // ReadFile stays in parser.go.
 func ReadFile() {}
 -- golden/formatter.go --
 package mypkg
-
 
 // WriteFile stays in formatter.go.
 func WriteFile() {}

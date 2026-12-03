@@ -31,7 +31,6 @@ func Summary(c *Cart) string { return c.formatPrice(total(c)) }
 -- golden/cart.go --
 package shop
 
-
 type Cart struct{ items []int }
 
 func (c *Cart) Total() int {

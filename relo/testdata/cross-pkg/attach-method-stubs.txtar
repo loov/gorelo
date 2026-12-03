@@ -40,7 +40,6 @@ func Do() {
 -- golden/util/funcs.go --
 package util
 
-
 // Keep keeps util alive so the file is not deleted.
 func Keep() {}
 -- golden/srv/server.go --

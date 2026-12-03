@@ -41,7 +41,6 @@ func (w *Widget) Render() string {
 -- golden/widget.go --
 package mypkg
 
-
 // Widget is a UI component.
 type Widget struct {
 	Name string

@@ -68,7 +68,6 @@ func NewServer(addr string) *Server {
 -- golden/src/server.go --
 package src
 
-
 func Helper() string {
 	return "helper"
 }

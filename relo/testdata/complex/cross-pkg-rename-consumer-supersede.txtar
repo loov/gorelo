@@ -61,7 +61,6 @@ func (c *Settings) Print() {
 -- golden/src/config.go --
 package src
 
-
 func Other() string { return "other" }
 -- golden/consumer/consumer.go --
 package consumer

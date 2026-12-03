@@ -39,7 +39,6 @@ func Do() error {
 -- golden/util/funcs.go --
 package util
 
-
 // Keep keeps util alive.
 func Keep() {}
 -- golden/srv/server.go --

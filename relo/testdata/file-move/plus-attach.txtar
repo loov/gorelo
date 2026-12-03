@@ -32,7 +32,6 @@ type Server struct{}
 -- golden/dst/helpers.go --
 package dst
 
-
 // Start starts the server.
 func (s *Server) Start() error {
 	_ = s

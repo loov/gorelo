@@ -42,6 +42,5 @@ func Greet(name string) {
 -- golden/funcs.go --
 package mypkg
 
-
 // Other stays.
 func Other() {}

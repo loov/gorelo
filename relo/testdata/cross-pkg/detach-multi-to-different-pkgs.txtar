@@ -37,7 +37,6 @@ func Render(s *src.Server, w io.Writer) {
 -- golden/src/server.go --
 package src
 
-
 type Server struct{}
 -- golden/pkga/a.go --
 package pkga
