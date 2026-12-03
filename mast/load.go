@@ -23,6 +23,18 @@ type parsedFile struct {
 
 // load implements the hybrid loading strategy.
 func load(cfg *Config, patterns ...string) (*Index, error) {
+	// Module dirs reported by packages.Load are absolute; the missed-dir
+	// walk must produce comparable paths.
+	if cfg.Dir != "" {
+		abs, err := filepath.Abs(cfg.Dir)
+		if err != nil {
+			return nil, err
+		}
+		c := *cfg
+		c.Dir = abs
+		cfg = &c
+	}
+
 	ix := &Index{
 		Fset:        token.NewFileSet(),
 		groups:      map[*ast.Ident]*Group{},
@@ -146,12 +158,6 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	if dir == "" {
 		return nil, []error{fmt.Errorf("cannot determine directory for package %q", pkg.PkgPath)}
 	}
-	// Synthesized packages (missed dirs) may carry relative paths; relo compares
-	// file paths against filepath.Abs results, so keep them absolute.
-	if abs, err := filepath.Abs(dir); err == nil {
-		dir = abs
-	}
-
 	// Discover all .go files in the directory.
 	allPaths, err := discoverGoFiles(dir)
 	if err != nil {
