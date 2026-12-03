@@ -861,3 +861,39 @@ func TestApply_DoesNotMutateInput(t *testing.T) {
 		t.Errorf("input slice mutated: %q", orig)
 	}
 }
+
+func TestApply_ConflictZeroWidthReplaceInsideDelete(t *testing.T) {
+	t.Parallel()
+
+	files := map[string][]byte{"a.go": []byte("abcdefghij")}
+	var p Plan
+	p.Delete(Span{Path: "a.go", Start: 2, End: 8}, "d")
+	p.Replace(Span{Path: "a.go", Start: 5, End: 5}, "X", "r")
+	checkApplyConflict(t, &p, files)
+}
+
+func TestApply_ConflictTwoZeroWidthReplacesSameOffset(t *testing.T) {
+	t.Parallel()
+
+	files := map[string][]byte{"a.go": []byte("AB")}
+	var p Plan
+	p.Replace(Span{Path: "a.go", Start: 1, End: 1}, "X", "one")
+	p.Replace(Span{Path: "a.go", Start: 1, End: 1}, "Y", "two")
+	checkApplyConflict(t, &p, files)
+}
+
+func TestApply_MoveToEndOfFileAfterInsertAtEnd(t *testing.T) {
+	t.Parallel()
+
+	files := map[string][]byte{
+		"a.go": []byte("ABCDE"),
+		"b.go": []byte("xyz"),
+	}
+	var p Plan
+	p.Move(Span{Path: "a.go", Start: 1, End: 3}, Anchor{Path: "b.go", Offset: -1}, MoveOptions{}, "m")
+	p.Insert(Anchor{Path: "b.go", Offset: 3}, "!", SideBefore, "i")
+	checkApply(t, &p, files, map[string]string{
+		"a.go": "ADE",
+		"b.go": "xyz!BC",
+	})
+}

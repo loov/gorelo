@@ -356,6 +356,7 @@ func lowerMoves(prims []Primitive, parent []int, realized map[int][]byte, files 
 			}
 			pending = append(pending, pendingInsert{
 				dest:       dest,
+				eof:        mv.Dest.Offset == -1,
 				keyword:    mv.Options.GroupKeyword,
 				content:    realized[i],
 				origin:     mv.origin,
@@ -456,10 +457,18 @@ func mergeMoveInserts(pending []pendingInsert) ([]Primitive, error) {
 			i = j
 		}
 
+		// A Move to end-of-file lands after an Insert{SideBefore} at the
+		// file's end instead of conflicting with it.
+		side := SideBefore
+		for _, it := range items {
+			if it.eof {
+				side = SideAfter
+			}
+		}
 		out = append(out, Insert{
 			Anchor: Anchor{Path: ak.path, Offset: ak.offset},
 			Text:   string(content),
-			Side:   SideBefore,
+			Side:   side,
 			origin: items[0].origin,
 		})
 	}
@@ -555,6 +564,7 @@ func dedent(s string) string {
 // when keyword is empty).
 type pendingInsert struct {
 	dest       Anchor
+	eof        bool
 	keyword    string
 	content    []byte
 	origin     string
@@ -707,12 +717,15 @@ func checkConflicts(prims []Primitive) error {
 // duplicates (same coordinates and payload) are not conflicts — they are
 // silently deduplicated during application.
 func checkPair(a, b Primitive) error {
-	sa, sb := spanOf(a), spanOf(b)
+	// A zero-width Replace inserts its Text, so it follows the Insert
+	// rules. applyToFile orders it before any Insert at the same offset.
+	na, nb := insertOf(a), insertOf(b)
+	sa, sb := spanOf(na), spanOf(nb)
 
 	// Insert vs Insert.
 	if sa == nil && sb == nil {
-		ia := a.(Insert)
-		ib := b.(Insert)
+		ia := na.(Insert)
+		ib := nb.(Insert)
 		if ia.Anchor.Offset != ib.Anchor.Offset || ia.Side != ib.Side {
 			return nil
 		}
@@ -727,10 +740,10 @@ func checkPair(a, b Primitive) error {
 		var ins Insert
 		var sp Span
 		if sa == nil {
-			ins = a.(Insert)
+			ins = na.(Insert)
 			sp = *sb
 		} else {
-			ins = b.(Insert)
+			ins = nb.(Insert)
 			sp = *sa
 		}
 		if ins.Anchor.Path != sp.Path {
@@ -766,12 +779,29 @@ func checkPair(a, b Primitive) error {
 	}
 	// Fully-contained overlap (one span strictly inside the other) is
 	// not flagged as a conflict: applyToFile's left-to-right walk drops
-	// the contained one when its Start has already been passed.
+	// the contained one when its Start has already been passed, and the
+	// enclosing edit wins. relo relies on this when it rewrites a
+	// qualifier inside a receiver that method detaching deletes.
 	if (sa.Start >= sb.Start && sa.End <= sb.End) ||
 		(sb.Start >= sa.Start && sb.End <= sa.End) {
 		return nil
 	}
 	return &ConflictError{A: a, B: b, Reason: "overlapping spans"}
+}
+
+// insertOf returns a zero-width Replace as the equivalent Insert, with
+// SideInvalid so it orders before Inserts at the same offset, and any
+// other primitive unchanged.
+func insertOf(prim Primitive) Primitive {
+	r, ok := prim.(Replace)
+	if !ok || r.Span.Start != r.Span.End {
+		return prim
+	}
+	return Insert{
+		Anchor: Anchor{Path: r.Span.Path, Offset: r.Span.Start},
+		Text:   r.Text,
+		origin: r.origin,
+	}
 }
 
 // spanOf returns a pointer to the Span of a Delete or Replace, or nil
