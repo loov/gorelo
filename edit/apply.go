@@ -71,7 +71,7 @@ func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
 		return nil, err
 	}
 
-	topLevel, groupInserts, err := lowerMoves(p.prims, parent, realized)
+	topLevel, groupInserts, err := lowerMoves(p.prims, parent, realized, files)
 	if err != nil {
 		return nil, err
 	}
@@ -340,14 +340,21 @@ func computeRealizedContent(prims []Primitive, children map[int][]int, files map
 // Nested Moves do not emit a source-side Delete (the enclosing Move
 // already covers their source range) but do emit a destination-side
 // Insert.
-func lowerMoves(prims []Primitive, parent []int, realized map[int][]byte) ([]Primitive, []Primitive, error) {
+//
+// Destination anchors at end-of-file (-1) are resolved to the file's
+// length so they group with explicit anchors at the same offset.
+func lowerMoves(prims []Primitive, parent []int, realized map[int][]byte, files map[string][]byte) ([]Primitive, []Primitive, error) {
 	var topLevel []Primitive
 	var pending []pendingInsert
 
 	for i, prim := range prims {
 		if mv, ok := prim.(Move); ok {
+			dest := mv.Dest
+			if dest.Offset == -1 {
+				dest.Offset = len(files[dest.Path])
+			}
 			pending = append(pending, pendingInsert{
-				dest:       mv.Dest,
+				dest:       dest,
 				keyword:    mv.Options.GroupKeyword,
 				content:    realized[i],
 				origin:     mv.origin,
