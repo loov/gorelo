@@ -182,14 +182,16 @@ github.com/loov/gorelo.Server -> server.go
 ```
 
 A package whose last path element contains a dot (`gopkg.in/yaml.v3`)
-is found automatically: when no package matches the first split, the
-next dot is tried. That guess goes wrong only when a package also
-exists at the shorter path, for example both `./yaml` and `./yaml.v3`.
-Then write the field or method with `#`, which makes the last dot
-before it end the package path:
+is found automatically: each dot is tried as the end of the package
+path, and the split whose package defines the named declaration wins.
+`./yaml.v3.Node.Kind` works even when `./yaml` also exists, as long as
+`./yaml` has no type `v3`. When both splits define it, gorelo reports
+the item as ambiguous. Then write the field or method with `#`, which
+makes the last dot before it end the package path:
 
 ```
-./yaml.v3.Node#Kind=Tag
+./yaml.v3.Node#Kind=Tag     # package ./yaml.v3, type Node
+./yaml.v3#Node.Kind=Tag     # package ./yaml, type v3
 ```
 
 ### Directives

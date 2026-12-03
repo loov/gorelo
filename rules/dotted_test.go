@@ -26,10 +26,10 @@ func TestParseItemDotted(t *testing.T) {
 		{"./util.*", Item{Source: "./util", Name: "*"}},
 		{"./util.DB.Get*", Item{Source: "./util", Name: "DB", Field: "Get*"}},
 		// Without "#", the first dot after the last "/" ends the package
-		// path; relo.ResolveItem retries later dots when no package matches.
+		// path; relo.ResolveItem tries the later dots too.
 		{"gopkg.in/yaml.v3.Node", Item{Source: "gopkg.in/yaml", Name: "v3", Field: "Node"}},
 		// With "#", the name is a single identifier, so the last dot ends it.
-		{"gopkg.in/yaml.v3.Node#Kind", Item{Source: "gopkg.in/yaml.v3", Name: "Node", Field: "Kind"}},
+		{"gopkg.in/yaml.v3.Node#Kind", Item{Source: "gopkg.in/yaml.v3", Name: "Node", Field: "Kind", SourceExact: true}},
 		{"Server#opts", Item{Name: "Server", Field: "opts"}},
 		{"server.go", Item{Source: "server.go", IsFileMove: true}},
 		{"Helper=-", Item{Name: "Helper", Remove: true}},

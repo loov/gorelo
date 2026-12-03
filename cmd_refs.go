@@ -92,7 +92,10 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		return refsResult{}, fmt.Errorf("parsing %q: %w", arg, err)
 	}
 
-	item, source := relo.ResolveItem(ix, item, absDir)
+	item, source, err := relo.ResolveItem(ix, item, absDir)
+	if err != nil {
+		return refsResult{}, err
+	}
 
 	id, err := findItem(ix, item, source)
 	if err != nil {

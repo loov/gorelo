@@ -267,7 +267,10 @@ func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, er
 		}
 
 		if item.Source != "" && !hasGlob(item.Source) && !hasGlob(item.Name) && !hasGlob(item.Field) {
-			item, _ = relo.ResolveItem(ix, item, absDir)
+			item, _, err = relo.ResolveItem(ix, item, absDir)
+			if err != nil {
+				return nil, err
+			}
 		}
 		spec := grepSpec{
 			source: item.Source,

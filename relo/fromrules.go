@@ -32,7 +32,10 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				continue
 			}
 
-			item, source := ResolveItem(ix, item, dir)
+			item, source, err := ResolveItem(ix, item, dir)
+			if err != nil {
+				return nil, nil, err
+			}
 
 			var r Relo
 
@@ -136,19 +139,75 @@ func ResolveSource(ix *mast.Index, source, dir string) string {
 // ResolveItem resolves item's source like ResolveSource and returns the
 // item to look up. rules.ParseItem ends a package path at the first "."
 // after the last "/", so "gopkg.in/yaml.v3.Node" parses as package
-// "gopkg.in/yaml" with name "v3" and field "Node". When that package does
-// not exist, ResolveItem moves the split right one "." at a time until a
-// package matches. Without a match the item is returned unchanged.
-func ResolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, string) {
-	if !strings.Contains(item.Source, "/") || strings.HasSuffix(item.Source, ".go") {
-		return item, ResolveSource(ix, item.Source, dir)
+// "gopkg.in/yaml" with name "v3" and field "Node". ResolveItem tries that
+// split and then moves it right one "." at a time, and picks the split
+// whose package exists and defines the named declaration. When more than
+// one split does, it returns an error naming two of them; a "#" in the
+// item fixes the split. When no split defines the declaration, the first
+// split whose package exists is returned, so the caller's lookup reports
+// the missing name. Without any matching package the item is returned
+// unchanged.
+func ResolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, string, error) {
+	if item.SourceExact || !strings.Contains(item.Source, "/") || strings.HasSuffix(item.Source, ".go") {
+		return item, ResolveSource(ix, item.Source, dir), nil
 	}
+	type split struct {
+		item   rules.Item
+		source string
+	}
+	var first *split
+	var found []split
 	for cand, ok := item, true; ok; cand, ok = shiftSource(cand) {
-		if pkgPath, found := lookupPackage(ix, cand.Source, dir); found {
-			return cand, pkgPath
+		pkgPath, exists := lookupPackage(ix, cand.Source, dir)
+		if !exists {
+			continue
+		}
+		if first == nil {
+			first = &split{cand, pkgPath}
+		}
+		if definesItem(ix, cand, pkgPath) {
+			found = append(found, split{cand, pkgPath})
 		}
 	}
-	return item, item.Source
+	switch {
+	case len(found) > 1:
+		return item, item.Source, fmt.Errorf("ambiguous package path: %s and %s both exist; write %q or %q to pick one",
+			describeSplit(found[0].item), describeSplit(found[1].item),
+			explicitForm(found[0].item), explicitForm(found[1].item))
+	case len(found) == 1:
+		return found[0].item, found[0].source, nil
+	case first != nil:
+		return first.item, first.source, nil
+	}
+	return item, item.Source, nil
+}
+
+// definesItem reports whether the package at source defines the
+// declaration, field or method that it names.
+func definesItem(ix *mast.Index, it rules.Item, source string) bool {
+	if it.Field != "" {
+		return ix.FindFieldDef(it.Name, it.Field, source) != nil
+	}
+	return ix.FindDef(it.Name, source) != nil
+}
+
+// describeSplit formats it as "<name> in <package>".
+func describeSplit(it rules.Item) string {
+	name := it.Name
+	if it.Field != "" {
+		name += "." + it.Field
+	}
+	return name + " in " + it.Source
+}
+
+// explicitForm spells it so that rules.ParseItem ends the package path at
+// it.Source: with "#" after the type name, or with "source:name" when
+// there is no field to put a "#" before.
+func explicitForm(it rules.Item) string {
+	if it.Field == "" {
+		return it.Source + ":" + it.Name
+	}
+	return it.Source + "." + it.Name + "#" + it.Field
 }
 
 // shiftSource moves the first name segment of it into its package path:

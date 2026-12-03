@@ -144,13 +144,16 @@
 //	    github.com/loov/gorelo.Server
 //
 // A package whose last path element contains a dot, such as
-// gopkg.in/yaml.v3, still works: when no package matches the first
-// split, the next dot is tried. This picks the wrong package only when
-// one also exists at the shorter path, for example both ./yaml and
-// ./yaml.v3. Write the field or method with # in that case; the last
-// dot before the # then ends the package path:
+// gopkg.in/yaml.v3, still works: each dot is tried as the end of the
+// package path, and the split whose package defines the named
+// declaration wins. When both ./yaml and ./yaml.v3 define it (./yaml a
+// type v3 with field Node.Kind, ./yaml.v3 a type Node with field Kind),
+// the item is ambiguous and reported as an error. Write the field or
+// method with # in that case; the last dot before the # then ends the
+// package path:
 //
 //	./yaml.v3.Node#Kind=Tag
+//	./yaml.v3#Node.Kind=Tag
 //
 // Source specifiers can be combined with renames and field renames:
 //

@@ -50,9 +50,10 @@ contains `->`, `<-`, `=`, `#`, or starts with `@`.
 - `Type.Outer.Inner` — a nested anonymous struct field.
 - `./pkg.Type.Method` — the same behind a package source. A package
   directory with a dot in its name (`yaml.v3`) still resolves.
-- `./pkg.Type#Method` — only needed when a package exists at both
-  `./yaml` and `./yaml.v3`: `./yaml.v3.Node.Kind` then picks `./yaml`,
-  while `#` makes the last dot before it end the package path.
+- `./pkg.Type#Method` — only needed when `./yaml.v3.Node.Kind` is
+  reported as ambiguous, because `./yaml` defines `v3.Node.Kind` and
+  `./yaml.v3` defines `Node.Kind`. `#` makes the last dot before it end
+  the package path.
 
 Globs (`*`, `?`) are accepted in `coverage` entry specifiers, in the
 method part of `--for Type.Glob*`, and in `grep` patterns and specifiers.

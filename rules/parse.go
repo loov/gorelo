@@ -205,7 +205,7 @@ func validateNames(item Item, tok string) error {
 //
 // "#" may replace the first "." after the type name. After a package
 // source it also makes the last "." before it end the package path,
-// which is needed when packages exist at both ./yaml and ./yaml.v3.
+// which is needed when both ./yaml and ./yaml.v3 define the item.
 func ParseItem(tok string) (Item, error) {
 	var item Item
 
@@ -231,8 +231,8 @@ func ParseItem(tok string) (Item, error) {
 		// "gopkg.in/yaml.v3.Node#Kind" intact. Otherwise the first "."
 		// ends it, so "./pkg.T.field" names a field. A package whose last
 		// element contains "." then parses with part of its path in the
-		// name; relo.ResolveItem moves the split right when no package
-		// matches.
+		// name; relo.ResolveItem tries the later dots and keeps the split
+		// whose package defines the name.
 		head := tok
 		explicitField := false
 		if i := strings.IndexAny(tok, "#="); i >= 0 {
@@ -248,6 +248,7 @@ func ParseItem(tok string) (Item, error) {
 			if dotOff >= 0 {
 				dot := lastSlash + 1 + dotOff
 				item.Source = tok[:dot]
+				item.SourceExact = explicitField
 				rest = tok[dot+1:]
 			}
 		}

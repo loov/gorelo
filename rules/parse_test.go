@@ -710,7 +710,7 @@ func TestParseSourceWithFieldRename(t *testing.T) {
 	want := &File{Rules: []Rule{{
 		Dest: "server.go",
 		Items: []Item{
-			{Source: "./util", Name: "Server", Field: "Listen", FieldRename: "Address"},
+			{Source: "./util", Name: "Server", Field: "Listen", FieldRename: "Address", SourceExact: true},
 		},
 	}}}
 	if diff := cmp.Diff(want, file); diff != "" {
@@ -767,7 +767,7 @@ func TestParseAbsolutePackageWithFieldRename(t *testing.T) {
 	want := &File{Rules: []Rule{{
 		Dest: "server.go",
 		Items: []Item{
-			{Source: "github.com/loov/gorelo", Name: "Server", Field: "Listen", FieldRename: "Address"},
+			{Source: "github.com/loov/gorelo", Name: "Server", Field: "Listen", FieldRename: "Address", SourceExact: true},
 		},
 	}}}
 	if diff := cmp.Diff(want, file); diff != "" {

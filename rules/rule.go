@@ -29,4 +29,5 @@ type Item struct {
 	Remove      bool   // delete the declaration (Name=- or Type.Method=-)
 	MethodOf    string // convert function to method on this type (name=Type.Method)
 	IsFileMove  bool   // the item is a whole-file move; Source holds the source path
+	SourceExact bool   // a "#" fixed where the package path in Source ends
 }

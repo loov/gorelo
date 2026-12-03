@@ -310,7 +310,10 @@ func resolveTargetMethods(ix *mast.Index, absDir, arg string) (*mast.Group, []*m
 	if err := validateGlob(item.Field); err != nil {
 		return nil, nil, "", fmt.Errorf("parsing --for %q: %w", arg, err)
 	}
-	item, source := relo.ResolveItem(ix, item, absDir)
+	item, source, err := relo.ResolveItem(ix, item, absDir)
+	if err != nil {
+		return nil, nil, "", err
+	}
 	id := ix.FindDef(item.Name, source)
 	if id == nil {
 		src := ""
@@ -375,7 +378,10 @@ func collectEntries(ix *mast.Index, absDir string, args []string) ([]*mast.Group
 		// Pre-resolve a non-glob source so "./pkg" turns into a package path.
 		resolvedSource := item.Source
 		if !hasGlob(item.Source) {
-			item, resolvedSource = relo.ResolveItem(ix, item, absDir)
+			item, resolvedSource, err = relo.ResolveItem(ix, item, absDir)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		for _, pkg := range ix.Pkgs {

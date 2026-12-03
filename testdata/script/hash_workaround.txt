@@ -1,14 +1,26 @@
 # With packages at both ./yaml and ./yaml.v3, "./yaml.v3.Node.Kind"
-# resolves to ./yaml first. Writing the field with "#" makes the last
-# dot before it end the package path instead.
-! exec gorelo refs './yaml.v3.Node.Kind'
-stderr 'could not find'
+# resolves to ./yaml.v3 because ./yaml has no type v3.
+exec gorelo refs './yaml.v3.Node.Kind'
+stdout '^Node\.Kind  \(field, yaml\.v3/node\.go:3\)'
 
 exec gorelo refs './yaml.v3.Node#Kind'
 stdout '^Node\.Kind  \(field, yaml\.v3/node\.go:3\)'
 
-exec gorelo check './yaml.v3.Node#Kind=Tag'
+exec gorelo check './yaml.v3.Node.Kind=Tag'
 stdout 'Tag'
+
+# When ./amb and ./amb.v3 both define the path, the dotted form is
+# ambiguous and "#" picks the package.
+! exec gorelo refs './amb.v3.Node.Kind'
+stderr 'ambiguous package path'
+stderr '\./amb\.v3#Node\.Kind'
+stderr '\./amb\.v3\.Node#Kind'
+
+exec gorelo refs './amb.v3.Node#Kind'
+stdout '^Node\.Kind  \(field, amb\.v3/node\.go:3\)'
+
+exec gorelo refs './amb.v3#Node.Kind'
+stdout '^v3\.Node\.Kind  \(field, amb/amb\.go:3\)'
 
 -- go.mod --
 module example.com/test
@@ -20,5 +32,13 @@ package yaml
 type Other struct{}
 -- yaml.v3/node.go --
 package yaml
+
+type Node struct{ Kind int }
+-- amb/amb.go --
+package amb
+
+type v3 struct{ Node struct{ Kind int } }
+-- amb.v3/node.go --
+package amb
 
 type Node struct{ Kind int }

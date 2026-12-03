@@ -151,7 +151,7 @@ Rule syntax:
   file.go:Server -> target.go          # disambiguate by source file
   ./pkg.Name -> target.go              # disambiguate by relative package
   ./pkg.Type.Field=NewField            # field or method behind a package
-  ./yaml.v3.Type#Field=NewField        # '#' when ./yaml also exists
+  ./yaml.v3.Type#Field=NewField        # '#' when ./yaml also has v3.Type.Field
   github.com/x/y.Name -> target.go     # disambiguate by full package path
 
 Directives (in rules files):
