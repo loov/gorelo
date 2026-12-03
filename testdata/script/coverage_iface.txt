@@ -10,14 +10,14 @@ stdout 'Get +2 entries'
 stdout 'Put +1 entry'
 
 # Method-narrow form works for interfaces.
-exec gorelo coverage -for 'IDB#Get' 'Test*'
-stdout 'IDB#Get'
+exec gorelo coverage -for 'IDB.Get' 'Test*'
+stdout 'IDB\.Get'
 stdout 'TestIfaceGet.*Get'
 stdout 'TestIfaceBoth.*Get'
 
 # Method-glob form works for interfaces.
-exec gorelo coverage -for 'IDB#P*' 'Test*'
-stdout 'IDB#P\*'
+exec gorelo coverage -for 'IDB.P*' 'Test*'
+stdout 'IDB\.P\*'
 stdout 'TestIfaceBoth.*Put'
 ! stdout 'TestIfaceGet'
 

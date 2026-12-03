@@ -1,8 +1,8 @@
 # A method with one definition per build tag lists every definition.
-exec gorelo refs 'File#close'
-stdout '^File#close  \(method, f_linux\.go:3, f_windows\.go:3\)'
+exec gorelo refs 'File.close'
+stdout '^File\.close  \(method, f_linux\.go:3, f_windows\.go:3\)'
 
-exec gorelo refs --json 'File#close'
+exec gorelo refs --json 'File.close'
 stdout '"file": "f_linux.go"'
 stdout '"file": "f_windows.go"'
 

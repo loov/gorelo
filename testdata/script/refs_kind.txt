@@ -1,9 +1,9 @@
-# Type#Name reports whether Name is a method or a field.
-exec gorelo refs 'Server#Start'
-stdout '^Server#Start  \(method, server\.go:7\)'
+# Type.Name reports whether Name is a method or a field.
+exec gorelo refs 'Server.Start'
+stdout '^Server\.Start  \(method, server\.go:7\)'
 
-exec gorelo refs 'Server#Name'
-stdout '^Server#Name  \(field, server\.go:4\)'
+exec gorelo refs 'Server.Name'
+stdout '^Server\.Name  \(field, server\.go:4\)'
 
 -- go.mod --
 module example.com/test

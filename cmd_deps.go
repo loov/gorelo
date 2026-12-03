@@ -161,7 +161,7 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 
 	name := grp.Name
 	if item.Field != "" {
-		name = item.Name + "#" + item.Field
+		name = item.Name + "." + item.Field
 	}
 
 	return depsResult{

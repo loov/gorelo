@@ -51,8 +51,8 @@ exec gorelo grep 'ctx' 'Work*'
 stdout 'Worker'
 ! stdout 'Serve'
 
-# A Type#Method glob restricts to methods of a receiver type.
-exec gorelo grep 'ctx' 'Server#*'
+# A Type.Method glob restricts to methods of a receiver type.
+exec gorelo grep 'ctx' 'Server.*'
 stdout 'Server.Serve'
 ! stdout 'Worker'
 

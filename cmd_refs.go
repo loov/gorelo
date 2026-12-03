@@ -124,7 +124,7 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 
 	name := grp.Name
 	if item.Field != "" {
-		name = item.Name + "#" + item.Field
+		name = item.Name + "." + item.Field
 	}
 
 	// Collect use locations.

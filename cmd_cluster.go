@@ -592,13 +592,9 @@ func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, _ *ma
 		fmt.Fprintf(w, "# Cluster %d (cohesion: %.2f)\n", clusterNum, st.Cohesion)
 		fmt.Fprintf(w, "%s <-\n", targetFile)
 		for _, e := range entries {
-			label := e.label
-			if e.kind == "method" {
-				// Cross-file method nodes are labeled Type.Method; rules
-				// spell that Type#Method.
-				label = strings.Replace(label, ".", "#", 1)
-			}
-			fmt.Fprintf(w, "    %s\n", label)
+			// Cross-file method nodes are labeled Type.Method, which is
+			// also how rules spell them.
+			fmt.Fprintf(w, "    %s\n", e.label)
 		}
 		fmt.Fprintln(w)
 	}

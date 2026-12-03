@@ -9,8 +9,8 @@ exec gorelo ls b/b.go:Server
 stdout 'b/b\.go'
 ! stdout 'a/'
 
-# Type#Method lists only that method.
-exec gorelo ls './a.Server#Start'
+# Type.Method lists only that method.
+exec gorelo ls './a.Server.Start'
 stdout 'method.*Server\.Start'
 ! stdout 'type.*Server'
 ! stdout 'Server\.Stop'

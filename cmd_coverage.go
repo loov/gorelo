@@ -272,7 +272,7 @@ func qualifyType(r coverageResult) string {
 		name = r.Package + "." + r.Type
 	}
 	if r.Filter != "" {
-		name += "#" + r.Filter
+		name += "." + r.Filter
 	}
 	return name
 }
@@ -289,14 +289,14 @@ func countNonEmptyMethods(ms []coverageMethod) int {
 
 // resolveTargetMethods locates the target type named by --for and returns
 // the set of its methods that should serve as coverage targets, along with
-// an optional method-name filter (the substring after '#', if any) for
+// an optional method-name filter (the part after the type name, if any) for
 // display purposes.
 //
 // Accepted forms:
 //
 //	DB               every method of DB
-//	DB#Get           the single method DB.Get
-//	DB#Get*          every method of DB whose name matches the glob
+//	DB.Get           the single method DB.Get
+//	DB.Get*          every method of DB whose name matches the glob
 //
 // Globs in the type name or source qualifier are not accepted.
 func resolveTargetMethods(ix *mast.Index, absDir, arg string) (*mast.Group, []*mast.Group, string, error) {

@@ -257,10 +257,10 @@ func printDeclSummary(w io.Writer, ix *mast.Index, relos []relo.Relo, fileMoves 
 			fmt.Fprintf(w, "  detach  %-7s %s\n", kind, name)
 
 		case r.MethodOf != "" && r.MoveTo != "":
-			fmt.Fprintf(w, "  attach  %-7s %s -> %s#%s in %s\n",
+			fmt.Fprintf(w, "  attach  %-7s %s -> %s.%s in %s\n",
 				kind, name, r.MethodOf, r.Rename, relPath(absDir, r.MoveTo))
 		case r.MethodOf != "":
-			fmt.Fprintf(w, "  attach  %-7s %s -> %s#%s\n",
+			fmt.Fprintf(w, "  attach  %-7s %s -> %s.%s\n",
 				kind, name, r.MethodOf, r.Rename)
 
 		case r.MoveTo != "" && r.Rename != "":
