@@ -756,6 +756,20 @@ func TestApply_UnknownFileTreatedAsEmpty(t *testing.T) {
 	checkApply(t, &p, files, map[string]string{"new.go": "hello"})
 }
 
+func TestApply_NoOpOnUnknownFileCreatesNothing(t *testing.T) {
+	t.Parallel()
+
+	var p Plan
+	p.Delete(Span{Path: "missing.go", Start: 0, End: 0}, "noop")
+	got, err := p.Apply(map[string][]byte{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["missing.go"]; ok {
+		t.Errorf("Apply returned an entry for missing.go: %q", got)
+	}
+}
+
 func TestApply_DecomposedDetachRenameAtCallSite(t *testing.T) {
 	t.Parallel()
 

@@ -96,6 +96,10 @@ func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if _, ok := files[path]; !ok && len(newSrc) == 0 {
+			// Only no-op primitives named this new file; don't create it.
+			continue
+		}
 		out[path] = newSrc
 	}
 	return out, nil
