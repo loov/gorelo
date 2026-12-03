@@ -38,6 +38,28 @@ type Index struct {
 	// rechecks the passes to repeat against them; both are load-time only.
 	passes   map[string][]checkedPass
 	rechecks []recheck
+	// methodSels holds, for the Sel ident of each selector that
+	// selects a method, how the selector reaches it.
+	methodSels map[*ast.Ident]*MethodSel
+}
+
+// MethodSel describes how a selector x.M reaches the method M.
+type MethodSel struct {
+	// Expr is true for a method expression T.M or (*T).M.
+	Expr bool
+	// Path names the embedded fields that x.M goes through to reach
+	// a promoted method: o.M promoted from o's embedded T is ["T"].
+	Path []string
+	// PtrOperand reports whether x, followed through Path, has a
+	// pointer type. For a method expression it reports whether the
+	// type is a pointer type.
+	PtrOperand bool
+}
+
+// MethodSel returns how the selector whose Sel is sel reaches its
+// method, or nil when sel does not select a method.
+func (ix *Index) MethodSel(sel *ast.Ident) *MethodSel {
+	return ix.methodSels[sel]
 }
 
 // Group returns all idents that must be renamed together with id,

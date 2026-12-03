@@ -106,6 +106,10 @@ func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
 		key := objectKeyFor(obj, fields)
 		grp := findOrCreateGroup(ix, key, obj)
 		addIdent(ix, grp, sel.Sel, qualifiers[sel.Sel], file, IdentUse)
+
+		if k := selection.Kind(); k != types.FieldVal && ix.methodSels[sel.Sel] == nil {
+			ix.methodSels[sel.Sel] = methodSelFor(selection)
+		}
 	}
 
 	// Process type-switch guards. go/types records the implicit
@@ -572,4 +576,25 @@ func receiverScope(recv types.Type, method *types.Func) string {
 		return ""
 	}
 	return fmt.Sprintf("%d", method.Pos())
+}
+
+// methodSelFor describes a method value or method expression selection.
+func methodSelFor(selection *types.Selection) *MethodSel {
+	ms := &MethodSel{Expr: selection.Kind() == types.MethodExpr}
+	t := selection.Recv()
+	idx := selection.Index()
+	for _, i := range idx[:len(idx)-1] {
+		if p, ok := types.Unalias(t).(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		st, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			break
+		}
+		f := st.Field(i)
+		ms.Path = append(ms.Path, f.Name())
+		t = f.Type()
+	}
+	_, ms.PtrOperand = types.Unalias(t).(*types.Pointer)
+	return ms
 }

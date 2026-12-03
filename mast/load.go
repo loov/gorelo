@@ -42,6 +42,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		groups:       map[*ast.Ident]*Group{},
 		groupsByKey:  map[objectKey]*Group{},
 		universeUses: map[*ast.Ident]bool{},
+		methodSels:   map[*ast.Ident]*MethodSel{},
 		passes:       map[string][]checkedPass{},
 	}
 

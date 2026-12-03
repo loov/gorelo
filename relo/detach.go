@@ -24,7 +24,7 @@ func computeDetachEdits(cc *compileCtx) error {
 		var err error
 		switch {
 		case rr.Relo.Detach:
-			err = detachMethod(cc.ix, rr, cc.reloByGroup, cc.edits, cc.imports, cc.plan)
+			err = detachMethod(cc.ix, rr, cc.reloByGroup, cc.edits, cc.imports)
 		case rr.Relo.MethodOf != "":
 			err = attachMethod(cc.ix, rr, cc.reloByGroup, cc.edits)
 		}
@@ -36,7 +36,7 @@ func computeDetachEdits(cc *compileCtx) error {
 }
 
 // detachMethod converts a method to a standalone function.
-func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]*resolvedRelo, edits *ed.Plan, imports *importSet, plan *Plan) error {
+func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]*resolvedRelo, edits *ed.Plan, imports *importSet) error {
 	if rr.File == nil {
 		return nil
 	}
@@ -66,8 +66,7 @@ func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]
 		}
 	}
 
-	detachCallSites(ix, rr, edits, imports, plan)
-	return nil
+	return detachCallSites(ix, rr, fd, edits, imports)
 }
 
 // detachedReceiverImportPath returns the import path the detached
@@ -272,33 +271,24 @@ func detachRecvParamForTarget(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl
 	return formatRecvAsParam(fd.Recv, ix.Fset, pkgQualifier, recvNewName)
 }
 
-// detachCallSites rewrites call sites from s.Method(args) → Func(s, args)
-// or pkg.Func(s, args) when moving cross-package. Qualification is
-// based on the caller's FINAL location — if the caller is itself being
-// moved to the same target package as the detached function, no
-// qualifier is needed.
 // detachCallSites rewrites call sites from s.Method(args) so that the
 // receiver expression is removed from the selector and inserted as the
-// first argument. It only performs structural edits: Delete "recv." in
-// the qualifier region and Insert "recv, " as the first argument.
-// Package qualification (adding "pkg." for cross-package moves) is
-// handled independently by computeConsumerEdits. The ident region
-// rename is handled by computeRenames.
-func detachCallSites(ix *mast.Index, rr *resolvedRelo, edits *ed.Plan, imports *importSet, plan *Plan) {
-	// For same-package detaches, callers in other packages need the
-	// source package qualifier because the receiver expression that
-	// provided implicit package scoping is being removed. For
-	// cross-package detaches, computeConsumerEdits handles the target
-	// qualifier independently.
-	var srcQualifier string
+// first argument, and method expressions T.Method(t, args) so that the
+// type is removed. It only performs structural edits: Delete "recv."
+// in the qualifier region and Insert "recv, " as the first argument.
+// The receiver argument spells out what the selector did implicitly:
+// the embedded fields of a promoted method, and taking the address of
+// or dereferencing the operand. For same-package detaches it adds the
+// source package qualifier at call sites in other packages; for
+// cross-package detaches computeConsumerEdits does. The ident region
+// rename is handled by computeRenames. A method value has no call to
+// take the receiver argument, and is refused.
+func detachCallSites(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, edits *ed.Plan, imports *importSet) error {
 	var srcImportPath string
 	if !rr.isCrossPackageMove() && rr.File != nil {
-		srcDir := rr.SourceDir
-		srcImportPath = guessImportPath(srcDir)
-		if srcImportPath != "" {
-			srcQualifier = packageLocalName(ix, srcDir)
-		}
+		srcImportPath = guessImportPath(rr.SourceDir)
 	}
+	_, ptrRecv := fd.Recv.List[0].Type.(*ast.StarExpr)
 
 	for _, id := range rr.Group.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
@@ -317,6 +307,19 @@ func detachCallSites(ix *mast.Index, rr *resolvedRelo, edits *ed.Plan, imports *
 		xEnd := fset.Position(sel.X.End()).Offset
 		recvText := string(src[xStart:xEnd])
 
+		ms := ix.MethodSel(id.Ident)
+		if ms == nil {
+			ms = &mast.MethodSel{PtrOperand: ptrRecv}
+		}
+		switch {
+		case ms.Expr && ms.PtrOperand && !ptrRecv:
+			return fmt.Errorf("cannot detach %q: method expression %s at %v takes a pointer, but the method has a value receiver",
+				rr.Group.Name, recvText+"."+id.Ident.Name, fset.Position(sel.Pos()))
+		case !ms.Expr && call == nil:
+			return fmt.Errorf("cannot detach %q: method value %s at %v; wrap it in a function literal first",
+				rr.Group.Name, recvText+"."+id.Ident.Name, fset.Position(sel.Pos()))
+		}
+
 		selStart := fset.Position(sel.Sel.Pos()).Offset
 
 		// Delete the qualifier region [xStart, selStart) — removes "recv.".
@@ -324,25 +327,32 @@ func detachCallSites(ix *mast.Index, rr *resolvedRelo, edits *ed.Plan, imports *
 
 		// For same-package detaches, add the source package qualifier
 		// at cross-package call sites.
-		if srcQualifier != "" && id.File.Pkg != rr.File.Pkg {
-			name := addImportEntry(imports, ix, filePath, importEntry{Path: srcImportPath})
+		if srcImportPath != "" && id.File.Pkg != rr.File.Pkg {
+			site := siteNames(ix, id.File.Syntax, id.Ident.Pos())
+			name := addImportEntryAt(imports, ix, filePath, importEntry{Path: srcImportPath}, site)
 			emitEdit(edits, filePath, selStart, selStart, name+".", "detach-callsite-pkg-qualifier")
 		}
 
-		if call != nil {
-			lparen := fset.Position(call.Lparen).Offset
-			hasArgs := len(call.Args) > 0
-			insertText := recvText
-			if hasArgs {
-				insertText += ", "
-			}
-			edits.Insert(ed.Anchor{Path: filePath, Offset: lparen + 1}, insertText, ed.SideBefore, "detach-callsite-recv-arg")
-		} else {
-			plan.Warnings.Addf(
-				"method value reference to %q will change signature after detach",
-				recvText+"."+rr.Group.Name)
+		if ms.Expr {
+			continue // the receiver is already the first argument
 		}
+		arg := recvText
+		for _, f := range ms.Path {
+			arg += "." + f
+		}
+		switch {
+		case ptrRecv && !ms.PtrOperand:
+			arg = "&" + arg
+		case !ptrRecv && ms.PtrOperand:
+			arg = "*" + arg
+		}
+		lparen := fset.Position(call.Lparen).Offset
+		if len(call.Args) > 0 {
+			arg += ", "
+		}
+		edits.Insert(ed.Anchor{Path: filePath, Offset: lparen + 1}, arg, ed.SideBefore, "detach-callsite-recv-arg")
 	}
+	return nil
 }
 
 // attachMethod converts a standalone function to a method.

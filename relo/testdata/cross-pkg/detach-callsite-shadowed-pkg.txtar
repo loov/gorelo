@@ -1,0 +1,66 @@
+# A detached call site in another package gets the source package
+# qualifier. Where a local shadows the package name, the package is
+# imported again under a free name. A build-tagged file gets the same
+# rewrite, including the implicit address of its receiver.
+
+Server#Start=!
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/src/server.go --
+package src
+
+type Server struct{}
+
+func (s *Server) Start() int { return 1 }
+-- input/consumer/consumer.go --
+package consumer
+
+import "example.com/test/src"
+
+func Do(s *src.Server) int {
+	src := 5
+	return s.Start() + src
+}
+-- input/consumer/integration.go --
+//go:build integration
+
+package consumer
+
+import "example.com/test/src"
+
+func Integ() int {
+	var s src.Server
+	return s.Start()
+}
+-- golden/src/server.go --
+package src
+
+type Server struct{}
+
+func Start(s *Server) int { return 1 }
+-- golden/consumer/consumer.go --
+package consumer
+
+import (
+	"example.com/test/src"
+	testsrc "example.com/test/src"
+)
+
+func Do(s *src.Server) int {
+	src := 5
+	return testsrc.Start(s) + src
+}
+-- golden/consumer/integration.go --
+//go:build integration
+
+package consumer
+
+import "example.com/test/src"
+
+func Integ() int {
+	var s src.Server
+	return src.Start(&s)
+}

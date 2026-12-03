@@ -1,0 +1,62 @@
+# A detached call site spells out what the selector did implicitly:
+# taking the address of an addressable value, dereferencing a pointer,
+# and selecting the embedded field of a promoted method. Method
+# expressions already pass the receiver and lose only the type.
+
+T#Inc=!
+T#Get=!
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type T struct{ v int }
+
+func (t *T) Inc() { t.v++ }
+
+func (t T) Get() int { return t.v }
+
+type O struct{ T }
+
+type P struct{ *T }
+
+func Use() int {
+	var t T
+	t.Inc()
+	var o O
+	o.Inc()
+	p := P{T: &T{}}
+	p.Inc()
+	tp := &t
+	(*T).Inc(tp)
+	g := T.Get
+	return tp.Get() + T.Get(t) + o.Get() + p.Get() + g(t)
+}
+-- golden/main.go --
+package mypkg
+
+type T struct{ v int }
+
+func Inc(t *T) { t.v++ }
+
+func Get(t T) int { return t.v }
+
+type O struct{ T }
+
+type P struct{ *T }
+
+func Use() int {
+	var t T
+	Inc(&t)
+	var o O
+	Inc(&o.T)
+	p := P{T: &T{}}
+	Inc(p.T)
+	tp := &t
+	Inc(tp)
+	g := Get
+	return Get(*tp) + Get(t) + Get(o.T) + Get(*p.T) + g(t)
+}
