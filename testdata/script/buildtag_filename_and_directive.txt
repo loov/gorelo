@@ -1,0 +1,31 @@
+# A file is constrained by its name and its //go:build line together:
+# a_linux.go and a_windows.go never build together even though both
+# say amd64, so both copies of cfg are renamed.
+exec gorelo apply 'cfg.F=G'
+grep 'G int' a_linux.go
+grep 'G int' a_windows.go
+grep 'c.G' use.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a_linux.go --
+//go:build amd64
+
+package m
+
+type cfg struct{ F int }
+-- a_windows.go --
+//go:build amd64
+
+package m
+
+type cfg struct{ F int }
+-- use.go --
+package m
+
+func use() int {
+	c := cfg{F: 1}
+	return c.F
+}

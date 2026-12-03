@@ -260,7 +260,7 @@ func TestNegatedBuildTag(t *testing.T) {
 	var found bool
 	for _, pkg := range ix.Pkgs {
 		for _, f := range pkg.Files {
-			if strings.Contains(f.Path, "platform_not_windows.go") {
+			if strings.Contains(f.Path, "platform_notwindows.go") {
 				found = true
 				if f.BuildTag != "!windows" {
 					t.Errorf("expected build tag '!windows', got %q", f.BuildTag)
@@ -269,10 +269,10 @@ func TestNegatedBuildTag(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("platform_not_windows.go not loaded")
+		t.Error("platform_notwindows.go not loaded")
 	}
 
-	grp := findFuncGroup(ix, "IsWindows", "platform_not_windows.go")
+	grp := findFuncGroup(ix, "IsWindows", "platform_notwindows.go")
 	if grp == nil {
 		t.Fatal("IsWindows has no group")
 	}

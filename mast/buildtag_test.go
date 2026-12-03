@@ -60,10 +60,28 @@ func TestExtractBuildTag(t *testing.T) {
 			want: "linux && amd64",
 		},
 		{
-			name: "directive takes precedence over filename",
+			name: "directive and filename combine",
 			path: "foo_linux.go",
-			src:  "//go:build darwin\n\npackage p\n",
-			want: "darwin",
+			src:  "//go:build amd64\n\npackage p\n",
+			want: "linux && amd64",
+		},
+		{
+			name: "directive or-expression and filename combine",
+			path: "foo_windows_test.go",
+			src:  "//go:build amd64 || arm64\n\npackage p\n",
+			want: "windows && (amd64 || arm64)",
+		},
+		{
+			name: "plus build and filename combine",
+			path: "foo_linux.go",
+			src:  "// +build cgo\n\npackage p\n",
+			want: "linux && cgo",
+		},
+		{
+			name: "prefix before first underscore is ignored",
+			path: "linux.go",
+			src:  "package p\n",
+			want: "",
 		},
 		{
 			name: "block comment before directive",

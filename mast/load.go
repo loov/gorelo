@@ -522,62 +522,95 @@ func isGoFileName(name string) bool {
 		!strings.HasPrefix(name, "_") && !strings.HasPrefix(name, ".")
 }
 
-// extractBuildTag returns the build constraint string from a file, or "".
-// It checks //go:build directives, legacy // +build lines (used only when
-// there is no //go:build line) and filename-based constraints.
+// extractBuildTag returns the build constraint of a file, or "". It
+// combines the filename constraint (*_linux.go, *_windows_amd64.go) with
+// the header's //go:build line, or its legacy // +build lines when there
+// is no //go:build line, since the go tool requires both.
 func extractBuildTag(path string, src []byte) string {
+	// Files often repeat their name's constraint in the header; keep
+	// each conjunct once.
+	var expr constraint.Expr
+	var seen []string
+	var and func(e constraint.Expr)
+	and = func(e constraint.Expr) {
+		if a, ok := e.(*constraint.AndExpr); ok {
+			and(a.X)
+			and(a.Y)
+			return
+		}
+		if s := e.String(); !slices.Contains(seen, s) {
+			seen = append(seen, s)
+			if expr == nil {
+				expr = e
+			} else {
+				expr = &constraint.AndExpr{X: expr, Y: e}
+			}
+		}
+	}
+	for _, e := range []constraint.Expr{filenameConstraint(filepath.Base(path)), headerConstraint(src)} {
+		if e != nil {
+			and(e)
+		}
+	}
+	if expr == nil {
+		return ""
+	}
+	return expr.String()
+}
+
+// headerConstraint returns the constraint in a file's header, or nil.
+func headerConstraint(src []byte) constraint.Expr {
 	// The header is every comment before the package clause, including
 	// /* */ blocks such as license headers.
 	f, _ := parser.ParseFile(token.NewFileSet(), "", src, parser.PackageClauseOnly|parser.ParseComments)
-	if f != nil {
-		var plusBuild constraint.Expr
-		for _, cg := range f.Comments {
-			if cg.Pos() >= f.Package {
-				break
-			}
-			for _, c := range cg.List {
-				if constraint.IsGoBuild(c.Text) {
-					if e, err := constraint.Parse(c.Text); err == nil {
-						return e.String()
-					}
-				}
-				if constraint.IsPlusBuild(c.Text) {
-					if e, err := constraint.Parse(c.Text); err == nil {
-						if plusBuild == nil {
-							plusBuild = e
-						} else {
-							plusBuild = &constraint.AndExpr{X: plusBuild, Y: e}
-						}
-					}
+	if f == nil {
+		return nil
+	}
+	var plusBuild constraint.Expr
+	for _, cg := range f.Comments {
+		if cg.Pos() >= f.Package {
+			break
+		}
+		for _, c := range cg.List {
+			if constraint.IsGoBuild(c.Text) {
+				if e, err := constraint.Parse(c.Text); err == nil {
+					return e
 				}
 			}
-		}
-		if plusBuild != nil {
-			return plusBuild.String()
-		}
-	}
-
-	// Check filename-based constraints (e.g., *_linux.go, *_linux_amd64.go).
-	name := filepath.Base(path)
-	name = strings.TrimSuffix(name, ".go")
-	name = strings.TrimSuffix(name, "_test")
-	parts := strings.Split(name, "_")
-	if len(parts) >= 2 {
-		last := parts[len(parts)-1]
-		// *_GOOS_GOARCH.go: both second-to-last (GOOS) and last (GOARCH).
-		if len(parts) >= 3 && isKnownGOARCH(last) {
-			secondLast := parts[len(parts)-2]
-			if isKnownGOOS(secondLast) {
-				return secondLast + " && " + last
+			if constraint.IsPlusBuild(c.Text) {
+				if e, err := constraint.Parse(c.Text); err == nil {
+					if plusBuild == nil {
+						plusBuild = e
+					} else {
+						plusBuild = &constraint.AndExpr{X: plusBuild, Y: e}
+					}
+				}
 			}
-			return last
-		}
-		if isKnownGOOS(last) || isKnownGOARCH(last) {
-			return last
 		}
 	}
+	return plusBuild
+}
 
-	return ""
+// filenameConstraint returns the constraint a file name implies, read
+// as go/build's goodOSArchFile reads it, or nil.
+func filenameConstraint(name string) constraint.Expr {
+	name, _, _ = strings.Cut(name, ".")
+	i := strings.Index(name, "_")
+	if i < 0 {
+		return nil
+	}
+	l := strings.Split(name[i:], "_")
+	if n := len(l); n > 0 && l[n-1] == "test" {
+		l = l[:n-1]
+	}
+	n := len(l)
+	if n >= 2 && knownGOOS[l[n-2]] && knownGOARCH[l[n-1]] {
+		return &constraint.AndExpr{X: &constraint.TagExpr{Tag: l[n-2]}, Y: &constraint.TagExpr{Tag: l[n-1]}}
+	}
+	if n >= 1 && (knownGOOS[l[n-1]] || knownGOARCH[l[n-1]]) {
+		return &constraint.TagExpr{Tag: l[n-1]}
+	}
+	return nil
 }
 
 // partitionFiles groups files into sets that can be type-checked together.
@@ -686,9 +719,6 @@ var knownGOARCH = map[string]bool{
 	"s390x": true, "wasm": true,
 }
 
-func isKnownGOOS(s string) bool   { return knownGOOS[s] }
-func isKnownGOARCH(s string) bool { return knownGOARCH[s] }
-
 // discoverMissedDirs walks dir recursively and returns directories containing
 // .go files that are not in loadedDirs. It skips directories starting with
 // "." or "_", "vendor" and "testdata" directories, and directories holding
@@ -750,7 +780,10 @@ func discoverPkgName(dir string) string {
 		path := filepath.Join(dir, name)
 		src, err := os.ReadFile(path)
 		// "ignore" files are often generators with their own package clause.
-		if err != nil || extractBuildTag(path, src) == "ignore" {
+		if err != nil {
+			continue
+		}
+		if e := headerConstraint(src); e != nil && e.String() == "ignore" {
 			continue
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly)
