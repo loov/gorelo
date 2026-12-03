@@ -1,0 +1,33 @@
+# Moving a declaration into the file that holds it is an error, or a
+# plain rename when the rule also renames it.
+! exec gorelo check 'Other -> a.go'
+stderr '"Other" is already in a\.go'
+
+exec gorelo check 'Other=Renamed -> a.go'
+stdout 'rename.*Other -> Renamed'
+
+# Field and local renames stay in place; a rule whose items all stay is
+# refused instead of dropping the destination.
+! exec gorelo check 'T.F=G -> x.go'
+stderr 'nothing in the rule moves to x\.go'
+! exec gorelo check 'Helper.w=ww -> x.go'
+stderr 'nothing in the rule moves to x\.go'
+! exists x.go
+
+# Mixed with a move, a field rename still works in the block.
+exec gorelo check 'T T.F=G -> x.go'
+stdout 'move.*T'
+stdout 'rename.*F -> G'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+type T struct{ F int }
+
+func Other() {}
+
+func Helper() { w := 1; _ = w }

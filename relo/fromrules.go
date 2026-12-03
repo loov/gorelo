@@ -19,11 +19,13 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 	var relos []Relo
 	var fileMoves []FileMove
 	for _, rule := range parsed {
+		moves := 0 // items that use rule.Dest
 		for _, item := range rule.Items {
 			if item.IsFileMove {
 				from := rulePath(dir, item.Source)
 				to := rulePath(dir, rule.Dest)
 				fileMoves = append(fileMoves, FileMove{From: from, To: to})
+				moves++
 				continue
 			}
 
@@ -114,12 +116,29 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				grp := ix.Group(r.Ident)
 				if grp == nil || grp.Kind != mast.ObjectField || r.Rename == "" {
 					r.MoveTo = rulePath(dir, rule.Dest)
+					moves++
+				}
+				// Moving a declaration into the file that holds it
+				// is at most a rename.
+				if r.MoveTo != "" && !r.Detach && r.MethodOf == "" && sameFile(ix.Fset.Position(r.Ident.Pos()).Filename, r.MoveTo) {
+					if r.Rename == "" {
+						return nil, nil, fmt.Errorf("%q is already in %s", item.Name, rule.Dest)
+					}
+					r.MoveTo = ""
 				}
 			}
 			relos = append(relos, r)
 		}
+		if rule.Dest != "" && moves == 0 {
+			return nil, nil, fmt.Errorf("nothing in the rule moves to %s: fields and locals are renamed in place, so drop the destination", rule.Dest)
+		}
 	}
 	return relos, fileMoves, nil
+}
+
+// sameFile reports whether paths a and b name the same file.
+func sameFile(a, b string) bool {
+	return a == b || realPath(a) == realPath(b)
 }
 
 // ResolveSource rewrites a user-supplied source qualifier into a form the
