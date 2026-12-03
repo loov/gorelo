@@ -145,3 +145,60 @@ func TestVerifyChecksPlatformOfTouchedFile(t *testing.T) {
 		t.Errorf("want one error, got %v", err)
 	}
 }
+
+func TestVerifyChecksPlatformOfUntouchedFile(t *testing.T) {
+	t.Parallel()
+
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go":               "package a\n\ntype T struct{}\n\nfunc (T) String() string { return \"\" }\n",
+		"a/a_" + other + ".go": "package a\n\nimport \"fmt\"\n\nvar _ fmt.Stringer = T{}\n",
+	})
+	// Only the host file changes, but the other platform's file
+	// relies on the method it renames.
+	plan := &Plan{Edits: []FileEdit{{
+		Path:    filepath.Join(dir, "a", "a.go"),
+		Content: "package a\n\ntype T struct{}\n\nfunc (T) Str() string { return \"\" }\n",
+	}}}
+	err := Verify(ix, plan)
+	if !errContains(err, "GOOS="+other) {
+		t.Fatalf("got %v, want an error under GOOS=%s", err, other)
+	}
+}
+
+func TestVerifyChecksCustomBuildTags(t *testing.T) {
+	t.Parallel()
+
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go":     "package a\n\nfunc F() int { return 1 }\n",
+		"a/integ.go": "//go:build integration\n\npackage a\n\nvar _ = F()\n",
+	})
+	plan := &Plan{Edits: []FileEdit{{
+		Path:    filepath.Join(dir, "a", "a.go"),
+		Content: "package a\n\nfunc G() int { return 1 }\n",
+	}}}
+	err := Verify(ix, plan)
+	if !errContains(err, "undefined: F") || !errContains(err, "-tags=integration") {
+		t.Fatalf("got %v, want undefined: F under -tags=integration", err)
+	}
+}
+
+func TestVerifySkipsUnsupportedPlatform(t *testing.T) {
+	t.Parallel()
+
+	// gc has no linux/ppc port, so the file cannot be type-checked.
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go":           "package a\n\nfunc F() int { return 1 }\n",
+		"a/a_linux_ppc.go": "package a\n\nvar x = 1\n",
+	})
+	plan := &Plan{Edits: []FileEdit{{
+		Path:    filepath.Join(dir, "a", "a_linux_ppc.go"),
+		Content: "package a\n\nvar y = 1\n",
+	}}}
+	if err := Verify(ix, plan); err != nil {
+		t.Fatalf("got %v, want no error", err)
+	}
+}
