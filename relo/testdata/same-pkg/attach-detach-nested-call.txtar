@@ -1,0 +1,53 @@
+# Attaching one function and detaching another in the same rule set
+# when the calls are nested: detach inserts the receiver argument right
+# after "(" and attach inserts the new receiver before the inner call,
+# both at the same offset. The receiver argument comes first.
+
+total=Cart#Total
+Cart#formatPrice=! -> format.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/cart.go --
+package shop
+
+import "fmt"
+
+type Cart struct{ items []int }
+
+func total(c *Cart) int {
+	n := 0
+	for _, v := range c.items {
+		n += v
+	}
+	return n
+}
+
+func (c *Cart) formatPrice(v int) string { return fmt.Sprint(v) }
+
+func Summary(c *Cart) string { return c.formatPrice(total(c)) }
+-- golden/cart.go --
+package shop
+
+
+type Cart struct{ items []int }
+
+func (c *Cart) Total() int {
+	n := 0
+	for _, v := range c.items {
+		n += v
+	}
+	return n
+}
+
+func Summary(c *Cart) string { return formatPrice(c, c.Total()) }
+-- golden/format.go --
+package shop
+
+import (
+	"fmt"
+)
+
+func formatPrice(c *Cart, v int) string { return fmt.Sprint(v) }

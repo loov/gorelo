@@ -593,7 +593,16 @@ func attachCallSites(ix *mast.Index, rr *resolvedRelo, recvParams []int, edits *
 		}
 
 		// Edit qualifier region: replace `pkg.` or bare prefix with `recv.`
-		emitEdit(edits, filePath, editStart, identStart, recvText+".", "attach-callsite-qualifier")
+		// A bare call gets an Insert on SideAfter: the new receiver belongs
+		// to the identifier, so an Insert at the same offset that belongs
+		// to the preceding token comes first. In f(g(x)), detaching f
+		// inserts "x, " right after "(" and attaching g inserts "x."
+		// before g, giving f(x, x.g()).
+		if editStart == identStart {
+			edits.Insert(ed.Anchor{Path: filePath, Offset: identStart}, recvText+".", ed.SideAfter, "attach-callsite-qualifier")
+		} else {
+			emitEdit(edits, filePath, editStart, identStart, recvText+".", "attach-callsite-qualifier")
+		}
 
 		// Drop the receiver's type arguments from an explicit
 		// instantiation: Apply[int, string](l, f) → l.Apply[string](f).
