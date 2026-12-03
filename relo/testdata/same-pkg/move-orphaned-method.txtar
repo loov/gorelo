@@ -1,6 +1,6 @@
 # Move a method without its receiver type — warns about orphaned method.
 
-Render -> render.go
+Widget.Render -> render.go
 
 @warn method "Widget.Render" is being moved but type "Widget" is not
 

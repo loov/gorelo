@@ -93,6 +93,11 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 					}
 					return nil, nil, fmt.Errorf("could not find definition for %q%s", item.Name, src)
 				}
+				// A bare name falls back to a method; moving one by it
+				// is too easy to do by accident.
+				if defs := ix.FindDefs(item.Name, source); rule.Dest != "" && defs[0].Recv != "" {
+					return nil, nil, fmt.Errorf("%q is a method; write %s.%s to move it", item.Name, defs[0].Recv, item.Name)
+				}
 				r.Ident = id
 				r.Rename = item.Rename
 				r.Remove = item.Remove

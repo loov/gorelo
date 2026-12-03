@@ -79,6 +79,9 @@ server.go <-
     Config
 ```
 
+Methods follow their type. To move a method on its own, name it with
+its type: `Widget.Render -> render.go`.
+
 ### Renaming
 
 Rename a declaration at the destination with `=`:

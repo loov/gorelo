@@ -1,0 +1,18 @@
+# Moving a method needs its type in the name; a bare method name that
+# happens to be unique is refused.
+! exec gorelo check 'Lone -> x.go'
+stderr '"Lone" is a method; write U\.Lone to move it'
+
+exec gorelo check 'U.Lone -> x.go'
+stdout 'move.*Lone'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+type U struct{}
+
+func (U) Lone() {}
