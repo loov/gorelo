@@ -136,6 +136,8 @@ Rule syntax:
   OldName=NewName -> target.go         # move and rename
   Type.Field=NewField                  # rename a struct field or method
   Type.Outer.Inner=NewInner            # rename nested anonymous struct field
+  Func.w=writer                        # rename a parameter or local
+  Type.Method.t=rcvr                   # rename a receiver, param or local
 
   fn=Type.Method                       # attach function as a method
   fn=Type.Method -> server.go          # attach and move
