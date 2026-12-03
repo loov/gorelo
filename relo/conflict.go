@@ -3,8 +3,10 @@ package relo
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loov/gorelo/mast"
@@ -40,7 +42,7 @@ func checkConstraints(cc *compileCtx) {
 // detectConflicts checks for naming and movement conflicts (phase 5).
 func detectConflicts(cc *compileCtx) error {
 	ix, resolved, spans := cc.ix, cc.resolved, cc.spans
-	resolvedGroups, opts, plan := cc.resolvedGroups, cc.opts, cc.plan
+	resolvedGroups, plan := cc.resolvedGroups, cc.plan
 	// Check movement conflicts: same group moved to two different targets.
 	// Use a composite key of (group, source file path) so that declarations
 	// from non-overlapping build constraints can target different files.
@@ -175,33 +177,6 @@ func detectConflicts(cc *compileCtx) error {
 
 	if err := checkMemberCollisions(cc); err != nil {
 		return err
-	}
-
-	// Warn about potential circular imports for cross-package moves.
-	// A cycle only forms when (a) the target package already imports the
-	// source package AND (b) the move forces a new source→target import,
-	// which happens only when a sibling file in the source package still
-	// references the moved declaration.
-	for _, rr := range resolved {
-		if !rr.isCrossPackageMove() {
-			continue
-		}
-		srcImportPath := cc.cachedImportPath(rr.SourceDir)
-		if srcImportPath == "" {
-			continue
-		}
-		// With stubs enabled the source file keeps a forwarding alias
-		// that references the target package, forcing a new import.
-		stubForces := opts.stubsEnabled() && rr.Group.Kind.HasStub()
-		if !stubForces && !sourceNeedsTargetImport(rr, resolved) {
-			continue
-		}
-		if !targetImportsSource(cc, rr.TargetFile, finalDir(rr), srcImportPath) {
-			continue
-		}
-		plan.Warnings.AddAtf(rr, ix,
-			"moving %q to %q may create a circular import: target already imports source package %q",
-			rr.Group.Name, rr.TargetFile, srcImportPath)
 	}
 
 	// Warn about go:embed / go:generate directives.
@@ -536,70 +511,6 @@ func hasDirective(decl ast.Decl, file *ast.File, fset *token.FileSet, directive 
 	return false
 }
 
-// sourceNeedsTargetImport reports whether moving rr will force its source
-// package to import the target package. This happens when a file in the
-// source package references the moved group but the file itself is not
-// moving to the same target directory.
-func sourceNeedsTargetImport(rr *resolvedRelo, resolved []*resolvedRelo) bool {
-	if rr.File == nil {
-		return false
-	}
-	srcPkg := rr.File.Pkg
-	targetDir := rr.TargetDir
-
-	// Build a set of source files that travel to the same target
-	// directory; their references don't induce a new import.
-	movingInSrcPkg := make(map[string]bool)
-	for _, other := range resolved {
-		if other.File == nil || other.File.Pkg != srcPkg {
-			continue
-		}
-		if filepath.Dir(other.TargetFile) == targetDir {
-			movingInSrcPkg[other.File.Path] = true
-		}
-	}
-
-	for _, id := range rr.Group.Idents {
-		if id.Kind != mast.IdentUse || id.File == nil {
-			continue
-		}
-		if id.File.Pkg != srcPkg {
-			continue
-		}
-		if movingInSrcPkg[id.File.Path] {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// targetImportsSource reports whether any file in the package at targetDir
-// imports srcImportPath. It handles both existing target files and packages
-// rooted at a target directory that doesn't yet contain the target file.
-func targetImportsSource(cc *compileCtx, targetFilePath, targetDir, srcImportPath string) bool {
-	if f := cc.ix.FilesByPath[targetFilePath]; f != nil {
-		for _, imp := range f.Syntax.Imports {
-			if importPath(imp) == srcImportPath {
-				return true
-			}
-		}
-		return false
-	}
-	targetPkg := cc.cachedPkgForDir(targetDir)
-	if targetPkg == nil {
-		return false
-	}
-	for _, f := range targetPkg.Files {
-		for _, imp := range f.Syntax.Imports {
-			if importPath(imp) == srcImportPath {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // checkMemberCollisions returns an error when a method or field rename
 // would clash with another direct method or field of the same type.
 // Clashes with promoted members are not checked.
@@ -773,4 +684,93 @@ func embeddedTypeIdent(expr ast.Expr) *ast.Ident {
 			return nil
 		}
 	}
+}
+
+// checkImportCycles returns an error when the planned edits leave the
+// module's packages with an import cycle. It rebuilds the import graph
+// from the final contents of every loaded file, so it sees imports added
+// by moved code, consumers and stubs alike.
+func checkImportCycles(cc *compileCtx) error {
+	type fileState struct {
+		dir     string
+		syntax  *ast.File
+		content string
+	}
+	files := make(map[string]fileState)
+	for path, f := range cc.ix.FilesByPath {
+		files[path] = fileState{dir: filepath.Dir(path), syntax: f.Syntax}
+	}
+	for _, fe := range cc.plan.Edits {
+		if fe.IsDelete {
+			delete(files, fe.Path)
+			continue
+		}
+		files[fe.Path] = fileState{dir: filepath.Dir(fe.Path), content: fe.Content}
+	}
+
+	graph := make(map[string]map[string]bool)
+	for _, path := range sortedKeys(files) {
+		fs := files[path]
+		syntax := fs.syntax
+		if syntax == nil {
+			var err error
+			syntax, err = parser.ParseFile(token.NewFileSet(), path, fs.content, parser.ImportsOnly)
+			if err != nil {
+				continue
+			}
+		}
+		// External test packages may import their package under test.
+		if strings.HasSuffix(syntax.Name.Name, "_test") {
+			continue
+		}
+		from := cc.cachedImportPath(fs.dir)
+		if from == "" {
+			continue
+		}
+		if graph[from] == nil {
+			graph[from] = make(map[string]bool)
+		}
+		for _, imp := range syntax.Imports {
+			graph[from][importPath(imp)] = true
+		}
+	}
+
+	const (
+		unvisited = iota
+		active
+		done
+	)
+	state := make(map[string]int)
+	var stack []string
+	var visit func(pkg string) []string
+	visit = func(pkg string) []string {
+		state[pkg] = active
+		stack = append(stack, pkg)
+		for _, dep := range sortedKeys(graph[pkg]) {
+			if _, internal := graph[dep]; !internal {
+				continue
+			}
+			switch state[dep] {
+			case active:
+				i := slices.Index(stack, dep)
+				return append(slices.Clone(stack[i:]), dep)
+			case unvisited:
+				if cycle := visit(dep); cycle != nil {
+					return cycle
+				}
+			}
+		}
+		stack = stack[:len(stack)-1]
+		state[pkg] = done
+		return nil
+	}
+	for _, pkg := range sortedKeys(graph) {
+		if state[pkg] != unvisited {
+			continue
+		}
+		if cycle := visit(pkg); cycle != nil {
+			return fmt.Errorf("import cycle not allowed: %s", strings.Join(cycle, " -> "))
+		}
+	}
+	return nil
 }

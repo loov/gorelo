@@ -36,8 +36,9 @@
 //
 //   - Phase 5 (conflicts): detect movement conflicts (same group sent to
 //     different targets), naming conflicts (duplicate names in the target
-//     file), circular imports, references to unexported or main-package
-//     symbols, and build-constraint propagation issues.
+//     package or among a type's fields and methods), references to
+//     unexported or main-package symbols, and build-constraint
+//     propagation issues.
 //
 //   - Phase 6 (renames): walk mast groups to find every occurrence of each
 //     renamed identifier and produce text edits. When stubs are enabled,
@@ -54,6 +55,9 @@
 //     target files, apply renames and import edits, remove moved
 //     declarations from sources, and optionally generate //go:fix
 //     backward-compatibility stubs.
+//
+//   - Phase 8b (import cycles): rebuild the module's import graph from
+//     the assembled files and reject the plan if it contains a cycle.
 //
 // # Stubs
 //

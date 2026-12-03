@@ -1,11 +1,11 @@
 # Move a function out of package main that references an exported symbol
-# staying in main. Since main cannot be imported, the qualification
-# produces an import cycle — go vet catches this.
+# staying in main. Since main cannot be imported, go vet rejects the
+# qualified reference.
 
 Handler -> dst/handler.go
 
 @warn moved decl "Handler" references "DefaultAddr" which stays in package main
-@vet import cycle not allowed
+@vet is a program, not an importable package
 
 -- input/go.mod --
 module example.com/test
@@ -20,21 +20,13 @@ func Handler() string {
 	return DefaultAddr
 }
 
-func main() {
-	_ = Handler()
-}
+func main() {}
 -- golden/cmd/main.go --
 package main
 
-import (
-	"example.com/test/dst"
-)
-
 var DefaultAddr = ":8080"
 
-func main() {
-	_ = dst.Handler()
-}
+func main() {}
 -- golden/dst/handler.go --
 package dst
 

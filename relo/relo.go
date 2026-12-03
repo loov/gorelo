@@ -165,6 +165,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	if err := assemble(cc); err != nil {
 		return nil, err
 	}
+	if err := checkImportCycles(cc); err != nil {
+		return nil, err
+	}
 
 	return cc.plan, nil
 }
