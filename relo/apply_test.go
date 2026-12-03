@@ -155,3 +155,46 @@ func TestApplyPlan_MultipleEdits(t *testing.T) {
 		t.Error("c.go should be deleted")
 	}
 }
+
+func TestApplyPlan_FailedWriteLeavesTreeUntouched(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "a.go")
+	modified := filepath.Join(dir, "b.go")
+	if err := os.WriteFile(src, []byte("package p\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modified, []byte("package old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := &Plan{
+		Edits: []FileEdit{
+			{Path: src, IsDelete: true},
+			{Path: modified, Content: "package new\n"},
+			{Path: filepath.Join(dir, "missing", "c.go"), Content: "package p\n"},
+		},
+	}
+	if err := applyPlan(plan); err == nil {
+		t.Fatal("expected error writing into a missing directory")
+	}
+
+	if _, err := os.Stat(src); err != nil {
+		t.Errorf("source deleted despite failed apply: %v", err)
+	}
+	data, err := os.ReadFile(modified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "package old\n" {
+		t.Errorf("b.go = %q, want it unchanged", data)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("temp files left behind: %v", entries)
+	}
+}
