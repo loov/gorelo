@@ -35,6 +35,39 @@ func TestAnonymousStructVarFieldAcrossPackages(t *testing.T) {
 	}
 }
 
+// TestAnonymousAndLocalReceiverMethodsDistinct verifies that methods of
+// distinct anonymous interfaces, and of a function-local type, do not merge
+// with same-named methods elsewhere.
+func TestAnonymousAndLocalReceiverMethodsDistinct(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go": `package m
+
+func F[T interface{ M() }](t T) { t.M() }
+func G[T interface{ M() }](t T) { t.M() }
+
+type I struct{}
+
+func (I) N() {}
+
+func L() {
+	type I interface{ N() }
+	var i I
+	i.N()
+}
+`,
+	})
+	if groupAt(t, ix, "a.go", "M", 0) == groupAt(t, ix, "a.go", "M", 2) {
+		t.Error("M of F's and G's constraints share a group")
+	}
+	if groupAt(t, ix, "a.go", "N", 0) == groupAt(t, ix, "a.go", "N", 1) {
+		t.Error("package-level I.N and local I.N share a group")
+	}
+	if groupAt(t, ix, "a.go", "N", 1) != groupAt(t, ix, "a.go", "N", 2) {
+		t.Error("local I.N use is not linked to its definition")
+	}
+}
+
 // TestBuiltinUseNotLinkedToPackageFunc verifies that a call to the builtin
 // min in one build variant does not join a package-level min declared in
 // another variant.

@@ -231,6 +231,7 @@ func objectKeyFor(obj types.Object, fields *fieldOwnerCache) objectKey {
 		if sig, ok := o.Type().(*types.Signature); ok {
 			if recv := sig.Recv(); recv != nil {
 				key.Receiver = baseTypeName(recv.Type())
+				key.Scope = receiverScope(recv.Type(), o)
 			}
 		}
 		// Go allows multiple init() functions per package/file.
@@ -499,4 +500,21 @@ func baseTypeName(t types.Type) string {
 		return named.Obj().Name()
 	}
 	return t.String()
+}
+
+// receiverScope distinguishes methods whose receiver name alone is not
+// unique: methods of a function-local named type get the type's position,
+// and methods of an anonymous interface get their own position, since two
+// literals such as interface{ M() } print identically.
+func receiverScope(recv types.Type, method *types.Func) string {
+	if ptr, ok := recv.(*types.Pointer); ok {
+		recv = ptr.Elem()
+	}
+	if named, ok := types.Unalias(recv).(*types.Named); ok {
+		if isLocalScope(named.Obj()) {
+			return fmt.Sprintf("%d", named.Obj().Pos())
+		}
+		return ""
+	}
+	return fmt.Sprintf("%d", method.Pos())
 }
