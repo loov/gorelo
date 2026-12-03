@@ -1,0 +1,33 @@
+# Error: renaming an exported method to an unexported name while
+# another package calls it. In package out, t.other() would bind to
+# out.T's own other method instead of the promoted in.Base method.
+
+./in.Base.Name=other
+
+@error cannot rename "Name" to unexported "other": used outside its package
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/in/in.go --
+package in
+
+type Base struct{}
+
+func (*Base) Name() string { return "base" }
+
+type Mid struct{ *Base }
+-- input/out/out.go --
+package out
+
+import "example.com/test/in"
+
+type T struct{ in.Mid }
+
+func (T) other() string { return "other" }
+
+func Use() string {
+	t := T{in.Mid{&in.Base{}}}
+	return t.Name()
+}

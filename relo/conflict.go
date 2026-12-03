@@ -179,6 +179,9 @@ func detectConflicts(cc *compileCtx) error {
 	if err := checkMemberCollisions(cc); err != nil {
 		return err
 	}
+	if err := checkUnexportingRenames(cc); err != nil {
+		return err
+	}
 	if err := checkLocalCaptures(cc); err != nil {
 		return err
 	}
@@ -584,6 +587,27 @@ func checkMemberCollisions(cc *compileCtx) error {
 		if typeName != "" {
 			if err := checkPromotedCollisions(cc, &embeds, rr, typeName); err != nil {
 				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkUnexportingRenames returns an error when an exported name is
+// renamed to an unexported one while another package uses it. That
+// package cannot reach the new name: the use either stops compiling or,
+// when the other package has its own member or dot-imported declaration
+// of that name, silently binds to it.
+func checkUnexportingRenames(cc *compileCtx) error {
+	for _, rr := range cc.resolved {
+		if rr.File == nil || rr.isCrossPackageMove() ||
+			!token.IsExported(rr.Group.Name) || token.IsExported(rr.TargetName) {
+			continue
+		}
+		for _, id := range rr.Group.Idents {
+			if id.Kind == mast.IdentUse && id.File != nil && id.File.Pkg != rr.File.Pkg {
+				return fmt.Errorf("cannot rename %q to unexported %q: used outside its package at %v",
+					rr.Group.Name, rr.TargetName, cc.ix.Fset.Position(id.Ident.Pos()))
 			}
 		}
 	}
