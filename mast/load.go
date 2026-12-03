@@ -519,8 +519,8 @@ func isKnownGOARCH(s string) bool { return knownGOARCH[s] }
 
 // discoverMissedDirs walks dir recursively and returns directories containing
 // .go files that are not in loadedDirs. It skips directories starting with
-// "." or "_", and skips "vendor" and "testdata" directories, matching the
-// behavior of Go's "./..." pattern.
+// "." or "_", "vendor" and "testdata" directories, and directories holding
+// a nested module's go.mod, matching the behavior of Go's "./..." pattern.
 func discoverMissedDirs(dir string, loadedDirs map[string]bool) []string {
 	var missed []string
 	// The walk is best-effort: it only recovers directories that
@@ -538,6 +538,10 @@ func discoverMissedDirs(dir string, loadedDirs map[string]bool) []string {
 			name := d.Name()
 			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") ||
 				name == "vendor" || name == "testdata" {
+				return filepath.SkipDir
+			}
+			// A nested module is not part of this one.
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
 				return filepath.SkipDir
 			}
 		}

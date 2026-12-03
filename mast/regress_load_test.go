@@ -43,6 +43,37 @@ func TestRelativeDirFindsConstrainedPackages(t *testing.T) {
 	}
 }
 
+// TestNestedModuleSkipped verifies that a subdirectory with its own go.mod
+// is not loaded as a package of the outer module.
+func TestNestedModuleSkipped(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"a.go":          "package m\n",
+		"sub/go.mod":    "module other\n\ngo 1.27\n",
+		"sub/s.go":      "package s\n",
+		"sub/p/p.go":    "package p\n",
+		"testdata/t.go": "package t\n",
+		"_skip/x.go":    "package x\n",
+		".hidden/y.go":  "package y\n",
+		"q/q_plan9.go":  "package q\n",
+		"vendor/v/v.go": "package v\n",
+	})
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPkg(ix, "m/q") {
+		t.Error("m/q not loaded")
+	}
+	for _, pkg := range ix.Pkgs {
+		switch pkg.Path {
+		case "m", "m/q":
+		default:
+			t.Errorf("unexpected package %q", pkg.Path)
+		}
+	}
+}
+
 func hasFile(ix *mast.Index, base string) bool {
 	for _, pkg := range ix.Pkgs {
 		for _, f := range pkg.Files {
