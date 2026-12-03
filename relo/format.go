@@ -127,6 +127,8 @@ type importPruning struct {
 	// no longer referenced. Imports outside the set are kept, so an
 	// import whose local name is unknown is never removed by mistake.
 	prunable map[string]bool
+	// deadDot holds dot-imported paths that are no longer referenced.
+	deadDot map[string]bool
 	// name returns the local name of an unaliased import. Nil means
 	// guessImportLocalName.
 	name func(impPath string) string
@@ -159,6 +161,12 @@ func removeUnusedImportsText(src string, p importPruning) string {
 	var unusedPaths []string
 	for _, imp := range file.Imports {
 		impPath := importPath(imp)
+		if imp.Name != nil && imp.Name.Name == "." {
+			if p.deadDot[impPath] {
+				unusedPaths = append(unusedPaths, imp.Path.Value)
+			}
+			continue
+		}
 		if !p.prunable[impPath] {
 			continue
 		}

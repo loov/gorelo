@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"go/ast"
 	"sort"
 
 	"github.com/loov/gorelo/mast"
@@ -42,6 +43,7 @@ func computeConsumerEdits(cc *compileCtx) {
 	if len(movedGroups) == 0 {
 		return
 	}
+	cc.consumerRefs = make(map[*ast.Ident]bool)
 
 	// Iterate movedGroups in a stable order so addImportEntry's
 	// first-come-first-served alias collision resolution gives
@@ -80,6 +82,7 @@ func computeConsumerEdits(cc *compileCtx) {
 			qe := cc.classifyRefFrom(info.targetDir, id.File)
 
 			if qe.LocalRef {
+				cc.consumerRefs[id.Ident] = true
 				if qualified {
 					qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
 					selOff := ix.Fset.Position(id.Ident.Pos()).Offset
@@ -93,6 +96,7 @@ func computeConsumerEdits(cc *compileCtx) {
 				continue
 			}
 
+			cc.consumerRefs[id.Ident] = true
 			// The import may end up under an alias (an existing import
 			// of the path, or a collision with another import), so the
 			// qualifier comes from the registered import.

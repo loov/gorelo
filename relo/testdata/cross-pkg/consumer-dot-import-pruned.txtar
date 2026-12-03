@@ -1,0 +1,55 @@
+# Consumers dot-import the source package. After X moves to b, the dot
+# import is removed where nothing else from the source package is used,
+# and kept where Y still needs it.
+
+X -> b/x.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func X() int { return 1 }
+-- input/a/y.go --
+package a
+
+func Y() int { return 2 }
+-- input/c/c.go --
+package c
+
+import . "example.com/m/a"
+
+func F() int { return X() }
+-- input/d/d.go --
+package d
+
+import . "example.com/m/a"
+
+func F() int { return X() + Y() }
+-- golden/a/y.go --
+package a
+
+func Y() int { return 2 }
+-- golden/b/x.go --
+package b
+
+func X() int { return 1 }
+-- golden/c/c.go --
+package c
+
+import (
+	"example.com/m/b"
+)
+
+func F() int { return b.X() }
+-- golden/d/d.go --
+package d
+
+import (
+	. "example.com/m/a"
+	"example.com/m/b"
+)
+
+func F() int { return b.X() + Y() }

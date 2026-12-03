@@ -65,6 +65,11 @@ type compileCtx struct {
 	movedSpans     movedSpanIndex
 	reloByGroup    map[*mast.Group]*resolvedRelo
 
+	// consumerRefs holds the consumer idents whose references
+	// computeConsumerEdits redirected to the moved symbol's new
+	// package (by qualifying them or because they became local).
+	consumerRefs map[*ast.Ident]bool
+
 	// Caches populated lazily or once and reused across phases.
 	importPathCache map[string]string          // dir → import path
 	pkgByDir        map[string]*mast.Package   // dir → non-test package

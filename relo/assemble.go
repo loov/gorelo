@@ -220,6 +220,7 @@ func (a *assembler) importPruning(path string) importPruning {
 	}
 	return importPruning{
 		prunable: prunable,
+		deadDot:  a.deadDotImports(orig),
 		name: func(impPath string) string {
 			if n, ok := names[impPath]; ok {
 				return n
@@ -227,6 +228,58 @@ func (a *assembler) importPruning(path string) importPruning {
 			return packageNameForImport(a.ix, impPath)
 		},
 	}
+}
+
+// deadDotImports returns the dot-imported paths of orig whose every
+// unqualified reference was redirected by computeConsumerEdits. Those
+// imports are unused after the edit.
+func (a *assembler) deadDotImports(orig *mast.File) map[string]bool {
+	if orig == nil {
+		return nil
+	}
+	dotPaths := make(map[string]bool)
+	for _, imp := range orig.Syntax.Imports {
+		if imp.Name != nil && imp.Name.Name == "." {
+			dotPaths[importPath(imp)] = true
+		}
+	}
+	if len(dotPaths) == 0 {
+		return nil
+	}
+	redirected := make(map[string]bool)
+	stillUsed := make(map[string]bool)
+	selectors := make(map[*ast.Ident]bool)
+	ast.Inspect(orig.Syntax, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			selectors[n.Sel] = true
+		case *ast.Ident:
+			if selectors[n] {
+				return true
+			}
+			grp := a.ix.Group(n)
+			if grp == nil || !dotPaths[grp.Pkg] {
+				return true
+			}
+			switch grp.Kind {
+			case mast.ObjectPackageName, mast.ObjectLabel, mast.ObjectField, mast.ObjectMethod:
+				return true
+			}
+			if a.consumerRefs[n] {
+				redirected[grp.Pkg] = true
+			} else {
+				stillUsed[grp.Pkg] = true
+			}
+		}
+		return true
+	})
+	dead := make(map[string]bool)
+	for p := range redirected {
+		if !stillUsed[p] {
+			dead[p] = true
+		}
+	}
+	return dead
 }
 
 // buildTargetPreamble returns the package preamble that pre-seeds a
