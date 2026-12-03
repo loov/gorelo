@@ -2,8 +2,29 @@ package cluster
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 )
+
+func TestModularity_Deterministic(t *testing.T) {
+	// Many communities with uneven weights, so the float sum depends on
+	// the order the per-community terms are added in.
+	const n = 200
+	rng := rand.New(rand.NewPCG(1, 2))
+	g := NewGraph(n)
+	communities := make([]int, n)
+	for u := range n {
+		communities[u] = u / 2
+		g.AddEdge(u, rng.IntN(n), rng.Float64()*1e6)
+	}
+
+	want := Modularity(g, communities, 1.0)
+	for range 100 {
+		if got := Modularity(g, communities, 1.0); math.Float64bits(got) != math.Float64bits(want) {
+			t.Fatalf("modularity changed between runs: %v != %v", got, want)
+		}
+	}
+}
 
 func TestModularity_PerfectPartition(t *testing.T) {
 	// Two disconnected pairs — perfect partition should have positive modularity.

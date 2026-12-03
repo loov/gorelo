@@ -44,8 +44,10 @@ func Modularity(g *Graph, communities []int, gamma float64) float64 {
 		}
 	}
 
+	// Sum in community order so the result does not depend on map order.
 	var q float64
-	for _, ci := range comms {
+	for _, c := range slices.Sorted(maps.Keys(comms)) {
+		ci := comms[c]
 		lc := ci.internal / 2
 		dc := ci.degreeSum
 		q += lc/m - gamma*(dc/(2*m))*(dc/(2*m))
