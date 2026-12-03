@@ -225,14 +225,25 @@ func (cc *compileCtx) classifyRef(groupDir, observerDir string) qualifyEdit {
 }
 
 // classifyRefFrom is classifyRef for code in the existing file f. An
-// external test package (package x_test) shares its directory with x
-// but is a different package, so it always needs the qualifier.
+// external test package (package x_test) or an ignored generator
+// (package main) shares its directory with x but is a different
+// package, so it always needs the qualifier.
 func (cc *compileCtx) classifyRefFrom(groupDir string, f *mast.File) qualifyEdit {
 	observerDir := filepath.Dir(f.Path)
-	if groupDir == observerDir && strings.HasSuffix(f.Syntax.Name.Name, "_test") {
+	if groupDir == observerDir && cc.otherPackage(f.Syntax.Name.Name, observerDir) {
 		return cc.qualifiedRef(groupDir)
 	}
 	return cc.classifyRef(groupDir, observerDir)
+}
+
+// otherPackage reports whether a file in dir with package clause name
+// belongs to a package other than dir's own.
+func (cc *compileCtx) otherPackage(name, dir string) bool {
+	if strings.HasSuffix(name, "_test") {
+		return true
+	}
+	pkg := cc.cachedPkgForDir(dir)
+	return pkg != nil && pkg.Name != name
 }
 
 // qualifiedRef returns the qualifier and import needed to reference a

@@ -722,8 +722,9 @@ func checkImportCycles(cc *compileCtx) error {
 				continue
 			}
 		}
-		// External test packages may import their package under test.
-		if strings.HasSuffix(syntax.Name.Name, "_test") {
+		// External test packages and ignored generators may import the
+		// package in their directory.
+		if cc.otherPackage(syntax.Name.Name, fs.dir) {
 			continue
 		}
 		from := cc.cachedImportPath(fs.dir)

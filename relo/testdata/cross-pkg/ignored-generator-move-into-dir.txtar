@@ -1,0 +1,40 @@
+# Move a function into a directory whose ignored generator file (package
+# main) uses it. The generator is a different package, so it keeps a
+# qualifier and imports the function's new package.
+
+H -> lib/h.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/lib/lib.go --
+package lib
+-- input/sub/sub.go --
+package sub
+
+func H() {}
+-- input/lib/gen.go --
+//go:build ignore
+
+package main
+
+import "example.com/test/sub"
+
+func main() { sub.H() }
+-- golden/lib/h.go --
+package lib
+
+func H() {}
+-- golden/lib/lib.go --
+package lib
+-- golden/lib/gen.go --
+//go:build ignore
+
+package main
+
+import (
+	"example.com/test/lib"
+)
+
+func main() { lib.H() }

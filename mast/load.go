@@ -145,7 +145,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	resolveUntracked(ix)
 
 	ix.FilesByPath = make(map[string]*File, len(ix.Pkgs)*4)
-	for _, pkg := range ix.Pkgs {
+	for _, pkg := range slices.Concat(ix.Pkgs, ix.Foreign) {
 		for _, f := range pkg.Files {
 			ix.FilesByPath[f.Path] = f
 		}
@@ -170,7 +170,7 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	}
 
 	// Parse all files.
-	var parsed []parsedFile
+	var parsed, foreign []parsedFile
 	var errs []error
 
 	for _, path := range allPaths {
@@ -189,18 +189,19 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 				continue
 			}
 		}
-		// Ignored helper files (e.g. a "package main" generator) can sit
-		// next to a library; they are not part of this package.
-		if name := f.Name.Name; name != pkg.Name && name != pkg.Name+"_test" {
-			continue
-		}
-
-		parsed = append(parsed, parsedFile{
+		pf := parsedFile{
 			path:     path,
 			syntax:   f,
 			src:      src,
 			buildTag: tag,
-		})
+		}
+		// Ignored helper files (e.g. a "package main" generator) can sit
+		// next to a library; they are not part of this package.
+		if name := f.Name.Name; name != pkg.Name && name != pkg.Name+"_test" {
+			foreign = append(foreign, pf)
+			continue
+		}
+		parsed = append(parsed, pf)
 	}
 
 	// Collect imports from all parsed files and load any missing dependencies.
@@ -208,7 +209,7 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	// weren't discovered during the initial packages.Load (e.g., a file with
 	// //go:build linux importing "example/linux" won't be seen on Windows).
 	var missingImports []string
-	for _, pf := range parsed {
+	for _, pf := range slices.Concat(parsed, foreign) {
 		for _, imp := range pf.syntax.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
 			if _, ok := depPkgs[path]; !ok {
@@ -281,6 +282,27 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	// Type-check external test package files.
 	if len(extTestFiles) > 0 {
 		typeCheckFiles(ix, extTestFiles, fileMap, pkg.PkgPath+"_test", extTestName, depPkgs)
+	}
+
+	// A file with another package clause is its own program. Check each
+	// alone under a path no import can name, so its references to the
+	// library resolve and get rewritten without it joining the library.
+	for _, pf := range foreign {
+		fpkg := &Package{
+			Name:      pf.syntax.Name.Name,
+			Path:      pkg.PkgPath + "#" + filepath.Base(pf.path),
+			GoVersion: goVersion,
+		}
+		mf := &File{
+			Path:     pf.path,
+			Pkg:      fpkg,
+			Syntax:   pf.syntax,
+			Src:      pf.src,
+			BuildTag: pf.buildTag,
+		}
+		fpkg.Files = []*File{mf}
+		typeCheckFiles(ix, []parsedFile{pf}, map[*ast.File]*File{pf.syntax: mf}, fpkg.Path, fpkg.Name, depPkgs)
+		ix.Foreign = append(ix.Foreign, fpkg)
 	}
 
 	pkgs := []*Package{mpkg}

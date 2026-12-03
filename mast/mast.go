@@ -13,8 +13,15 @@ type Config struct {
 
 // Index holds the result of loading and linking identifiers.
 type Index struct {
-	Fset        *token.FileSet
-	Pkgs        []*Package
+	Fset *token.FileSet
+	Pkgs []*Package
+	// Foreign holds files whose package clause differs from their
+	// directory's package (a "package main" generator behind
+	// //go:build ignore), each as its own Package with path
+	// "dir/import/path#file.go". They are not in Pkgs, so lookups by
+	// directory or import path never find them, but their identifiers
+	// are linked like any other.
+	Foreign     []*Package
 	Errors      []error
 	FilesByPath map[string]*File // populated after loading
 

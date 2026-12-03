@@ -1,0 +1,34 @@
+# Rename a function used by an ignored generator file that declares
+# package main in the library's directory. The generator is not part of
+# the library but its reference is still rewritten.
+
+F=G
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/lib/lib.go --
+package lib
+
+func F() {}
+-- input/lib/gen.go --
+//go:build ignore
+
+package main
+
+import "example.com/test/lib"
+
+func main() { lib.F() }
+-- golden/lib/lib.go --
+package lib
+
+func G() {}
+-- golden/lib/gen.go --
+//go:build ignore
+
+package main
+
+import "example.com/test/lib"
+
+func main() { lib.G() }

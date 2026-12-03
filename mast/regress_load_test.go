@@ -145,3 +145,20 @@ func TestIgnoredFileNames(t *testing.T) {
 		}
 	}
 }
+
+// TestForeignPackageClauseLinked verifies that an ignored generator with
+// its own package clause is loaded as a separate package whose references
+// to the library join the library's groups.
+func TestForeignPackageClauseLinked(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go":   "package m\n\nfunc F() {}\n",
+		"gen.go": "//go:build ignore\n\npackage main\n\nimport \"m\"\n\nfunc main() { m.F() }\n",
+	})
+	if len(ix.Foreign) != 1 || ix.Foreign[0].Path != "m#gen.go" {
+		t.Fatalf("Foreign = %v, want one package m#gen.go", ix.Foreign)
+	}
+	if groupAt(t, ix, "a.go", "F", 0) != groupAt(t, ix, "gen.go", "F", 0) {
+		t.Error("m.F in gen.go is not in F's group")
+	}
+}

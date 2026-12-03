@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,7 +47,7 @@ func loadModule(t *testing.T, files map[string]string) *mast.Index {
 func identsIn(t *testing.T, ix *mast.Index, suffix, name string) []*ast.Ident {
 	t.Helper()
 	var out []*ast.Ident
-	for _, pkg := range ix.Pkgs {
+	for _, pkg := range slices.Concat(ix.Pkgs, ix.Foreign) {
 		for _, f := range pkg.Files {
 			if !strings.HasSuffix(filepath.ToSlash(f.Path), suffix) {
 				continue
