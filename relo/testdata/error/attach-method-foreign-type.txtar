@@ -1,0 +1,19 @@
+# Methods cannot be declared on a type from another package.
+
+@error declared in another package
+Helper=T#H
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/other/other.go --
+package other
+
+type T struct{}
+-- input/main.go --
+package mypkg
+
+import "example.com/pkg/other"
+
+func Helper(t other.T) {}

@@ -1,0 +1,15 @@
+# Attaching to a type that does not exist is an error.
+
+@error cannot attach "Other" as method on "Nope"
+Other=Nope#Other
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type T struct{}
+
+func Other(t T) {}

@@ -163,7 +163,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	warnNontransferableImports(cc)
 
 	// Phase 7a: compute detach/attach structural edits.
-	computeDetachEdits(cc)
+	if err := computeDetachEdits(cc); err != nil {
+		return nil, err
+	}
 
 	// Phase 7b: compute consumer qualifier edits (rewrite files that import moved symbols).
 	computeConsumerEdits(cc)

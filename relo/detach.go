@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/version"
@@ -18,32 +19,36 @@ import (
 // edits are emitted onto the same Plan. For cross-file moves, the decl
 // edits sit inside the moved span and ride along with the enclosing
 // Move (or carryPlanInSpans for file-move targets).
-func computeDetachEdits(cc *compileCtx) {
+func computeDetachEdits(cc *compileCtx) error {
 	for _, rr := range cc.resolved {
+		var err error
 		switch {
 		case rr.Relo.Detach:
-			detachMethod(cc.ix, rr, cc.reloByGroup, cc.edits, cc.imports, cc.plan)
+			err = detachMethod(cc.ix, rr, cc.reloByGroup, cc.edits, cc.imports, cc.plan)
 		case rr.Relo.MethodOf != "":
-			attachMethod(cc.ix, rr, cc.edits, cc.plan)
+			err = attachMethod(cc.ix, rr, cc.reloByGroup, cc.edits)
+		}
+		if err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 // detachMethod converts a method to a standalone function.
-func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]*resolvedRelo, edits *ed.Plan, imports *importSet, plan *Plan) {
+func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]*resolvedRelo, edits *ed.Plan, imports *importSet, plan *Plan) error {
 	if rr.File == nil {
-		return
+		return nil
 	}
 
 	fd := findFuncDecl(rr.File.Syntax, rr.DefIdent.Ident)
 	if fd == nil || fd.Recv == nil {
-		plan.Warnings.AddAtf(rr, ix, "cannot find method declaration for %q", rr.Group.Name)
-		return
+		return fmt.Errorf("cannot detach %q: cannot find method declaration", rr.Group.Name)
 	}
 
-	typeParams, ok := detachTypeParams(ix, rr, fd, plan)
-	if !ok {
-		return
+	typeParams, err := detachTypeParams(ix, rr, fd)
+	if err != nil {
+		return err
 	}
 
 	var recvParam string
@@ -62,6 +67,7 @@ func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]
 	}
 
 	detachCallSites(ix, rr, edits, imports, plan)
+	return nil
 }
 
 // detachedReceiverImportPath returns the import path the detached
@@ -180,9 +186,9 @@ func fieldListTypes(fl *ast.FieldList) []ast.Expr {
 // declaration. Method parameters go first so explicit instantiations
 // at call sites stay valid after rewriting — l.Apply[string](f) becomes
 // Apply[string](l, f), with the receiver's type arguments inferred from
-// the receiver argument. Reports false after warning when the receiver
-// type parameters cannot be reconstructed.
-func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, plan *Plan) (string, bool) {
+// the receiver argument. Returns an error when the receiver type
+// parameters cannot be reconstructed.
+func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl) (string, error) {
 	var parts []string
 	if tp := fd.Type.TypeParams; tp != nil && len(tp.List) > 0 {
 		parts = append(parts, formatTypeParams(tp, ix.Fset))
@@ -195,14 +201,12 @@ func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, plan *
 			constraints = fieldListTypes(ts.TypeParams)
 		}
 		if len(constraints) != len(args) {
-			plan.Warnings.AddAtf(rr, ix, "cannot detach %q: cannot resolve type parameters of receiver type", rr.Group.Name)
-			return "", false
+			return "", fmt.Errorf("cannot detach %q: cannot resolve type parameters of receiver type", rr.Group.Name)
 		}
 		for i, a := range args {
 			id, ok := a.(*ast.Ident)
 			if !ok || id.Name == "_" {
-				plan.Warnings.AddAtf(rr, ix, "cannot detach %q: receiver type argument is not a named type parameter", rr.Group.Name)
-				return "", false
+				return "", fmt.Errorf("cannot detach %q: receiver type argument is not a named type parameter", rr.Group.Name)
 			}
 			// ponytail: constraint text is copied verbatim from the type
 			// declaration; constraints naming imports or unexported
@@ -212,9 +216,9 @@ func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, plan *
 		}
 	}
 	if len(parts) == 0 {
-		return "", true
+		return "", nil
 	}
-	return "[" + strings.Join(parts, ", ") + "]", true
+	return "[" + strings.Join(parts, ", ") + "]", nil
 }
 
 // detachDeclEdits emits primitives onto edits that convert a method
@@ -342,55 +346,49 @@ func detachCallSites(ix *mast.Index, rr *resolvedRelo, edits *ed.Plan, imports *
 }
 
 // attachMethod converts a standalone function to a method.
-func attachMethod(ix *mast.Index, rr *resolvedRelo, edits *ed.Plan, plan *Plan) {
+func attachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]*resolvedRelo, edits *ed.Plan) error {
 	if rr.File == nil {
-		return
+		return nil
 	}
 
 	fd := findFuncDecl(rr.File.Syntax, rr.DefIdent.Ident)
 	if fd == nil {
-		plan.Warnings.AddAtf(rr, ix, "cannot find function declaration for %q", rr.Group.Name)
-		return
+		return fmt.Errorf("cannot attach %q: cannot find function declaration", rr.Group.Name)
 	}
 	if fd.Recv != nil {
-		plan.Warnings.AddAtf(rr, ix, "%q is already a method", rr.Group.Name)
-		return
+		return fmt.Errorf("cannot attach %q: already a method", rr.Group.Name)
 	}
 	if fd.Type.Params == nil || len(fd.Type.Params.List) == 0 {
-		plan.Warnings.AddAtf(rr, ix, "cannot attach %q as method: no parameters", rr.Group.Name)
-		return
+		return fmt.Errorf("cannot attach %q as method: no parameters", rr.Group.Name)
 	}
 
 	firstField := fd.Type.Params.List[0]
 	if _, isEllipsis := firstField.Type.(*ast.Ellipsis); isEllipsis {
-		plan.Warnings.AddAtf(rr, ix, "cannot attach %q as method: first parameter is variadic", rr.Group.Name)
-		return
+		return fmt.Errorf("cannot attach %q as method: first parameter is variadic", rr.Group.Name)
 	}
 	if len(firstField.Names) == 0 {
-		plan.Warnings.AddAtf(rr, ix, "cannot attach %q as method: first parameter has no name", rr.Group.Name)
-		return
+		return fmt.Errorf("cannot attach %q as method: first parameter has no name", rr.Group.Name)
 	}
 	if len(firstField.Names) > 1 {
-		plan.Warnings.AddAtf(rr, ix, "cannot attach %q as method: first parameter field has multiple names", rr.Group.Name)
-		return
+		return fmt.Errorf("cannot attach %q as method: first parameter field has multiple names", rr.Group.Name)
 	}
 
 	recvTypeName := typeExprName(firstField.Type)
 	if recvTypeName != rr.Relo.MethodOf {
-		plan.Warnings.AddAtf(rr, ix,
-			"cannot attach %q as method on %q: first parameter type is %q",
+		return fmt.Errorf("cannot attach %q as method on %q: first parameter type is %q",
 			rr.Group.Name, rr.Relo.MethodOf, recvTypeName)
-		return
+	}
+	if err := checkAttachRecvType(ix, rr, firstField.Type, reloByGroup); err != nil {
+		return err
 	}
 
-	recvParams, ok := attachRecvTypeParams(ix, rr, fd, firstField, plan)
-	if !ok {
-		return
+	recvParams, err := attachRecvTypeParams(rr, fd, firstField)
+	if err != nil {
+		return err
 	}
 	if tp := fd.Type.TypeParams; tp != nil && len(fieldListTypes(tp)) > len(recvParams) {
 		if v := rr.File.Pkg.GoVersion; v != "" && version.Compare("go"+v, "go1.27") < 0 {
-			plan.Warnings.AddAtf(rr, ix, "cannot attach %q as method: generic methods require go1.27 or later (module is go%s)", rr.Group.Name, v)
-			return
+			return fmt.Errorf("cannot attach %q as method: generic methods require go1.27 or later (module is go%s)", rr.Group.Name, v)
 		}
 	}
 
@@ -407,19 +405,80 @@ func attachMethod(ix *mast.Index, rr *resolvedRelo, edits *ed.Plan, plan *Plan) 
 	attachDeclEdits(ix, rr, fd, recvText, recvParams, edits)
 
 	attachCallSites(ix, rr, recvParams, edits)
+	return nil
+}
+
+// checkAttachRecvType returns an error when the receiver type expression
+// typ does not name a type that can have methods declared in the
+// package the method ends up in: a type of another package, a
+// predeclared type, an interface, a pointer type, or an alias of a type
+// that is not declared in the same package.
+func checkAttachRecvType(ix *mast.Index, rr *resolvedRelo, typ ast.Expr, reloByGroup map[*mast.Group]*resolvedRelo) error {
+	if star, ok := typ.(*ast.StarExpr); ok {
+		typ = star.X
+	}
+	var id *ast.Ident
+	switch x := unwrapIndex(typ).(type) {
+	case *ast.Ident:
+		id = x
+	case *ast.SelectorExpr:
+		id = x.Sel
+	}
+	fail := func(why string) error {
+		return fmt.Errorf("cannot attach %q as method on %q: %s", rr.Group.Name, rr.Relo.MethodOf, why)
+	}
+	var grp *mast.Group
+	if id != nil {
+		grp = ix.Group(id)
+	}
+	if grp == nil || grp.Kind != mast.ObjectTypeName {
+		return fail("not a type declared in this module")
+	}
+	def := grp.DefIdent()
+	if def == nil || def.File == nil {
+		return fail("cannot find the type declaration")
+	}
+	typeDir := filepath.Dir(def.File.Path)
+	if r := reloByGroup[grp]; r != nil {
+		typeDir = r.TargetDir
+	}
+	if typeDir != finalDir(rr) {
+		return fail("the type is declared in another package")
+	}
+	ts := typeSpecFor(ix, id)
+	if ts == nil {
+		return fail("cannot find the type declaration")
+	}
+	if ts.Assign.IsValid() {
+		target, ok := unwrapIndex(ts.Type).(*ast.Ident)
+		var tg *mast.Group
+		if ok {
+			tg = ix.Group(target)
+		}
+		if tg == nil || tg.Kind != mast.ObjectTypeName || tg.Pkg != grp.Pkg {
+			return fail("the type is an alias of a type declared in another package")
+		}
+		return nil
+	}
+	switch ts.Type.(type) {
+	case *ast.InterfaceType:
+		return fail("the type is an interface")
+	case *ast.StarExpr:
+		return fail("the type is a pointer type")
+	}
+	return nil
 }
 
 // attachRecvTypeParams returns, for a function becoming a method, the
 // positions within fd's type parameter list of the parameters that
 // move onto the receiver (the E in `func F[E, G any](l List[E], ...)`
 // → `func (l List[E]) F[G any](...)`). The rest stay on the method as
-// Go 1.27 generic method type parameters. Reports false after warning
-// when the receiver's type arguments are not distinct type parameters
-// of fd.
-func attachRecvTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, firstField *ast.Field, plan *Plan) ([]int, bool) {
+// Go 1.27 generic method type parameters. Returns an error when the
+// receiver's type arguments are not distinct type parameters of fd.
+func attachRecvTypeParams(rr *resolvedRelo, fd *ast.FuncDecl, firstField *ast.Field) ([]int, error) {
 	args := typeArgExprs(firstField.Type)
 	if len(args) == 0 {
-		return nil, true
+		return nil, nil
 	}
 	var names []string
 	if fd.Type.TypeParams != nil {
@@ -437,14 +496,12 @@ func attachRecvTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, fi
 			pos = slices.Index(names, id.Name)
 		}
 		if pos < 0 || slices.Contains(positions, pos) {
-			plan.Warnings.AddAtf(rr, ix,
-				"cannot attach %q as method: receiver type arguments must be distinct type parameters of the function",
+			return nil, fmt.Errorf("cannot attach %q as method: receiver type arguments must be distinct type parameters of the function",
 				rr.Group.Name)
-			return nil, false
 		}
 		positions = append(positions, pos)
 	}
-	return positions, true
+	return positions, nil
 }
 
 // attachTypeParamsText returns the rewritten bracketed type parameter

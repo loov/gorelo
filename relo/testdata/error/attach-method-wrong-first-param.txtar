@@ -1,0 +1,16 @@
+# Attaching to a type that is not the first parameter's type is an
+# error, and no rename is applied either.
+
+@error first parameter type is "int"
+Helper=T#H
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type T struct{}
+
+func Helper(n int) int { return n }

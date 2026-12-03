@@ -1,0 +1,17 @@
+# Methods cannot be declared on an alias of another package's type.
+
+@error alias of a type declared in another package
+Helper=B#H
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+import "strings"
+
+type B = strings.Builder
+
+func Helper(b *B) {}
