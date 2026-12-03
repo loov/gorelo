@@ -1,0 +1,34 @@
+# Dependencies of a type include its own methods' dependencies, not
+# those of a same-named type in another package.
+exec gorelo deps ./a.Server
+stdout 'helperA'
+stdout 'helperC'
+! stdout 'helperB'
+! stdout 'b/b\.go'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+type Server struct{ Name string }
+
+func (s *Server) Start() { helperA() }
+
+func helperA() {}
+
+func helperC() {}
+-- a/srv.go --
+package a
+
+func (s *Server) Stop() { helperC() }
+-- b/b.go --
+package b
+
+type Server struct{}
+
+func (s *Server) Stop() { helperB() }
+
+func helperB() {}

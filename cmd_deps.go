@@ -167,19 +167,15 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 
 // collectMethodDeps walks all methods of a type and adds their dependencies.
 func collectMethodDeps(ix *mast.Index, typeGrp *mast.Group, absDir string, seen map[*mast.Group]bool, deps *[]depsEntry) {
+	methods := make(map[*mast.Group]bool)
+	for _, m := range collectTypeMethods(ix, typeGrp) {
+		methods[m] = true
+	}
 	for _, pkg := range ix.Pkgs {
 		for _, file := range pkg.Files {
 			for _, decl := range file.Syntax.Decls {
 				fd, ok := decl.(*ast.FuncDecl)
-				if !ok || fd.Recv == nil {
-					continue
-				}
-				if mast.ReceiverTypeName(fd.Recv) != typeGrp.Name {
-					continue
-				}
-				// Verify it's the same type by checking the group.
-				methodGrp := ix.Group(fd.Name)
-				if methodGrp == nil {
+				if !ok || !methods[ix.Group(fd.Name)] {
 					continue
 				}
 
