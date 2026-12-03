@@ -1,0 +1,60 @@
+# A name that matches declarations in several packages, or methods on
+# several types, is an error that lists the qualified forms, instead of
+# picking the first match.
+! exec gorelo check 'Helper=H'
+stderr '"Helper" is ambiguous'
+stderr '\./a\.Helper \(in a/a\.go\)'
+stderr '\./b\.Helper \(in b/a\.go\)'
+
+! exec gorelo check 'M=N'
+stderr '"M" is ambiguous'
+stderr 'T\.M \(in a/a\.go\)'
+stderr 'U\.M \(in a/a\.go\)'
+
+# A file source that matches files in two packages is ambiguous too.
+! exec gorelo check 'a.go:Helper=H'
+stderr '"Helper" is ambiguous'
+
+! exec gorelo check 'T.F=G'
+stderr '"T\.F" is ambiguous'
+stderr 'example\.com/m\.T\.F \(in root\.go\)'
+stderr '\./b\.T\.F \(in b/a\.go\)'
+
+# The other commands report the ambiguity as well.
+! exec gorelo refs Helper
+stderr '"Helper" is ambiguous'
+
+# The qualified forms pick one.
+exec gorelo check './a.Helper=H'
+stdout 'rename.*Helper -> H'
+exec gorelo check 'T.M=N'
+stdout 'rename.*M -> N'
+exec gorelo check 'example.com/m.T.F=G'
+stdout 'rename.*F -> G'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- root.go --
+package m
+
+type T struct{ F int }
+-- a/a.go --
+package a
+
+func Helper() {}
+
+type T struct{}
+
+func (T) M() {}
+
+type U struct{}
+
+func (U) M() {}
+-- b/a.go --
+package b
+
+func Helper() {}
+
+type T struct{ F int }

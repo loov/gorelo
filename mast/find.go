@@ -24,7 +24,23 @@ import (
 //
 // Returns nil if no tracked definition is found.
 func (ix *Index) FindDef(name, source string) *ast.Ident {
-	var method *ast.Ident // first matching method, used only as a fallback
+	return first(ix.FindDefs(name, source))
+}
+
+// Def is a definition found by FindDefs or FindFieldDefs.
+type Def struct {
+	Ident *ast.Ident
+	File  *File
+	Recv  string // receiver type name when Ident names a method
+}
+
+// FindDefs returns the definitions FindDef picks from, in the order it
+// prefers them: the package-level declarations named name or, when there
+// are none, the methods named name. Each group appears once, so the
+// build-tag copies of one declaration count as one definition. More than
+// one result means name is ambiguous.
+func (ix *Index) FindDefs(name, source string) []Def {
+	var decls, methods defSet
 	for _, pkg := range ix.Pkgs {
 		pkgMatch := source == "" || pkg.Path == source
 		for _, file := range pkg.Files {
@@ -34,30 +50,28 @@ func (ix *Index) FindDef(name, source string) *ast.Ident {
 			for _, decl := range file.Syntax.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
-					if d.Name.Name != name || ix.Group(d.Name) == nil {
+					if d.Name.Name != name {
 						continue
 					}
 					if d.Recv != nil {
 						// A method only shares its name with a package-level
-						// function by coincidence; remember the first one and
-						// keep looking for a top-level declaration to prefer.
-						if method == nil {
-							method = d.Name
-						}
+						// function by coincidence; it is used only when no
+						// top-level declaration has the name.
+						methods.add(ix, Def{d.Name, file, ReceiverTypeName(d.Recv)})
 						continue
 					}
-					return d.Name
+					decls.add(ix, Def{Ident: d.Name, File: file})
 				case *ast.GenDecl:
 					for _, spec := range d.Specs {
 						switch s := spec.(type) {
 						case *ast.TypeSpec:
-							if s.Name.Name == name && ix.Group(s.Name) != nil {
-								return s.Name
+							if s.Name.Name == name {
+								decls.add(ix, Def{Ident: s.Name, File: file})
 							}
 						case *ast.ValueSpec:
 							for _, id := range s.Names {
-								if id.Name == name && ix.Group(id) != nil {
-									return id
+								if id.Name == name {
+									decls.add(ix, Def{Ident: id, File: file})
 								}
 							}
 						}
@@ -66,7 +80,35 @@ func (ix *Index) FindDef(name, source string) *ast.Ident {
 			}
 		}
 	}
-	return method
+	if len(decls.list) > 0 {
+		return decls.list
+	}
+	return methods.list
+}
+
+// defSet collects definitions, one per group, skipping untracked idents.
+type defSet struct {
+	list []Def
+	seen map[*Group]bool
+}
+
+func (s *defSet) add(ix *Index, d Def) {
+	grp := ix.Group(d.Ident)
+	if grp == nil || s.seen[grp] {
+		return
+	}
+	if s.seen == nil {
+		s.seen = make(map[*Group]bool)
+	}
+	s.seen[grp] = true
+	s.list = append(s.list, d)
+}
+
+func first(defs []Def) *ast.Ident {
+	if len(defs) == 0 {
+		return nil
+	}
+	return defs[0].Ident
 }
 
 // FindFieldDef searches for a field or method definition within a type
@@ -90,6 +132,16 @@ func (ix *Index) FindDef(name, source string) *ast.Ident {
 // Returns nil if the type, field, or method is not found, or if the ident
 // is not tracked by the index.
 func (ix *Index) FindFieldDef(typeName, fieldPath, source string) *ast.Ident {
+	return first(ix.FindFieldDefs(typeName, fieldPath, source))
+}
+
+// FindFieldDefs returns the definitions FindFieldDef picks from: the
+// fields and interface methods at fieldPath in the types or variables
+// named typeName or, when there are none, the methods named fieldPath on
+// types named typeName. Each group appears once; more than one result
+// means the item is ambiguous.
+func (ix *Index) FindFieldDefs(typeName, fieldPath, source string) []Def {
+	var fields, methods defSet
 	for _, pkg := range ix.Pkgs {
 		pkgMatch := source == "" || pkg.Path == source
 		for _, file := range pkg.Files {
@@ -108,7 +160,7 @@ func (ix *Index) FindFieldDef(typeName, fieldPath, source string) *ast.Ident {
 							continue
 						}
 						if id := ix.findFieldByPath(s.Type, fieldPath); id != nil {
-							return id
+							fields.add(ix, Def{Ident: id, File: file})
 						}
 					case *ast.ValueSpec:
 						if !valueSpecHasName(s, typeName) {
@@ -116,7 +168,7 @@ func (ix *Index) FindFieldDef(typeName, fieldPath, source string) *ast.Ident {
 						}
 						// Check explicit type: var V struct{...}
 						if id := ix.findFieldByPath(s.Type, fieldPath); id != nil {
-							return id
+							fields.add(ix, Def{Ident: id, File: file})
 						}
 						// Check composite literal: var V = struct{...}{...}
 						for _, val := range s.Values {
@@ -125,7 +177,7 @@ func (ix *Index) FindFieldDef(typeName, fieldPath, source string) *ast.Ident {
 								continue
 							}
 							if id := ix.findFieldByPath(cl.Type, fieldPath); id != nil {
-								return id
+								fields.add(ix, Def{Ident: id, File: file})
 							}
 						}
 					}
@@ -135,6 +187,9 @@ func (ix *Index) FindFieldDef(typeName, fieldPath, source string) *ast.Ident {
 	}
 
 	// If not found as a struct field, search for a method on the type.
+	if len(fields.list) > 0 {
+		return fields.list
+	}
 	for _, pkg := range ix.Pkgs {
 		pkgMatch := source == "" || pkg.Path == source
 		for _, file := range pkg.Files {
@@ -151,14 +206,13 @@ func (ix *Index) FindFieldDef(typeName, fieldPath, source string) *ast.Ident {
 					continue
 				}
 				// fieldPath for methods is just the method name (no dots).
-				if fd.Name.Name == fieldPath && ix.Group(fd.Name) != nil {
-					return fd.Name
+				if fd.Name.Name == fieldPath {
+					methods.add(ix, Def{fd.Name, file, recvType})
 				}
 			}
 		}
 	}
-
-	return nil
+	return methods.list
 }
 
 // ReceiverTypeName extracts the type name from a method receiver field list.

@@ -165,6 +165,10 @@ another line to export them first.
 
 ### Source specifiers
 
+A name that matches declarations in more than one package, or methods
+on more than one type, is an error that lists the qualified forms to
+pick from (`./pkg.Name`, `T.M`).
+
 Disambiguate by source file:
 
 ```

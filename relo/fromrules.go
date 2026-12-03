@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"path/filepath"
@@ -138,7 +139,74 @@ func ResolveSource(ix *mast.Index, source, dir string) string {
 // split whose package exists is returned, so the caller's lookup reports
 // the missing name. Without any matching package the item is returned
 // unchanged.
+//
+// ResolveItem also returns an error when the item names more than one
+// declaration, field or method, such as a bare name defined in two
+// packages, so that no caller silently picks the first.
 func ResolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, string, error) {
+	item, source, err := resolveItem(ix, item, dir)
+	if err != nil {
+		return item, source, err
+	}
+	var defs []mast.Def
+	if item.Field != "" {
+		defs = ix.FindFieldDefs(item.Name, item.Field, source)
+	} else {
+		defs = ix.FindDefs(item.Name, source)
+	}
+	if len(defs) > 1 {
+		return item, source, ambiguousError(item, defs, dir)
+	}
+	return item, source, nil
+}
+
+// ambiguousError describes the definitions an item matches and how to
+// name each of them.
+func ambiguousError(item rules.Item, defs []mast.Def, dir string) error {
+	samePkg := true
+	for _, d := range defs[1:] {
+		samePkg = samePkg && d.File.Pkg.Path == defs[0].File.Pkg.Path
+	}
+	var b strings.Builder
+	name := item.Name
+	if item.Field != "" {
+		name += "." + item.Field
+	}
+	fmt.Fprintf(&b, "%q is ambiguous; it matches:", name)
+	for _, d := range defs {
+		// A method found by its bare name is qualified by its type.
+		qualified := item.Name
+		if d.Recv != "" && item.Field == "" {
+			qualified = d.Recv + "." + item.Name
+		}
+		if item.Field != "" {
+			qualified += "." + item.Field
+		}
+		if !samePkg {
+			qualified = packageSpec(d.File, dir) + "." + qualified
+		}
+		pos := d.File.Path
+		if rel, err := filepath.Rel(dir, pos); err == nil && !strings.HasPrefix(rel, "..") {
+			pos = filepath.ToSlash(rel)
+		}
+		fmt.Fprintf(&b, "\n\t%s (in %s)", qualified, pos)
+	}
+	b.WriteString("\nwrite one of these forms to pick one")
+	return errors.New(b.String())
+}
+
+// packageSpec returns how a rule names the package of file: "./dir"
+// relative to dir, or the import path when the package is dir itself or
+// lies outside it.
+func packageSpec(file *mast.File, dir string) string {
+	rel, err := filepath.Rel(dir, filepath.Dir(file.Path))
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return file.Pkg.Path
+	}
+	return "./" + filepath.ToSlash(rel)
+}
+
+func resolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, string, error) {
 	if item.SourceExact || !strings.Contains(item.Source, "/") || strings.HasSuffix(item.Source, ".go") {
 		return item, ResolveSource(ix, item.Source, dir), nil
 	}
