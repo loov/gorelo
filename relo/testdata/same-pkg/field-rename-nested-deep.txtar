@@ -3,6 +3,8 @@
 
 Config#Network.Proxy.Host=Hostname
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/pkg
 

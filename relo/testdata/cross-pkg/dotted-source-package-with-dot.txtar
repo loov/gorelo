@@ -5,6 +5,8 @@
 ./yaml.v3.Node.kind=Kind
 ./util.Config.Host=Hostname
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/test
 

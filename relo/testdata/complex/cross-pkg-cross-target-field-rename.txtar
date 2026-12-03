@@ -7,6 +7,8 @@ Config -> pkg1/config.go
 Config#Host=Address
 Server NewServer -> pkg2/server.go
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/test
 

@@ -13,6 +13,8 @@ MaxRetries DefaultTimeout -> settings.go
 
 @warn renaming type "Record" to "Entry" will also change embedded field names
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/pkg
 

@@ -6,6 +6,8 @@ Client=APIClient Client#URL=Endpoint Client#Send=Post NewClient=NewAPIClient -> 
 
 @warn renaming type "Client" to "APIClient" will also change embedded field names
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/test
 

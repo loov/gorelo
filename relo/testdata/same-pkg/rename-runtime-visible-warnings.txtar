@@ -1,0 +1,42 @@
+# Renames that compile but can change behavior warn: a method named
+# after a standard interface method, and an exported field without a
+# tag. A tagged field and an ordinary method do not warn.
+
+T.String=Str
+T.Other=Another
+Cfg#Name=Title
+Cfg#Port=P
+
+@warn renaming method "String" to "Str": the type may stop satisfying fmt.Stringer
+@warn renaming field "Name" to "Title" changes its name in reflection-based encodings
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type T struct{}
+
+func (T) String() string { return "t" }
+
+func (T) Other() string { return "o" }
+
+type Cfg struct {
+	Name string
+	Port int `json:"port"`
+}
+-- golden/a.go --
+package pkg
+
+type T struct{}
+
+func (T) Str() string { return "t" }
+
+func (T) Another() string { return "o" }
+
+type Cfg struct {
+	Title string
+	P int `json:"port"`
+}

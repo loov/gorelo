@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	ed "github.com/loov/gorelo/edit"
@@ -39,6 +40,7 @@ func computeRenames(cc *compileCtx) {
 	if len(renamedGroups) == 0 {
 		return
 	}
+	warnRuntimeVisibleRenames(cc)
 
 	// Warn about type renames that may affect embedded field names,
 	// and propagate the rename to the embedded field groups so that
@@ -79,6 +81,68 @@ func computeRenames(cc *compileCtx) {
 			edits.Replace(ed.Span{Path: id.File.Path, Start: off, End: endOff}, newName, "rename-use")
 		}
 	}
+}
+
+// wellKnownMethods are method names that standard interfaces look for,
+// often through a dynamic check (fmt's Stringer, error wrapping,
+// io.Closer assertions, encoding/json's Marshaler). Renaming such a
+// method compiles fine and still changes behavior.
+var wellKnownMethods = map[string]string{
+	"String": "fmt.Stringer", "GoString": "fmt.GoStringer", "Format": "fmt.Formatter",
+	"Error": "error", "Unwrap": "errors.Unwrap", "Is": "errors.Is", "As": "errors.As",
+	"Read": "io.Reader", "Write": "io.Writer", "Close": "io.Closer", "Seek": "io.Seeker",
+	"ReadFrom": "io.ReaderFrom", "WriteTo": "io.WriterTo", "ReadAt": "io.ReaderAt", "WriteAt": "io.WriterAt",
+	"MarshalJSON": "json.Marshaler", "UnmarshalJSON": "json.Unmarshaler",
+	"MarshalText": "encoding.TextMarshaler", "UnmarshalText": "encoding.TextUnmarshaler",
+	"MarshalBinary": "encoding.BinaryMarshaler", "UnmarshalBinary": "encoding.BinaryUnmarshaler",
+	"MarshalXML": "xml.Marshaler", "UnmarshalXML": "xml.Unmarshaler",
+	"ServeHTTP": "http.Handler", "Scan": "sql.Scanner", "Value": "driver.Valuer",
+	"Len": "sort.Interface", "Less": "sort.Interface", "Swap": "sort.Interface",
+	"Lock": "sync.Locker", "Unlock": "sync.Locker",
+}
+
+// warnRuntimeVisibleRenames warns about renames that compile but can
+// change behavior through reflection or dynamic interface checks:
+// methods named after a standard interface method, and exported struct
+// fields without a tag, whose name encoders such as encoding/json use.
+func warnRuntimeVisibleRenames(cc *compileCtx) {
+	for _, rr := range cc.resolved {
+		if rr.TargetName == rr.Group.Name || rr.File == nil || rr.DefIdent == nil {
+			continue
+		}
+		switch rr.Group.Kind {
+		case mast.ObjectMethod:
+			if iface, ok := wellKnownMethods[rr.Group.Name]; ok {
+				cc.plan.Warnings.AddAtf(rr, cc.ix,
+					"renaming method %q to %q: the type may stop satisfying %s, which is often checked at run time",
+					rr.Group.Name, rr.TargetName, iface)
+			}
+		case mast.ObjectField:
+			if !token.IsExported(rr.Group.Name) {
+				continue
+			}
+			if f := enclosingField(rr.File.Syntax, rr.DefIdent.Ident); f != nil && f.Tag == nil {
+				cc.plan.Warnings.AddAtf(rr, cc.ix,
+					"renaming field %q to %q changes its name in reflection-based encodings such as encoding/json; add a tag to keep the old name",
+					rr.Group.Name, rr.TargetName)
+			}
+		}
+	}
+}
+
+// enclosingField returns the struct field that declares name, or nil.
+func enclosingField(file *ast.File, name *ast.Ident) *ast.Field {
+	var found *ast.Field
+	ast.Inspect(file, func(n ast.Node) bool {
+		if found != nil || n == nil || name.Pos() < n.Pos() || name.Pos() >= n.End() {
+			return false
+		}
+		if f, ok := n.(*ast.Field); ok && slices.Contains(f.Names, name) {
+			found = f
+		}
+		return true
+	})
+	return found
 }
 
 // spanRewriter holds precomputed state for rewriting qualifiers and

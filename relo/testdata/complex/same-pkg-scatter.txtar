@@ -13,6 +13,8 @@ User#Name=FullName
 
 @warn renaming type "Product" to "Goods" will also change embedded field names
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/pkg
 

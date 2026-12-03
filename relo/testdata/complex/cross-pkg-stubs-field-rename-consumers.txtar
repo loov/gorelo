@@ -7,6 +7,8 @@
 @stubs
 Config Config#Host=Address Config#Port=ListenPort NewConfig -> dst/config.go
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/test
 

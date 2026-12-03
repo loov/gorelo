@@ -7,6 +7,8 @@ Options#Addr=Address
 
 @warn constructor "NewOptions" exists but is not being moved with type "Options"
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/pkg
 

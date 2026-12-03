@@ -3,6 +3,8 @@
 
 Server#TLS.CertFile=Certificate
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/test
 

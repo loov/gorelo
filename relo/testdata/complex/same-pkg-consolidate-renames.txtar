@@ -13,6 +13,8 @@ Request#Method=Verb
 
 @warn renaming type "Request" to "HTTPRequest" will also change embedded field names
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/pkg
 

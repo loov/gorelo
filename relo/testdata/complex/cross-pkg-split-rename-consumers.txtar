@@ -8,6 +8,8 @@ Handler=Router Handler#Path=Route NewHandler=NewRouter -> dst2/handler.go
 
 @warn renaming type "Handler" to "Router" will also change embedded field names
 
+@warn changes its name in reflection-based encodings
+
 -- input/go.mod --
 module example.com/test
 
