@@ -1,0 +1,24 @@
+# A method with one definition per build tag lists every definition.
+exec gorelo refs 'File#close'
+stdout '^File#close  \(method, f_linux\.go:3, f_windows\.go:3\)'
+
+exec gorelo refs --json 'File#close'
+stdout '"file": "f_linux.go"'
+stdout '"file": "f_windows.go"'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- f.go --
+package f
+
+type File struct{ fd int }
+-- f_linux.go --
+package f
+
+func (f *File) close() { f.fd = -1 }
+-- f_windows.go --
+package f
+
+func (f *File) close() { f.fd = -2 }

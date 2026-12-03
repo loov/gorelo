@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/zeebo/clingy"
 
@@ -56,7 +57,11 @@ func (c *cmdRefs) Execute(ctx context.Context) error {
 		if i > 0 {
 			fmt.Fprintln(w)
 		}
-		fmt.Fprintf(w, "%s  (%s, %s:%d)\n", r.Name, r.Kind, r.DefFile, r.DefLine)
+		var defs []string
+		for _, d := range r.Defs {
+			defs = append(defs, fmt.Sprintf("%s:%d", d.File, d.Line))
+		}
+		fmt.Fprintf(w, "%s  (%s, %s)\n", r.Name, r.Kind, strings.Join(defs, ", "))
 		for _, ref := range r.Refs {
 			fmt.Fprintf(w, "  %s:%d\n", ref.File, ref.Line)
 		}
@@ -72,6 +77,7 @@ type refsResult struct {
 	Kind    string    `json:"kind"`
 	DefFile string    `json:"def_file"`
 	DefLine int       `json:"def_line"`
+	Defs    []refsLoc `json:"defs"` // one per build-tag variant
 	Refs    []refsLoc `json:"refs"`
 }
 
@@ -98,12 +104,22 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		return refsResult{}, fmt.Errorf("no group for %q", arg)
 	}
 
-	// Find the definition location.
+	// A declaration with one copy per build tag has several definitions.
+	var defs []refsLoc
+	for _, ident := range grp.Idents {
+		if ident.Kind != mast.IdentDef || ident.File == nil {
+			continue
+		}
+		defs = append(defs, refsLoc{
+			File: relPath(absDir, ident.File.Path),
+			Line: ix.Fset.Position(ident.Ident.Pos()).Line,
+		})
+	}
+	sortLocs(defs)
 	var defFile string
 	var defLine int
-	if def := grp.DefIdent(); def != nil && def.File != nil {
-		defFile = relPath(absDir, def.File.Path)
-		defLine = ix.Fset.Position(def.Ident.Pos()).Line
+	if len(defs) > 0 {
+		defFile, defLine = defs[0].File, defs[0].Line
 	}
 
 	name := grp.Name
@@ -123,20 +139,25 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		})
 	}
 
-	sort.Slice(refs, func(i, j int) bool {
-		if refs[i].File != refs[j].File {
-			return refs[i].File < refs[j].File
-		}
-		return refs[i].Line < refs[j].Line
-	})
+	sortLocs(refs)
 
 	return refsResult{
 		Name:    name,
 		Kind:    objectKindString(grp.Kind),
 		DefFile: defFile,
 		DefLine: defLine,
+		Defs:    defs,
 		Refs:    refs,
 	}, nil
+}
+
+func sortLocs(locs []refsLoc) {
+	sort.Slice(locs, func(i, j int) bool {
+		if locs[i].File != locs[j].File {
+			return locs[i].File < locs[j].File
+		}
+		return locs[i].Line < locs[j].Line
+	})
 }
 
 func objectKindString(k mast.ObjectKind) string {
