@@ -139,6 +139,11 @@ Disambiguate by source file:
 server_linux.go:Server -> server/core_linux.go
 ```
 
+A file source picks which build-tag copy of a declaration moves. A
+rename applies to every copy: `server_linux.go:Server=Core` also renames
+`Server` in `server_windows.go`, because files without a build tag refer
+to both under one name.
+
 By relative or full package path. The first `.` after the last `/`
 separates the package from the name; later dots name a field or
 method:

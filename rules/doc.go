@@ -110,6 +110,10 @@
 //	    server_linux.go:File
 //	    ./util/file_linux.go:File
 //
+// A file source picks which build-tag copy of a declaration moves. A
+// rename applies to every copy, because files without a build tag
+// refer to all of them under one name.
+//
 // Any path containing / is treated as a package path. The first dot
 // after the last / separates the package from the declaration name, so
 // further dots name a field or method. This works for both relative and

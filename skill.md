@@ -44,7 +44,8 @@ contains `->`, `<-`, `=`, `#`, or starts with `@`.
 - `Name` — bare; errors if ambiguous across packages.
 - `./pkg.Name` — qualified by relative package directory.
 - `github.com/x/y.Name` — qualified by full import path.
-- `file.go:Name` — qualified by source file (suffix match).
+- `file.go:Name` — qualified by source file (suffix match). Picks which
+  build-tag copy moves; a rename still renames every copy.
 - `Type.Method` — a method or field on a type.
 - `Type.Outer.Inner` — a nested anonymous struct field.
 - `./pkg.Type.Method` — the same behind a package source. A package
