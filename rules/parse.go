@@ -16,6 +16,7 @@ func Parse(filename string, data []byte) (*File, error) {
 	lines := strings.Split(text, "\n")
 	file := &File{}
 	var current *Rule
+	var ruleLines []int // line number of each rule in file.Rules
 
 	for i, line := range lines {
 		lineno := i + 1
@@ -44,7 +45,7 @@ func Parse(filename string, data []byte) (*File, error) {
 		}
 
 		if trimmed == "" {
-			if blank && !indented {
+			if blank {
 				current = nil
 			}
 			continue
@@ -77,6 +78,7 @@ func Parse(filename string, data []byte) (*File, error) {
 			return nil, fmt.Errorf("%s:%d: %w", filename, lineno, err)
 		}
 		file.Rules = append(file.Rules, Rule{Dest: dest, Items: items})
+		ruleLines = append(ruleLines, lineno)
 		current = nil
 		// Only reverse rules accept indented continuation lines.
 		if slices.Contains(strings.Fields(trimmed), "<-") {
@@ -84,6 +86,11 @@ func Parse(filename string, data []byte) (*File, error) {
 		}
 	}
 
+	for i, r := range file.Rules {
+		if len(r.Items) == 0 {
+			return nil, fmt.Errorf("%s:%d: no items to move to %q; indent them below the rule", filename, ruleLines[i], r.Dest)
+		}
+	}
 	return file, nil
 }
 

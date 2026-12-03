@@ -657,16 +657,17 @@ func TestParseDirectiveEmptyKeyIsError(t *testing.T) {
 func TestParseMultilineNoItems(t *testing.T) {
 	t.Parallel()
 
-	input := "server.go <-\n\n"
-	file, err := Parse("test", []byte(input))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(file.Rules) != 1 {
-		t.Fatalf("got %d rules, want 1", len(file.Rules))
-	}
-	if len(file.Rules[0].Items) != 0 {
-		t.Errorf("got %d items, want 0", len(file.Rules[0].Items))
+	// A block without items would do nothing; that is an error. A
+	// whitespace-only line ends a block like an empty one.
+	for _, input := range []string{
+		"server.go <-\n\n",
+		"server.go <-",
+		"server.go <-\n  \n\tServer\n",
+	} {
+		_, err := Parse("test", []byte(input))
+		if err == nil {
+			t.Errorf("input %q: expected error", input)
+		}
 	}
 }
 
