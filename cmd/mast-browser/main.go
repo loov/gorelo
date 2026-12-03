@@ -150,11 +150,7 @@ func run(dir, listen, cpuprofile string) (err error) {
 			if _, ok := s.fileLines[f.Path]; ok {
 				continue
 			}
-			data, err := os.ReadFile(f.Path)
-			if err != nil {
-				continue
-			}
-			s.fileLines[f.Path] = strings.Split(string(data), "\n")
+			s.fileLines[f.Path] = strings.Split(string(f.Src), "\n")
 		}
 	}
 
@@ -282,12 +278,9 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	src, err := os.ReadFile(file.Path)
-	if err != nil {
-		slog.Error("reading source file", "path", file.Path, "error", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return
-	}
+	// Serve the loaded source: the index's offsets refer to it, not to
+	// whatever is on disk now.
+	src := file.Src
 
 	// Collect ident spans sorted by position.
 	type identSpan struct {

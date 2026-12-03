@@ -3,10 +3,42 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/loov/gorelo/mast"
 )
+
+func TestHandleFileServesLoadedSource(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/m\n\ngo 1.21\n")
+	write("a.go", "package m\n\nfunc Loaded() {}\n")
+
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Edits after loading must not shift the spans served for the file.
+	write("a.go", "package m\n\nfunc Edited() {}\n")
+
+	s := &server{ix: ix, dir: dir, groupIDs: map[*mast.Group]int{}, groups: map[int]*mast.Group{}}
+	w := httptest.NewRecorder()
+	s.handleFile(w, httptest.NewRequest(http.MethodGet, "/file?path=a.go", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if body := w.Body.String(); !strings.Contains(body, "Loaded") || strings.Contains(body, "Edited") {
+		t.Errorf("body does not show the loaded source:\n%s", body)
+	}
+}
 
 func TestLocalHostOnly(t *testing.T) {
 	t.Parallel()
