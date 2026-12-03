@@ -207,6 +207,9 @@ Directives start with `@` and configure processing behavior:
 @stubs=true             # generate //go:fix backward-compat stubs
 ```
 
+`@stubs` alone means `@stubs=true`. Any other directive, a `@stubs`
+value that is not a boolean, or an `@fmt` without a command is an error.
+
 ## How it works
 
 Gorelo uses a multi-AST approach: it discovers all `.go` files (including

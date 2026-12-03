@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -136,9 +137,18 @@ func runRelo(opts reloOptions) error {
 	for _, d := range merged.Directives {
 		switch d.Key {
 		case "stubs":
-			reloOpts.Stubs = d.Value == "" || d.Value == "true"
+			stubs, err := strconv.ParseBool(cmp.Or(d.Value, "true"))
+			if err != nil {
+				return fmt.Errorf("@stubs: invalid value %q, want true or false", d.Value)
+			}
+			reloOpts.Stubs = stubs
 		case "fmt":
+			if strings.TrimSpace(d.Value) == "" {
+				return fmt.Errorf("@fmt needs a formatter command")
+			}
 			fmtCmd = d.Value
+		default:
+			return fmt.Errorf("unknown directive @%s", d.Key)
 		}
 	}
 

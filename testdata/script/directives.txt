@@ -1,0 +1,24 @@
+# Unknown directives and unparseable values are errors, not ignored.
+! exec gorelo check '@stub' 'Other=Renamed'
+stderr 'unknown directive @stub'
+
+! exec gorelo check '@stubs=yes' 'Other=Renamed'
+stderr '@stubs: invalid value "yes"'
+
+! exec gorelo check '@fmt=' 'Other=Renamed'
+stderr '@fmt needs a formatter command'
+
+exec gorelo check '@stubs=false' 'Other=Renamed'
+stdout 'rename.*Other -> Renamed'
+
+exec gorelo check '@stubs' 'Other=Renamed'
+stdout 'rename.*Other -> Renamed'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- a.go --
+package a
+
+func Other() {}
