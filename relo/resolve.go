@@ -336,7 +336,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 
 	// Warn about orphaned methods.
 	for _, rr := range resolved {
-		if rr.Group.Kind != mast.ObjectMethod {
+		if rr.Group.Kind != mast.ObjectMethod || !rr.isCrossFileMove() {
 			continue
 		}
 		// Find the receiver type name from the method's function decl.

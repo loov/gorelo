@@ -1,0 +1,25 @@
+# Renaming a method in place does not move it, so there is no
+# "method is being moved but type is not" warning.
+
+T#Foo=Bar
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package a
+
+type T struct{}
+
+func (T) Foo() int { return 1 }
+
+func Use() int { return T{}.Foo() }
+-- golden/a.go --
+package a
+
+type T struct{}
+
+func (T) Bar() int { return 1 }
+
+func Use() int { return T{}.Bar() }
