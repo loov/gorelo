@@ -104,10 +104,10 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 
 		// Validate detach/attach.
 		if r.Detach && grp.Kind != mast.ObjectMethod {
-			return nil, fmt.Errorf("@detach requires a method, but %q is %v", grp.Name, grp.Kind)
+			return nil, fmt.Errorf("detaching with \"=!\" needs a method, but %q is a %v", grp.Name, grp.Kind)
 		}
 		if r.MethodOf != "" && grp.Kind != mast.ObjectFunc {
-			return nil, fmt.Errorf("@attach requires a function, but %q is %v", grp.Name, grp.Kind)
+			return nil, fmt.Errorf("attaching with \"=Type.Method\" needs a function, but %q is a %v", grp.Name, grp.Kind)
 		}
 
 		// Update group Kind for detach/attach so the rest of the

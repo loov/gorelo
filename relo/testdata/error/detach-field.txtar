@@ -1,8 +1,8 @@
-# Error: @detach requires a method. A struct field cannot be detached.
+# Error: detaching needs a method. A struct field cannot be detached.
 
 Widget#Name=!NewName
 
-@error @detach requires a method
+@error detaching with "=!" needs a method
 
 -- input/go.mod --
 module example.com/pkg

@@ -1,8 +1,8 @@
-# Error: @attach requires a function. A type cannot be attached as a method.
+# Error: attaching needs a function. A type cannot be attached as a method.
 
 MyType=Server#Helper
 
-@error @attach requires a function
+@error attaching with "=Type.Method" needs a function
 
 -- input/go.mod --
 module example.com/pkg
