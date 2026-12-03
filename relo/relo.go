@@ -162,7 +162,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	emitFileMoveEdits(cc)
 
 	// Phase 8: assemble file edits.
-	assemble(cc)
+	if err := assemble(cc); err != nil {
+		return nil, err
+	}
 
 	return cc.plan, nil
 }

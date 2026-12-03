@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	ed "github.com/loov/gorelo/edit"
 	"github.com/loov/gorelo/mast"
 )
 
@@ -627,5 +628,30 @@ func mastFileWithSyntax(path, pkgName string) *mast.File {
 		Syntax: &ast.File{
 			Name: ast.NewIdent(pkgName),
 		},
+	}
+}
+
+// TestAssemble_ApplyErrorIsReturned checks that a failure to apply the
+// edit plan surfaces as an error instead of an empty plan with a warning.
+func TestAssemble_ApplyErrorIsReturned(t *testing.T) {
+	t.Parallel()
+
+	ix := loadTestIndex(t, map[string]string{
+		"a.go": "package p\n\nfunc X() {}\n",
+	})
+	path := ix.Pkgs[0].Files[0].Path
+
+	cc := &compileCtx{
+		ix:              ix,
+		plan:            &Plan{},
+		edits:           &ed.Plan{},
+		imports:         &importSet{byFile: make(map[string]*importChange)},
+		importPathCache: make(map[string]string),
+		pkgByDir:        buildPkgByDir(ix),
+	}
+	cc.edits.Insert(ed.Anchor{Path: path, Offset: 1 << 20}, "x", ed.SideBefore, "test")
+
+	if err := assemble(cc); err == nil {
+		t.Fatal("expected error from out-of-range edit")
 	}
 }

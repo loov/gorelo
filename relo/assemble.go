@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"fmt"
 	"go/ast"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ type assembler struct {
 }
 
 // assemble builds the final FileEdit list (phase 8).
-func assemble(cc *compileCtx) {
+func assemble(cc *compileCtx) error {
 	cc.initGroupByTargetSource()
 	a := &assembler{
 		compileCtx: cc,
@@ -34,11 +35,11 @@ func assemble(cc *compileCtx) {
 
 	outputs, err := a.edits.Apply(inputs)
 	if err != nil {
-		a.plan.Warnings.Addf("plan.Apply failed: %v", err)
-		return
+		return fmt.Errorf("applying edits: %w", err)
 	}
 
 	a.postProcess(outputs, existedBefore)
+	return nil
 }
 
 func collectFileMoveSourcePaths(infos []*fileMoveInfo) map[string]bool {
