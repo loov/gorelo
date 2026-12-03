@@ -3,6 +3,7 @@ package relo
 import (
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"strconv"
 	"strings"
@@ -197,11 +198,12 @@ func removeEmptyDeclBlocks(src string) string {
 	lines := strings.Split(src, "\n")
 	for _, keyword := range []string{"import", "const", "var", "type"} {
 		prefix := keyword + " ("
+		inLiteral := literalLines(strings.Join(lines, "\n"))
 		var out []string
 		i := 0
 		for i < len(lines) {
 			trimmed := strings.TrimSpace(lines[i])
-			if trimmed == prefix {
+			if trimmed == prefix && !inLiteral[i] {
 				// Scan forward for the closing ")".
 				j := i + 1
 				empty := true
@@ -232,12 +234,19 @@ func removeEmptyDeclBlocks(src string) string {
 }
 
 // cleanBlankLines collapses runs of more than two consecutive blank
-// lines down to two.
+// lines down to two. Lines inside raw strings and block comments are
+// kept as is.
 func cleanBlankLines(s string) string {
 	lines := strings.Split(s, "\n")
+	inLiteral := literalLines(s)
 	var out []string
 	blankCount := 0
-	for _, line := range lines {
+	for i, line := range lines {
+		if inLiteral[i] {
+			blankCount = 0
+			out = append(out, line)
+			continue
+		}
 		if strings.TrimSpace(line) == "" {
 			blankCount++
 			if blankCount <= 2 {
@@ -249,6 +258,32 @@ func cleanBlankLines(s string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// literalLines reports for each line of src whether it continues a
+// multi-line token (raw string or block comment) that started on an
+// earlier line. Line-based cleanups must leave such lines alone.
+func literalLines(src string) []bool {
+	inside := make([]bool, strings.Count(src, "\n")+1)
+	fset := token.NewFileSet()
+	file := fset.AddFile("", -1, len(src))
+	var sc scanner.Scanner
+	sc.Init(file, []byte(src), nil, scanner.ScanComments)
+	for {
+		pos, tok, lit := sc.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok != token.STRING && tok != token.COMMENT {
+			continue
+		}
+		// file.Line is 1-based, so index start is the token's second line.
+		start := file.Line(pos)
+		for l := start; l < start+strings.Count(lit, "\n"); l++ {
+			inside[l] = true
+		}
+	}
+	return inside
 }
 
 // sourceFileIsEmpty reports whether src is empty or parses as a Go

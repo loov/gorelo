@@ -1,0 +1,51 @@
+# Blank-line and empty-block cleanup must not touch the contents of
+# raw string literals or block comments in edited files.
+
+X=Y
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/source.go --
+package mypkg
+
+func X() int { return 1 }
+
+const Doc = `
+import (
+)
+
+
+
+end`
+
+/*
+var (
+)
+
+
+
+*/
+var V = X()
+-- golden/source.go --
+package mypkg
+
+func Y() int { return 1 }
+
+const Doc = `
+import (
+)
+
+
+
+end`
+
+/*
+var (
+)
+
+
+
+*/
+var V = Y()
