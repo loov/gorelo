@@ -13,31 +13,30 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
-// checkConstraints warns about build constraint issues (phase 4).
-func checkConstraints(cc *compileCtx) {
-	plan := cc.plan
+// checkConstraints rejects moving a declaration from a build-constrained
+// file into a file with a different constraint (phase 4). The
+// declaration would silently start or stop building on some platforms.
+// A new target file takes the constraint its declarations share, or
+// none when they differ.
+func checkConstraints(cc *compileCtx) error {
 	cc.initGroupByTargetSource()
-	byTarget := cc.byTarget
-
-	sortedTargets := sortedKeys(byTarget)
-	for _, target := range sortedTargets {
-		rrs := byTarget[target]
-		constraints := make(map[string]bool)
+	for _, target := range sortedKeys(cc.byTarget) {
+		rrs := cc.byTarget[target]
+		targetTag := collectBuildConstraint(rrs)
+		if f := cc.ix.FilesByPath[target]; f != nil {
+			targetTag = f.BuildTag
+		}
 		for _, rr := range rrs {
-			if rr.File != nil {
-				constraints[rr.File.BuildTag] = true
+			if !rr.isCrossFileMove() || rr.FromFileMove != nil || isRemoval(rr) || rr.File.BuildTag == "" {
+				continue
+			}
+			if rr.File.BuildTag != targetTag {
+				return fmt.Errorf("cannot move %q from %q (build constraint %q) into %q (build constraint %q)",
+					rr.Group.Name, filepath.Base(rr.File.Path), rr.File.BuildTag, filepath.Base(target), targetTag)
 			}
 		}
-
-		// Check for mixed constraints.
-		delete(constraints, "")
-		if len(constraints) > 1 {
-			cs := sortedKeys(constraints)
-			plan.Warnings.Addf(
-				"mixed build constraints (%s) going to %q",
-				strings.Join(cs, "; "), target)
-		}
 	}
+	return nil
 }
 
 // detectConflicts checks for naming and movement conflicts (phase 5).
@@ -214,9 +213,6 @@ func detectConflicts(cc *compileCtx) error {
 	// symbols in package main that stay behind.
 	checkCrossPkgRefs(ix, resolved, spans, resolvedGroups, plan)
 
-	// Warn when a source file has build constraints.
-	checkSourceBuildConstraints(cc)
-
 	return nil
 }
 
@@ -286,56 +282,6 @@ func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*reso
 					rr.Group.Name, grp.Name)
 			}
 		})
-	}
-}
-
-// checkSourceBuildConstraints warns when a build-constrained source file's
-// constraint may not be propagated to the target. The constraint is safely
-// propagated when all items going to the same new target share the same
-// constraint. We only warn when the constraint could be lost: the target
-// file already exists, or the items mixed constrained and unconstrained
-// sources (the mixed-constraints case is already covered by checkConstraints).
-func checkSourceBuildConstraints(cc *compileCtx) {
-	ix, resolved, plan := cc.ix, cc.resolved, cc.plan
-	byTarget := cc.byTarget
-
-	warnedFiles := make(map[string]bool)
-	for _, rr := range resolved {
-		if rr.File == nil || rr.File.BuildTag == "" {
-			continue
-		}
-		if !rr.isCrossPackageMove() {
-			continue
-		}
-		if warnedFiles[rr.File.Path] {
-			continue
-		}
-
-		// Check whether the constraint will be safely propagated.
-		// For a new target file where all sources share the same
-		// constraint, assemble will add the //go:build directive.
-		targetExists := ix.FilesByPath[rr.TargetFile] != nil
-		if !targetExists {
-			allSame := true
-			for _, peer := range byTarget[rr.TargetFile] {
-				peerTag := ""
-				if peer.File != nil {
-					peerTag = peer.File.BuildTag
-				}
-				if peerTag != rr.File.BuildTag {
-					allSame = false
-					break
-				}
-			}
-			if allSame {
-				continue // constraint will be propagated
-			}
-		}
-
-		warnedFiles[rr.File.Path] = true
-		plan.Warnings.AddAtf(rr, ix,
-			"source file %q has build constraints — moved declarations may need the same constraints in the target",
-			filepath.Base(rr.File.Path))
 	}
 }
 

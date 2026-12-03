@@ -35,8 +35,8 @@
 //     constant's iota value or separate a spec from the one whose implied
 //     value it repeats.
 //
-//   - Phase 4 (constraints): warn about mixed build constraints when
-//     declarations from different constraint groups target the same file.
+//   - Phase 4 (constraints): refuse moving a declaration from a
+//     build-constrained file into a file with a different constraint.
 //
 //   - Phase 5 (conflicts): detect movement conflicts (same group sent to
 //     different targets), naming conflicts (duplicate names in the target

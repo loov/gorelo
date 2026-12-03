@@ -145,7 +145,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	}
 
 	// Phase 4-5: check build constraints and detect conflicts.
-	checkConstraints(cc)
+	if err := checkConstraints(cc); err != nil {
+		return nil, err
+	}
 	cc.resolvedGroups = buildResolvedGroups(cc.resolved)
 	cc.reloByGroup = buildReloByGroup(cc.resolved)
 	if err := detectConflicts(cc); err != nil {

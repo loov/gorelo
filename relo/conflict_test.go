@@ -249,51 +249,29 @@ func firstNonImportDecl(t *testing.T, file *ast.File) ast.Decl {
 	return nil
 }
 
-func TestCheckConstraints_MixedWarning(t *testing.T) {
+func TestCheckConstraints(t *testing.T) {
 	t.Parallel()
 
-	plan := &Plan{}
-
 	pkg := &mast.Package{Name: "p", Path: "example.com/p"}
-	resolved := []*resolvedRelo{
-		{
-			TargetFile: "/tmp/target.go",
-			File:       &mast.File{BuildTag: "linux", Pkg: pkg},
-		},
-		{
-			TargetFile: "/tmp/target.go",
-			File:       &mast.File{BuildTag: "darwin", Pkg: pkg},
-		},
+	grp := &mast.Group{Name: "F"}
+	relo := func(path, tag string) *resolvedRelo {
+		return &resolvedRelo{Group: grp, TargetFile: "/tmp/target.go", File: &mast.File{Path: path, BuildTag: tag, Pkg: pkg}}
 	}
-
-	checkConstraints(&compileCtx{resolved: resolved, plan: plan})
-
-	if !hasWarning(plan, "mixed build constraints") {
-		t.Errorf("expected 'mixed build constraints' warning, got: %v", plan.Warnings)
+	tests := []struct {
+		name    string
+		relos   []*resolvedRelo
+		wantErr bool
+	}{
+		{"mixed", []*resolvedRelo{relo("/tmp/a.go", "linux"), relo("/tmp/b.go", "darwin")}, true},
+		{"tagged and untagged", []*resolvedRelo{relo("/tmp/a.go", "linux"), relo("/tmp/b.go", "")}, true},
+		{"same", []*resolvedRelo{relo("/tmp/a.go", "linux"), relo("/tmp/b.go", "linux")}, false},
+		{"unconstrained", []*resolvedRelo{relo("/tmp/a.go", ""), relo("/tmp/b.go", "")}, false},
 	}
-}
-
-func TestCheckConstraints_NoWarningForSameConstraint(t *testing.T) {
-	t.Parallel()
-
-	plan := &Plan{}
-
-	pkg := &mast.Package{Name: "p", Path: "example.com/p"}
-	resolved := []*resolvedRelo{
-		{
-			TargetFile: "/tmp/target.go",
-			File:       &mast.File{BuildTag: "linux", Pkg: pkg},
-		},
-		{
-			TargetFile: "/tmp/target.go",
-			File:       &mast.File{BuildTag: "linux", Pkg: pkg},
-		},
-	}
-
-	checkConstraints(&compileCtx{resolved: resolved, plan: plan})
-
-	if len(plan.Warnings) != 0 {
-		t.Errorf("expected no warnings, got: %v", plan.Warnings)
+	for _, tt := range tests {
+		err := checkConstraints(&compileCtx{ix: &mast.Index{}, resolved: tt.relos, plan: &Plan{}})
+		if (err != nil) != tt.wantErr {
+			t.Errorf("%s: got error %v, want error %v", tt.name, err, tt.wantErr)
+		}
 	}
 }
 
@@ -357,30 +335,6 @@ func TestDetectConflicts_InterReloCollision_NonOverlappingConstraints(t *testing
 	err := detectConflicts(&compileCtx{ix: ix, resolved: resolved, resolvedGroups: buildResolvedGroups(resolved), plan: plan})
 	if err != nil {
 		t.Fatalf("expected no error for non-overlapping constraints, got: %v", err)
-	}
-}
-
-func TestCheckConstraints_NoWarningForUnconstrained(t *testing.T) {
-	t.Parallel()
-
-	plan := &Plan{}
-
-	pkg := &mast.Package{Name: "p", Path: "example.com/p"}
-	resolved := []*resolvedRelo{
-		{
-			TargetFile: "/tmp/target.go",
-			File:       &mast.File{BuildTag: "", Pkg: pkg},
-		},
-		{
-			TargetFile: "/tmp/target.go",
-			File:       &mast.File{BuildTag: "", Pkg: pkg},
-		},
-	}
-
-	checkConstraints(&compileCtx{resolved: resolved, plan: plan})
-
-	if len(plan.Warnings) != 0 {
-		t.Errorf("expected no warnings, got: %v", plan.Warnings)
 	}
 }
 
