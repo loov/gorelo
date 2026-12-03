@@ -2,8 +2,11 @@ package relo
 
 import (
 	"fmt"
+	"go/ast"
+	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/loov/gorelo/mast"
 )
@@ -72,6 +75,11 @@ func checkRemovals(cc *compileCtx) error {
 		return false
 	}
 	for _, rr := range removed {
+		if rr.Group.Kind == mast.ObjectVar && initializerCalls(rr) {
+			cc.plan.Warnings.AddAtf(rr, cc.ix,
+				"removing var %q drops its initializer, which makes a call; any side effects of that call are lost",
+				rr.Group.Name)
+		}
 		for _, id := range rr.Group.Idents {
 			if id.Kind == mast.IdentUse && id.File != nil && !inRemoved(id) {
 				return fmt.Errorf("cannot remove %q: still referenced at %v",
@@ -80,6 +88,38 @@ func checkRemovals(cc *compileCtx) error {
 		}
 	}
 	return nil
+}
+
+// initializerCalls reports whether the value spec declaring rr's var
+// contains a call or receive. Conversions count as calls too; telling
+// them apart needs type information.
+func initializerCalls(rr *resolvedRelo) bool {
+	gd, ok := rr.enclosingDecl().(*ast.GenDecl)
+	if !ok {
+		return false
+	}
+	for _, spec := range gd.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok || !slices.Contains(vs.Names, rr.DefIdent.Ident) {
+			continue
+		}
+		found := false
+		for _, v := range vs.Values {
+			ast.Inspect(v, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.CallExpr:
+					found = true
+				case *ast.UnaryExpr:
+					found = found || n.Op == token.ARROW
+				}
+				return !found
+			})
+		}
+		return found
+	}
+	return false
 }
 
 // dropRemovedFiles discards the edits that write removedFile.

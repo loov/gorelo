@@ -1,0 +1,38 @@
+# Removing a var whose initializer makes a call warns that the call's
+# side effects go away with it. A constant initializer does not warn.
+
+X=-
+Y=-
+
+@warn removing var "X" drops its initializer, which makes a call
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+var registry []string
+
+func register(s string) int {
+	registry = append(registry, s)
+	return 0
+}
+
+var X = register("x")
+
+var Y = 2
+
+func Names() []string { return registry }
+-- golden/a.go --
+package pkg
+
+var registry []string
+
+func register(s string) int {
+	registry = append(registry, s)
+	return 0
+}
+
+func Names() []string { return registry }
