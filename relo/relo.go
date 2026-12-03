@@ -2,6 +2,8 @@ package relo
 
 import (
 	"go/ast"
+	"path/filepath"
+	"strings"
 
 	ed "github.com/loov/gorelo/edit"
 	"github.com/loov/gorelo/mast"
@@ -178,6 +180,23 @@ func (cc *compileCtx) classifyRef(groupDir, observerDir string) qualifyEdit {
 	if groupDir == observerDir {
 		return qualifyEdit{LocalRef: true}
 	}
+	return cc.qualifiedRef(groupDir)
+}
+
+// classifyRefFrom is classifyRef for code in the existing file f. An
+// external test package (package x_test) shares its directory with x
+// but is a different package, so it always needs the qualifier.
+func (cc *compileCtx) classifyRefFrom(groupDir string, f *mast.File) qualifyEdit {
+	observerDir := filepath.Dir(f.Path)
+	if groupDir == observerDir && strings.HasSuffix(f.Syntax.Name.Name, "_test") {
+		return cc.qualifiedRef(groupDir)
+	}
+	return cc.classifyRef(groupDir, observerDir)
+}
+
+// qualifiedRef returns the qualifier and import needed to reference a
+// group in groupDir from another package.
+func (cc *compileCtx) qualifiedRef(groupDir string) qualifyEdit {
 	impPath := cc.cachedImportPath(groupDir)
 	return qualifyEdit{
 		Qualifier:  cc.cachedPackageLocalName(groupDir),

@@ -1,7 +1,6 @@
 package relo
 
 import (
-	"path/filepath"
 	"sort"
 
 	"github.com/loov/gorelo/mast"
@@ -78,7 +77,7 @@ func computeConsumerEdits(cc *compileCtx) {
 				continue
 			}
 
-			qe := cc.classifyRef(info.targetDir, filepath.Dir(filePath))
+			qe := cc.classifyRefFrom(info.targetDir, id.File)
 
 			if qe.LocalRef {
 				if qualified {
