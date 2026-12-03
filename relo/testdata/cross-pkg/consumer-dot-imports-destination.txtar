@@ -1,0 +1,42 @@
+# The consumer dot-imports the destination package, so the moved
+# function is referenced unqualified there.
+
+Helper -> other/h.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/src/h.go --
+package src
+
+func Helper() int { return 1 }
+-- input/other/o.go --
+package other
+
+func O() int { return 1 }
+-- input/c/c.go --
+package c
+
+import (
+	. "example.com/m/other"
+	"example.com/m/src"
+)
+
+func C() int { return src.Helper() + O() }
+-- golden/other/o.go --
+package other
+
+func O() int { return 1 }
+-- golden/other/h.go --
+package other
+
+func Helper() int { return 1 }
+-- golden/c/c.go --
+package c
+
+import (
+	. "example.com/m/other"
+)
+
+func C() int { return Helper() + O() }

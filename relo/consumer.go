@@ -2,6 +2,7 @@ package relo
 
 import (
 	"go/ast"
+	"go/token"
 	"sort"
 
 	"github.com/loov/gorelo/mast"
@@ -98,6 +99,16 @@ func computeConsumerEdits(cc *compileCtx) {
 			}
 
 			cc.consumerRefs[id.Ident] = true
+			// A file that dot-imports the destination refers to the
+			// moved declaration unqualified.
+			if qe.ImportPath != "" && dotImports(id.File.Syntax, qe.ImportPath) &&
+				!inLocalScope(id.File.Syntax, cc.reloByGroup[grp].TargetName, id.Ident.Pos()) {
+				if qualified {
+					qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
+					emitEdit(edits, filePath, qualOff, identOff, "", "consumer-qualifier")
+				}
+				continue
+			}
 			// The import may end up under an alias (an existing import
 			// of the path, or a collision with another import), so the
 			// qualifier comes from the registered import.
@@ -124,4 +135,25 @@ func computeConsumerEdits(cc *compileCtx) {
 			return ic.Add[i].Path < ic.Add[j].Path
 		})
 	}
+}
+
+// dotImports reports whether file imports impPath with a dot import.
+func dotImports(file *ast.File, impPath string) bool {
+	for _, imp := range file.Imports {
+		if imp.Name != nil && imp.Name.Name == "." && importPath(imp) == impPath {
+			return true
+		}
+	}
+	return false
+}
+
+// inLocalScope reports whether a function-local declaration of name is
+// in scope at pos.
+func inLocalScope(file *ast.File, name string, pos token.Pos) bool {
+	for _, r := range localScopes(file, name) {
+		if pos >= r.start && pos < r.end {
+			return true
+		}
+	}
+	return false
 }
