@@ -261,13 +261,34 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				if grp == nil {
 					continue
 				}
-				if _, already := seen[seenKey{Group: grp}]; already {
+				// Per-platform copies of a method share one group, so
+				// a method from a build-constrained file is keyed by
+				// that file as well.
+				sk := seenKey{Group: grp}
+				if file.BuildTag != "" {
+					sk.File = file.Path
+				}
+				if _, already := seen[sk]; already {
 					continue
 				}
 
-				defIdent := grp.DefIdent()
+				defIdent := grp.FindIdent(fd.Name, mast.IdentDef)
 				if defIdent == nil {
 					continue
+				}
+
+				// A method whose file has a different build constraint
+				// than the type's stays in that file when the type
+				// remains in the package. Moving it into the type's
+				// target file would drop the constraint. A
+				// cross-package move puts it in a file of the same
+				// name beside the target, which keeps the constraint.
+				targetFile := typeRelo.TargetFile
+				if typeRelo.File != nil && file.BuildTag != "" && file.BuildTag != typeRelo.File.BuildTag && !isRemoval(typeRelo) {
+					if filepath.Dir(file.Path) == typeRelo.TargetDir {
+						continue
+					}
+					targetFile = filepath.Join(typeRelo.TargetDir, filepath.Base(file.Path))
 				}
 
 				// Methods declared in a _test.go file stay there when the
@@ -278,7 +299,6 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				// Otherwise tests left in the source package still call
 				// them, which only works if they are in production code,
 				// so they go to the target file with a warning.
-				targetFile := typeRelo.TargetFile
 				if isTestFile(file.Path) && !isTestFile(targetFile) && !isRemoval(typeRelo) {
 					if filepath.Dir(file.Path) == typeRelo.TargetDir {
 						continue
@@ -322,7 +342,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 					Synthesized: true,
 				}
 				initResolvedDirs(rr)
-				seen[seenKey{Group: grp}] = rr
+				seen[sk] = rr
 				resolved = append(resolved, rr)
 			}
 		}

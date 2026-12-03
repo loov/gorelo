@@ -1,0 +1,37 @@
+# Moving a type to another package takes each per-platform method to a
+# file of the same name beside the target, keeping its constraint.
+
+T -> sub/t2.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/t.go --
+package pkg
+
+type T struct{}
+-- input/t_linux.go --
+package pkg
+
+func (T) M() int { return 1 }
+-- input/t_windows.go --
+package pkg
+
+func (T) M() int { return 2 }
+-- golden/sub/t2.go --
+package sub
+
+type T struct{}
+-- golden/sub/t_linux.go --
+//go:build linux
+
+package sub
+
+func (T) M() int { return 1 }
+-- golden/sub/t_windows.go --
+//go:build windows
+
+package sub
+
+func (T) M() int { return 2 }
