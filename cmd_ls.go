@@ -169,7 +169,8 @@ type lsEntry struct {
 	Refs     *int     `json:"refs,omitempty"`
 	Deps     []string `json:"deps,omitempty"`
 
-	ident *ast.Ident // defining ident, not serialized
+	ident  *ast.Ident // defining ident, not serialized
+	syntax *ast.File  // file declaring ident, not serialized
 }
 
 func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
@@ -187,9 +188,10 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
 					entry := lsEntry{
-						Name:  d.Name.Name,
-						Kind:  "func",
-						ident: d.Name,
+						Name:   d.Name.Name,
+						Kind:   "func",
+						ident:  d.Name,
+						syntax: file.Syntax,
 					}
 					if d.Recv != nil {
 						entry.Kind = "method"
@@ -214,7 +216,7 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 							if !filter.match(ix, s.Name) {
 								continue
 							}
-							entry := lsEntry{Name: s.Name.Name, Kind: kind, ident: s.Name}
+							entry := lsEntry{Name: s.Name.Name, Kind: kind, ident: s.Name, syntax: file.Syntax}
 							if singleSpec {
 								entry.Line, entry.EndLine = declLines(ix.Fset, d, d.Doc)
 							} else {
@@ -227,7 +229,7 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 								if !filter.match(ix, name) {
 									continue
 								}
-								entry := lsEntry{Name: name.Name, Kind: kind, ident: name}
+								entry := lsEntry{Name: name.Name, Kind: kind, ident: name, syntax: file.Syntax}
 								if singleSpec {
 									entry.Line, entry.EndLine = declLines(ix.Fset, d, d.Doc)
 								} else {
@@ -285,11 +287,9 @@ func enrichDecls(ix *mast.Index, files []lsFile, detail lsDetail) {
 			}
 
 			if detail.deps {
-				defIdent := grp.DefIdent()
-				if defIdent == nil || defIdent.File == nil {
-					continue
-				}
-				node := findDeclNode(defIdent.File.Syntax, d.ident)
+				// Look in the entry's own file: build-tag variants share a
+				// group but each has its own declaration.
+				node := findDeclNode(d.syntax, d.ident)
 				if node == nil {
 					continue
 				}

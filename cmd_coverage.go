@@ -560,32 +560,26 @@ func reachableTargets(ix *mast.Index, start *mast.Group, targets map[*mast.Group
 			result[g] = true
 		}
 
-		def := g.DefIdent()
-		if def == nil || def.File == nil {
-			return
-		}
-		node := findDeclNode(def.File.Syntax, def.Ident)
-		if node == nil {
-			return
-		}
-
-		ast.Inspect(node, func(n ast.Node) bool {
-			ident, ok := n.(*ast.Ident)
-			if !ok {
+		// Walk every build-tag variant of g.
+		for _, node := range declNodes(g) {
+			ast.Inspect(node, func(n ast.Node) bool {
+				ident, ok := n.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				ref := ix.Group(ident)
+				if ref == nil || !ref.IsPackageScope() {
+					return true
+				}
+				if targets[ref] {
+					result[ref] = true
+				}
+				if ref.Kind == mast.ObjectFunc || ref.Kind == mast.ObjectMethod {
+					visit(ref)
+				}
 				return true
-			}
-			ref := ix.Group(ident)
-			if ref == nil || !ref.IsPackageScope() {
-				return true
-			}
-			if targets[ref] {
-				result[ref] = true
-			}
-			if ref.Kind == mast.ObjectFunc || ref.Kind == mast.ObjectMethod {
-				visit(ref)
-			}
-			return true
-		})
+			})
+		}
 	}
 
 	visit(start)

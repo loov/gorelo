@@ -100,22 +100,26 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		return depsResult{}, fmt.Errorf("no group for %q", arg)
 	}
 
-	defIdent := grp.DefIdent()
+	// Report the variant the specifier named, e.g. file_linux.go:Name.
+	defIdent := grp.FindIdent(id, mast.IdentDef)
+	if defIdent == nil {
+		defIdent = grp.DefIdent()
+	}
 	if defIdent == nil || defIdent.File == nil {
 		return depsResult{}, fmt.Errorf("no definition found for %q", arg)
 	}
 
-	// Find the enclosing AST declaration node.
-	declNode := findDeclNode(defIdent.File.Syntax, id)
-	if declNode == nil {
+	nodes := declNodes(grp)
+	if len(nodes) == 0 {
 		return depsResult{}, fmt.Errorf("could not find declaration node for %q", arg)
 	}
 
-	// Walk the declaration AST and collect referenced groups.
+	// Walk the declarations of every build-tag variant and collect
+	// referenced groups.
 	seen := map[*mast.Group]bool{grp: true} // exclude self
 	var deps []depsEntry
 
-	ast.Inspect(declNode, func(n ast.Node) bool {
+	inspect := func(n ast.Node) bool {
 		ident, ok := n.(*ast.Ident)
 		if !ok {
 			return true
@@ -138,7 +142,10 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 			Line: ix.Fset.Position(def.Ident.Pos()).Line,
 		})
 		return true
-	})
+	}
+	for _, node := range nodes {
+		ast.Inspect(node, inspect)
+	}
 
 	// Also collect dependencies from methods if the specifier is a type.
 	if grp.Kind == mast.ObjectTypeName {
@@ -211,6 +218,22 @@ func collectMethodDeps(ix *mast.Index, typeGrp *mast.Group, absDir string, seen 
 			}
 		}
 	}
+}
+
+// declNodes returns the top-level declaration node of every definition in
+// g. Build-tag variants of one declaration share a group, so there is one
+// node per variant.
+func declNodes(g *mast.Group) []ast.Node {
+	var nodes []ast.Node
+	for _, id := range g.Idents {
+		if id.Kind != mast.IdentDef || id.File == nil {
+			continue
+		}
+		if node := findDeclNode(id.File.Syntax, id.Ident); node != nil {
+			nodes = append(nodes, node)
+		}
+	}
+	return nodes
 }
 
 // findDeclNode finds the top-level declaration node containing ident.

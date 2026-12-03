@@ -1,0 +1,41 @@
+# Build-tag variants of a declaration are one group: deps, coverage and
+# ls --deps look at every variant, whichever one the specifier names.
+
+exec gorelo deps a/p_linux.go:plat
+stdout '^plat  \(func, a/p_linux\.go:3\)'
+stdout 'method.*Start'
+stdout 'method.*Stop'
+
+exec gorelo deps a/p_darwin.go:plat
+stdout 'method.*Stop'
+
+exec gorelo coverage -for ./a.Server Entry
+stdout 'reach 2 of 2 methods'
+
+exec gorelo ls --deps a/p_linux.go:plat
+stdout 'p_linux\.go'
+stdout 'plat.*deps: Server'
+! stdout 'plat +3:3\t1 line$'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+type Server struct{}
+
+func (s *Server) Start() {}
+
+func (s *Server) Stop() {}
+
+func Entry() { plat() }
+-- a/p_linux.go --
+package a
+
+func plat() { var s Server; s.Stop() }
+-- a/p_darwin.go --
+package a
+
+func plat() { var s Server; s.Start() }
