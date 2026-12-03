@@ -88,7 +88,10 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				// so that resolve catches them as errors.
 				grp := ix.Group(r.Ident)
 				if grp == nil || grp.Kind != mast.ObjectField || r.Rename == "" {
-					r.MoveTo = filepath.Join(dir, rule.Dest)
+					r.MoveTo = rule.Dest
+					if !filepath.IsAbs(r.MoveTo) {
+						r.MoveTo = filepath.Join(dir, r.MoveTo)
+					}
 				}
 			}
 			relos = append(relos, r)
