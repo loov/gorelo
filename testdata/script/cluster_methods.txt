@@ -5,6 +5,15 @@ stdout -count=1 'Stop'
 stdout -count=1 'Get'
 stdout '\.Start'
 
+# --rules output is valid input for check: cross-file methods use
+# Type#Method, and each cluster moves to a new file named after it.
+exec gorelo cluster --rules
+stdout '^    Server#Stop$'
+cp stdout split.rules
+exec gorelo check split.rules
+stdout 'move +method +Stop +a/more\.go -> a/server\.go'
+stdout 'move +type +Cache +a/a\.go -> a/cache\.go'
+
 -- go.mod --
 module example.com/m
 

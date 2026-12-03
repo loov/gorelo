@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -576,13 +577,28 @@ func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, _ *ma
 
 		entries := sortedEntries(g, st.Nodes)
 
-		// Use the first file as the target.
-		targetFile := entries[0].file
+		// Name the target after the cluster's first type (or first
+		// declaration), so each cluster gets a file of its own.
+		main := entries[0]
+		for _, e := range entries {
+			if e.kind == "type" {
+				main = e
+				break
+			}
+		}
+		name, _, _ := strings.Cut(main.label, ".")
+		targetFile := path.Join(path.Dir(main.file), strings.ToLower(name)+".go")
 
 		fmt.Fprintf(w, "# Cluster %d (cohesion: %.2f)\n", clusterNum, st.Cohesion)
 		fmt.Fprintf(w, "%s <-\n", targetFile)
 		for _, e := range entries {
-			fmt.Fprintf(w, "    %s\n", e.label)
+			label := e.label
+			if e.kind == "method" {
+				// Cross-file method nodes are labeled Type.Method; rules
+				// spell that Type#Method.
+				label = strings.Replace(label, ".", "#", 1)
+			}
+			fmt.Fprintf(w, "    %s\n", label)
 		}
 		fmt.Fprintln(w)
 	}
