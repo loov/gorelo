@@ -346,6 +346,8 @@ func declLines(fset *token.FileSet, node ast.Node, doc *ast.CommentGroup) (start
 		}
 	}
 	end = fset.Position(node.End()).Line
+	// A declaration cut short by a syntax error may have no end position.
+	end = max(end, start)
 	return start, end
 }
 

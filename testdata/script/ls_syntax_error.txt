@@ -1,0 +1,16 @@
+# A declaration cut short by a syntax error still spans at least one line.
+exec gorelo ls
+stdout 'func +Good +3:3\s+1 line$'
+stdout 'func +Broken +5:5\s+1 line$'
+! stdout '-\d+ lines'
+
+-- go.mod --
+module example.com/b
+
+go 1.21
+-- b.go --
+package b
+
+func Good() {}
+
+func Broken( {
