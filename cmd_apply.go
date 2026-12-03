@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime/pprof"
 	"strconv"
 	"strings"
@@ -139,16 +138,9 @@ func runRelo(opts reloOptions) error {
 	}
 
 	// Load index.
-	ix, err := mast.Load(&mast.Config{Dir: "."}, "./...")
+	ix, absDir, err := loadIndex()
 	if err != nil {
-		return fmt.Errorf("loading packages: %w", err)
-	}
-
-	// Convert rules to relos. Use absolute dir so that target paths
-	// are absolute, matching the absolute paths from mast.Load.
-	absDir, err := filepath.Abs(".")
-	if err != nil {
-		return fmt.Errorf("resolving working directory: %w", err)
+		return err
 	}
 	relos, fileMoves, err := relo.FromRules(ix, merged.Rules, absDir)
 	if err != nil {

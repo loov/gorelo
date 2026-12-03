@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"path/filepath"
 	"sort"
 	"strconv"
 
@@ -31,14 +30,9 @@ func (c *cmdDeps) Setup(params clingy.Parameters) {
 }
 
 func (c *cmdDeps) Execute(ctx context.Context) error {
-	ix, err := mast.Load(&mast.Config{Dir: "."}, "./...")
+	ix, absDir, err := loadIndex()
 	if err != nil {
-		return fmt.Errorf("loading packages: %w", err)
-	}
-
-	absDir, err := filepath.Abs(".")
-	if err != nil {
-		return fmt.Errorf("resolving working directory: %w", err)
+		return err
 	}
 
 	results := []depsResult{} // emit [] rather than null in --json output

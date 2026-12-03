@@ -1,0 +1,46 @@
+# Commands work when the working directory is reached through a symlink.
+[windows] skip 'symlinks need privileges on windows'
+
+symlink link -> mod
+cd link
+
+exec gorelo check 'helperA -> a/helpers.go'
+stdout 'move.*helperA.*a/a\.go -> a/helpers\.go'
+
+exec gorelo ls ./a.helperA
+stdout '^a/a\.go'
+
+exec gorelo refs ./a.helperA
+stdout '^  a/srv\.go:3'
+
+exec gorelo cluster ./a
+stdout 'package a'
+
+exec gorelo grep helperA ./a.*
+stdout '3 declarations'
+
+exec gorelo apply 'helperA -> a/helpers.go'
+cmp a/helpers.go ../want_helpers.go
+
+-- want_helpers.go --
+package a
+
+func helperA() {}
+-- mod/go.mod --
+module example.com/m
+
+go 1.21
+-- mod/a/a.go --
+package a
+
+type Server struct{ Name string }
+
+func (s *Server) Start() { helperA() }
+
+func helperA() {}
+-- mod/a/srv.go --
+package a
+
+func (s *Server) Stop() { helperA() }
+-- mod/a/helpers.go --
+package a

@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/zeebo/clingy"
+
+	"github.com/loov/gorelo/mast"
 )
 
 func main() { os.Exit(run()) }
@@ -37,6 +40,32 @@ func run() int {
 		return 1
 	}
 	return 0
+}
+
+// loadIndex loads all packages under the working directory and returns the
+// index together with the absolute working directory.
+//
+// A working directory reached through a symlink is resolved first and
+// published as PWD, so os.Getwd, filepath.Abs (used here and in relo) and the
+// go command all see the same symlink-free path. Otherwise declarations in
+// the same package can look like they live in different directories.
+func loadIndex() (*mast.Index, string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return nil, "", fmt.Errorf("resolving working directory: %w", err)
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, "", fmt.Errorf("resolving working directory: %w", err)
+	}
+	if err := os.Setenv("PWD", dir); err != nil {
+		return nil, "", fmt.Errorf("resolving working directory: %w", err)
+	}
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	if err != nil {
+		return nil, "", fmt.Errorf("loading packages: %w", err)
+	}
+	return ix, dir, nil
 }
 
 type cmdHelp struct{}

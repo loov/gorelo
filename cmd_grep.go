@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -65,14 +64,9 @@ func (c *cmdGrep) Execute(ctx context.Context) error {
 		return fmt.Errorf("invalid pattern %q: %w", c.pattern, err)
 	}
 
-	ix, err := mast.Load(&mast.Config{Dir: "."}, "./...")
+	ix, absDir, err := loadIndex()
 	if err != nil {
-		return fmt.Errorf("loading packages: %w", err)
-	}
-
-	absDir, err := filepath.Abs(".")
-	if err != nil {
-		return fmt.Errorf("resolving working directory: %w", err)
+		return err
 	}
 
 	specs, err := parseGrepSpecs(ix, absDir, c.args)

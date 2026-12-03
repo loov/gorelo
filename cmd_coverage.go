@@ -54,14 +54,9 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 		return fmt.Errorf("at least one entry specifier is required")
 	}
 
-	ix, err := mast.Load(&mast.Config{Dir: "."}, "./...")
+	ix, absDir, err := loadIndex()
 	if err != nil {
-		return fmt.Errorf("loading packages: %w", err)
-	}
-
-	absDir, err := filepath.Abs(".")
-	if err != nil {
-		return fmt.Errorf("resolving working directory: %w", err)
+		return err
 	}
 
 	typeGrp, methods, filter, err := resolveTargetMethods(ix, absDir, c.forType)
