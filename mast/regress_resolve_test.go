@@ -104,3 +104,21 @@ func TestBuiltinUseNotLinkedToPackageFunc(t *testing.T) {
 		t.Errorf("builtin min use joined group %s (%d idents)", g.Name, len(g.Idents))
 	}
 }
+
+// TestAnonymousInterfaceVarMethodAcrossPackages verifies that a method of
+// a package-level variable's anonymous interface type is one group across
+// packages.
+func TestAnonymousInterfaceVarMethodAcrossPackages(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go": "package a\n\nvar X interface{ M() }\n\nvar Y interface{ M() }\n",
+		"b/b.go": "package b\n\nimport \"m/a\"\n\nfunc F() { a.X.M() }\n",
+	})
+	def := groupAt(t, ix, "a/a.go", "M", 0)
+	if def != groupAt(t, ix, "b/b.go", "M", 0) {
+		t.Error("a.X.M in b is not in X.M's group")
+	}
+	if def == groupAt(t, ix, "a/a.go", "M", 1) {
+		t.Error("X.M and Y.M share a group")
+	}
+}

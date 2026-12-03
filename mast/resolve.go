@@ -248,6 +248,13 @@ func objectKeyFor(obj types.Object, fields *fieldOwnerCache) objectKey {
 			if recv := sig.Recv(); recv != nil {
 				key.Receiver = baseTypeName(recv.Type())
 				key.Scope = receiverScope(recv.Type(), o)
+				if key.Scope != "" {
+					// A method of a package-level var's anonymous
+					// interface is keyed by the var, like its fields.
+					if owner := fields.lookup(o); owner != "" {
+						key.Receiver, key.Scope = owner, ""
+					}
+				}
 			}
 		}
 		// Go allows multiple init() functions per package/file.
@@ -410,9 +417,10 @@ func isLocalScope(obj types.Object) bool {
 	return parent != pkg.Scope()
 }
 
-// fieldOwnerCache caches the mapping from struct fields to their owning
-// type name, per package scope. This avoids repeatedly calling Scope.Names()
-// (which allocates and sorts) for every field lookup.
+// fieldOwnerCache caches the mapping from struct fields (and methods of
+// package-level anonymous interface vars) to their owner name, per package
+// scope. This avoids repeatedly calling Scope.Names() (which allocates and
+// sorts) for every field lookup.
 type fieldOwnerCache struct {
 	byScope map[*types.Scope]map[fieldKey]string
 }
@@ -426,7 +434,7 @@ func newFieldOwnerCache() *fieldOwnerCache {
 	return &fieldOwnerCache{byScope: map[*types.Scope]map[fieldKey]string{}}
 }
 
-func (c *fieldOwnerCache) lookup(field *types.Var) string {
+func (c *fieldOwnerCache) lookup(field types.Object) string {
 	pkg := field.Pkg()
 	if pkg == nil {
 		return ""
@@ -447,9 +455,9 @@ func (c *fieldOwnerCache) lookup(field *types.Var) string {
 				}
 			}
 		}
-		// A package-level var of anonymous struct type owns its fields by
-		// name too: positions differ between mast's parse and the
-		// importer's copy of the package. Vars and types share one
+		// A package-level var of anonymous struct or interface type owns
+		// its fields or methods by name too: positions differ between
+		// mast's parse and the importer's copy of the package. Vars and types share one
 		// namespace, so the name alone cannot collide.
 		for _, name := range scope.Names() {
 			var st *types.Struct
@@ -457,7 +465,14 @@ func (c *fieldOwnerCache) lookup(field *types.Var) string {
 			case *types.TypeName:
 				st, _ = obj.Type().Underlying().(*types.Struct)
 			case *types.Var:
-				st, _ = types.Unalias(obj.Type()).(*types.Struct)
+				switch t := types.Unalias(obj.Type()).(type) {
+				case *types.Struct:
+					st = t
+				case *types.Interface:
+					for fn := range t.ExplicitMethods() {
+						m[fieldKey{pos: fn.Pos(), name: fn.Name()}] = name
+					}
+				}
 			}
 			if st != nil {
 				walk(name, st)
