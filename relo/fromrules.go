@@ -282,10 +282,14 @@ func resolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, strin
 // definesItem reports whether the package at source defines the
 // declaration, field or method that it names.
 func definesItem(ix *mast.Index, it rules.Item, source string) bool {
-	if it.Field != "" {
-		return ix.FindFieldDef(it.Name, it.Field, source) != nil
+	if it.Field != "" && it.MethodOf == "" {
+		if ix.FindFieldDef(it.Name, it.Field, source) != nil {
+			return true
+		}
+		locals, _ := findLocalDefs(ix, it, source)
+		return len(locals) > 0
 	}
-	return ix.FindDef(it.Name, source) != nil
+	return it.Field == "" && ix.FindDef(it.Name, source) != nil
 }
 
 // describeSplit formats it as "<name> in <package>".
@@ -310,7 +314,7 @@ func explicitForm(it rules.Item) string {
 // shiftSource moves the first name segment of it into its package path:
 // "pkg" + "v3" + "Node.Kind" becomes "pkg.v3" + "Node" + "Kind".
 func shiftSource(it rules.Item) (rules.Item, bool) {
-	if it.Field == "" || it.MethodOf != "" {
+	if it.Field == "" {
 		return it, false
 	}
 	name, field, _ := strings.Cut(it.Field, ".")
@@ -320,7 +324,9 @@ func shiftSource(it rules.Item) (rules.Item, bool) {
 		if it.Detach {
 			return it, false
 		}
-		it.Rename, it.FieldRename = it.FieldRename, ""
+		if it.MethodOf == "" {
+			it.Rename, it.FieldRename = it.FieldRename, ""
+		}
 	}
 	return it, true
 }

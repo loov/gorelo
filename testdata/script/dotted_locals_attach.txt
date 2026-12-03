@@ -1,0 +1,27 @@
+# The dotted package split also finds locals and attach targets when
+# the package directory name contains a dot.
+exec gorelo check './yaml.v3.Node.Get.n=r'
+stdout 'rename.*n -> r'
+
+exec gorelo check './yaml.v3.fn.n=m'
+stdout 'rename.*n -> m'
+
+exec gorelo check './yaml.v3.fn=Node.F'
+stdout 'attach.*fn -> Node\.F'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- yaml/yaml.go --
+package yaml
+
+type Other struct{}
+-- yaml.v3/node.go --
+package yaml
+
+type Node struct{ Kind int }
+
+func (x *Node) Get() int { n := x.Kind; return n }
+
+func fn(x *Node) int { n := x.Kind; return n }

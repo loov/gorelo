@@ -344,6 +344,13 @@ func ParseItem(tok string) (Item, error) {
 			if strings.ContainsAny(item.FieldRename, "#=") {
 				return Item{}, fmt.Errorf("unexpected '#' or '=' in detach name %q", item.FieldRename)
 			}
+		} else if typ, method, ok := strings.Cut(rhs, "."); ok && strings.Contains(item.Source, "/") &&
+			!item.SourceExact && !strings.Contains(item.Field, ".") {
+			// "./yaml.v3.fn=Node.F": no field is renamed to a dotted
+			// name, so this attaches fn once relo.ResolveItem moves
+			// "v3" into the package path.
+			item.MethodOf = typ
+			item.Rename = method
 		} else {
 			item.FieldRename = rhs
 			if item.FieldRename == "" {
