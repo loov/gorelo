@@ -39,12 +39,13 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	}
 
 	ix := &Index{
-		Fset:         token.NewFileSet(),
-		groups:       map[*ast.Ident]*Group{},
-		groupsByKey:  map[objectKey]*Group{},
-		universeUses: map[*ast.Ident]bool{},
-		methodSels:   map[*ast.Ident]*MethodSel{},
-		passes:       map[string][]*checkedPass{},
+		Fset:           token.NewFileSet(),
+		groups:         map[*ast.Ident]*Group{},
+		groupsByKey:    map[objectKey]*Group{},
+		universeUses:   map[*ast.Ident]bool{},
+		embeddedFields: map[*ast.Ident]objectKey{},
+		methodSels:     map[*ast.Ident]*MethodSel{},
+		passes:         map[string][]*checkedPass{},
 	}
 
 	// Step 1: Load packages via go/packages to get dependency type info.

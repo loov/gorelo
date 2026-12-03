@@ -139,6 +139,7 @@ func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
 		key := objectKeyFor(typeName, fields)
 		grp := findOrCreateGroup(ix, key, typeName)
 		addIdent(ix, grp, ident, qualifiers[ident], file, IdentUse)
+		ix.embeddedFields[ident] = objectKeyFor(v, fields)
 	}
 }
 

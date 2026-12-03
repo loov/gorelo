@@ -1,0 +1,46 @@
+# The field a struct gets by embedding a type is renamed with the type,
+# whichever package declares the struct, and only for that type.
+exec gorelo apply './in.Inner=Core'
+grep 'struct\{ in.Core \}' out/out.go
+grep 'Outer\{Core: in.Core\{X: 1\}\}' out/out.go
+grep 'o.Core.X' out/out.go
+
+# m's own Inner is not the type Theirs embeds.
+exec gorelo apply 'm.go:Inner=Local'
+grep 'type Local struct' m.go
+grep 'Theirs\{Inner: a.Inner\{X: 1\}\}' m.go
+grep 't.Inner.X' m.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- in/in.go --
+package in
+
+type Inner struct{ X int }
+-- out/out.go --
+package out
+
+import "example.com/m/in"
+
+type Outer struct{ in.Inner }
+
+var o = Outer{Inner: in.Inner{X: 1}}
+var _ = o.Inner.X
+-- a/a.go --
+package a
+
+type Inner struct{ X int }
+-- m.go --
+package m
+
+import "example.com/m/a"
+
+type Inner struct{}
+
+type Theirs struct{ a.Inner }
+
+var t = Theirs{Inner: a.Inner{X: 1}}
+var _ = t.Inner.X
+var _ Inner

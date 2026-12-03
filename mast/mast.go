@@ -3,6 +3,7 @@ package mast
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 )
 
 // Config controls how packages are loaded.
@@ -34,6 +35,9 @@ type Index struct {
 	// not resolve, typically because the imported package was type-checked
 	// for the host platform only.
 	unresolvedQualified []qualifiedRef
+	// embeddedFields maps an embedded field's type name ident to the
+	// field's key.
+	embeddedFields map[*ast.Ident]objectKey
 	// passes holds each loaded package's checked passes by path, for
 	// rechecking passes against them; it is load-time only.
 	passes map[string][]*checkedPass
@@ -67,30 +71,29 @@ func (ix *Index) Group(id *ast.Ident) *Group {
 	return ix.groups[id]
 }
 
-// EmbeddedFieldGroups returns Field groups with the given name and package
-// that represent embedded (anonymous) fields.  These groups contain only
-// Use idents (composite literal keys and selectors) because the embedded
+// EmbeddedFieldGroups returns the field groups of the struct fields that
+// embed the type typ, a type name group. These groups contain only Use
+// idents (composite literal keys and selectors) because the embedded
 // field definition ident is linked to the type name's group instead.
-func (ix *Index) EmbeddedFieldGroups(name, pkg string) []*Group {
+func (ix *Index) EmbeddedFieldGroups(typ *Group) []*Group {
 	var groups []*Group
-	for key, grp := range ix.groupsByKey {
-		if key.Name != name || key.PkgPath != pkg || grp.Kind != ObjectField {
-			continue
-		}
-		// Embedded field groups have no Def ident — the definition
-		// is redirected to the type name's group in resolveInfo.
-		hasDef := false
-		for _, id := range grp.Idents {
-			if id.Kind == IdentDef {
-				hasDef = true
-				break
-			}
-		}
-		if !hasDef {
-			groups = append(groups, grp)
+	for _, id := range typ.Idents {
+		if g := ix.EmbeddedFieldGroup(id.Ident); g != nil && !slices.Contains(groups, g) {
+			groups = append(groups, g)
 		}
 	}
 	return groups
+}
+
+// EmbeddedFieldGroup returns the field group of the embedded field whose
+// type name is id, or nil if id is not an embedded field or the field
+// is never named.
+func (ix *Index) EmbeddedFieldGroup(id *ast.Ident) *Group {
+	key, ok := ix.embeddedFields[id]
+	if !ok {
+		return nil
+	}
+	return ix.groupsByKey[key]
 }
 
 // Package represents a parsed and type-checked Go package.

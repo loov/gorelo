@@ -138,10 +138,8 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 	// Collect use locations. An embedded field shares the type's group;
 	// its keys and selectors live in separate def-less field groups.
 	uses := grp.Idents
-	if emb := grp.FindIdent(id, mast.IdentUse); item.Field != "" && emb != nil && emb.File != nil {
-		for _, fg := range ix.EmbeddedFieldGroups(grp.Name, emb.File.Pkg.Path) {
-			uses = append(slices.Clip(uses), fg.Idents...)
-		}
+	if fg := ix.EmbeddedFieldGroup(id); item.Field != "" && fg != nil {
+		uses = append(slices.Clip(uses), fg.Idents...)
 	}
 	var refs []refsLoc
 	for _, ident := range uses {

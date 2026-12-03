@@ -53,7 +53,7 @@ func computeRenames(cc *compileCtx) {
 			plan.Warnings.AddAtf(rr, ix,
 				"renaming type %q to %q will also change embedded field names, which may affect serialization and reflection",
 				rr.Group.Name, rr.TargetName)
-			for _, fgrp := range ix.EmbeddedFieldGroups(rr.Group.Name, rr.Group.Pkg) {
+			for _, fgrp := range ix.EmbeddedFieldGroups(rr.Group) {
 				renamedGroups[fgrp] = rr.TargetName
 				if stubGroups[rr.Group] {
 					stubGroups[fgrp] = true
@@ -242,7 +242,7 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 		if r.Group.Kind != mast.ObjectTypeName || r.TargetName == r.Group.Name {
 			continue
 		}
-		for _, fgrp := range ix.EmbeddedFieldGroups(r.Group.Name, r.Group.Pkg) {
+		for _, fgrp := range ix.EmbeddedFieldGroups(r.Group) {
 			if _, ok := sw.actions[fgrp]; ok {
 				continue
 			}
