@@ -1,7 +1,10 @@
 package cluster
 
 import (
+	"cmp"
+	"maps"
 	"math/rand/v2"
+	"slices"
 )
 
 // Leiden runs the Leiden community detection algorithm on g.
@@ -84,7 +87,9 @@ func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool 
 			bestComm := oldComm
 			bestGain := 0.0
 
-			for c, wc := range weightTo {
+			// Sorted iteration makes ties resolve to the lowest community ID.
+			for _, c := range slices.Sorted(maps.Keys(weightTo)) {
+				wc := weightTo[c]
 				// delta_Q = wc/m - gamma * ku * commDegree[c] / (2m^2)
 				gain := wc/g.TotalWeight - gamma*ku*commDegree[c]/(m2*m2/2)
 				if gain > bestGain {
@@ -125,7 +130,9 @@ func refine(g *Graph, communities []int, gamma float64, rng *rand.Rand) []int {
 		members[c] = append(members[c], u)
 	}
 
-	for _, nodes := range members {
+	// Sorted iteration keeps rng.Shuffle calls and sub-community IDs stable.
+	for _, c := range slices.Sorted(maps.Keys(members)) {
+		nodes := members[c]
 		if len(nodes) == 1 {
 			refined[nodes[0]] = nextID
 			nextID++
@@ -170,7 +177,8 @@ func refine(g *Graph, communities []int, gamma float64, rng *rand.Rand) []int {
 			bestSub := oldSub
 			bestGain := 0.0
 
-			for sc, wc := range weightTo {
+			for _, sc := range slices.Sorted(maps.Keys(weightTo)) {
+				wc := weightTo[sc]
 				gain := wc/g.TotalWeight - gamma*ku*subDegree[sc]/(m2*m2/2)
 				if gain > bestGain {
 					bestGain = gain
@@ -243,8 +251,12 @@ func aggregate(g *Graph, communities []int) (*Graph, []int) {
 	}
 
 	// Add inter-community edges (seen twice from both endpoints, halve).
-	for k, w := range interWeights {
-		agg.AddEdge(k.u, k.v, w/2)
+	// Sorted so the aggregated adjacency order does not depend on map order.
+	keys := slices.SortedFunc(maps.Keys(interWeights), func(a, b edgeKey) int {
+		return cmp.Or(cmp.Compare(a.u, b.u), cmp.Compare(a.v, b.v))
+	})
+	for _, k := range keys {
+		agg.AddEdge(k.u, k.v, interWeights[k]/2)
 	}
 
 	return agg, mapping

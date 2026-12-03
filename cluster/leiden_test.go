@@ -1,8 +1,27 @@
 package cluster
 
 import (
+	"slices"
 	"testing"
 )
+
+func TestLeiden_Deterministic(t *testing.T) {
+	// A ring has many equal-gain moves, so any map-order dependence in
+	// tie-breaking or iteration shows up as differing partitions.
+	const n = 12
+	g := NewGraph(n)
+	for i := range n {
+		g.AddEdge(i, (i+1)%n, 1)
+	}
+
+	want := Leiden(g, 1.0, 0)
+	for range 200 {
+		got := Leiden(g, 1.0, 0)
+		if !slices.Equal(got, want) {
+			t.Fatalf("partition changed between runs with the same seed:\n got %v\nwant %v", got, want)
+		}
+	}
+}
 
 func TestLeiden_TwoCliques(t *testing.T) {
 	// Two 3-cliques connected by a single edge.
