@@ -321,8 +321,8 @@ func detachCallSites(ix *mast.Index, rr *resolvedRelo, edits *ed.Plan, imports *
 		// For same-package detaches, add the source package qualifier
 		// at cross-package call sites.
 		if srcQualifier != "" && id.File.Pkg != rr.File.Pkg {
-			emitEdit(edits, filePath, selStart, selStart, srcQualifier+".", "detach-callsite-pkg-qualifier")
-			addImportEntry(imports, ix, filePath, importEntry{Path: srcImportPath})
+			name := addImportEntry(imports, ix, filePath, importEntry{Path: srcImportPath})
+			emitEdit(edits, filePath, selStart, selStart, name+".", "detach-callsite-pkg-qualifier")
 		}
 
 		if call != nil {

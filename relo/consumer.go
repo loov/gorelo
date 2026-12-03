@@ -93,17 +93,21 @@ func computeConsumerEdits(cc *compileCtx) {
 				continue
 			}
 
+			// The import may end up under an alias (an existing import
+			// of the path, or a collision with another import), so the
+			// qualifier comes from the registered import.
+			qualifier := qe.Qualifier
+			if qe.ImportPath != "" {
+				qualifier = addImportEntry(imports, ix, filePath, importEntry{Path: qe.ImportPath})
+			}
 			if !qualified {
-				emitEdit(edits, filePath, identOff, identOff, qe.Qualifier+".", "consumer-qualifier")
+				emitEdit(edits, filePath, identOff, identOff, qualifier+".", "consumer-qualifier")
 			} else {
 				qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
 				qualEnd := qualOff + len(id.Qualifier.Name)
-				if id.Qualifier.Name != qe.Qualifier {
-					emitEdit(edits, filePath, qualOff, qualEnd, qe.Qualifier, "consumer-qualifier")
+				if id.Qualifier.Name != qualifier {
+					emitEdit(edits, filePath, qualOff, qualEnd, qualifier, "consumer-qualifier")
 				}
-			}
-			if qe.ImportPath != "" {
-				addImportEntry(imports, ix, filePath, importEntry{Path: qe.ImportPath})
 			}
 		}
 	}

@@ -1,0 +1,44 @@
+# The consumer already imports another package named util. The moved
+# symbol's package gets an alias, and the rewritten qualifier must use
+# that alias instead of the colliding name.
+
+X -> util/x.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func X() int { return 1 }
+-- input/other/util/util.go --
+package util
+
+func Y() int { return 2 }
+-- input/c/c.go --
+package c
+
+import (
+	"example.com/m/a"
+	"example.com/m/other/util"
+)
+
+func F() int { return a.X() + util.Y() }
+-- golden/other/util/util.go --
+package util
+
+func Y() int { return 2 }
+-- golden/util/x.go --
+package util
+
+func X() int { return 1 }
+-- golden/c/c.go --
+package c
+
+import (
+	"example.com/m/other/util"
+	mutil "example.com/m/util"
+)
+
+func F() int { return mutil.X() + util.Y() }

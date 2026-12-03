@@ -74,12 +74,17 @@ func warnNontransferableImports(cc *compileCtx) {
 // path; if its desired local name still collides with a different
 // already-known import, a parent-prefixed alias is assigned and
 // recorded in ic.Aliases. applyImportsPass picks the entries up after
-// assembly.
-func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry importEntry) {
+// assembly. It returns the local name the file will use for the
+// import; for an entry without an explicit alias that is the name of
+// an existing import of the same path, if any.
+func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry importEntry) string {
 	ic := is.ensureFile(filePath)
 	loadExistingImports(ic, ix, filePath)
 
 	if entry.Alias == "" {
+		if name, ok := ic.localNameOf(entry.Path); ok {
+			return name
+		}
 		if real := packageNameForImport(ix, entry.Path); real != guessImportLocalName(entry.Path) {
 			entry.Alias = real
 		}
@@ -88,7 +93,7 @@ func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry import
 	desired := importEntryLocalName(entry)
 	if owner, exists := ic.used[desired]; exists {
 		if owner == entry.Path {
-			return // already imported (existing or queued)
+			return desired // already imported (existing or queued)
 		}
 		alias := parentPrefixedName(entry.Path)
 		if alias == "" || alias == desired {
@@ -106,7 +111,25 @@ func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry import
 		entry.Alias = alias
 	}
 	ic.Add = append(ic.Add, entry)
-	ic.used[importEntryLocalName(entry)] = entry.Path
+	name := importEntryLocalName(entry)
+	ic.used[name] = entry.Path
+	return name
+}
+
+// localNameOf returns the name under which impPath is already imported
+// (or queued) in the file. Blank and dot imports do not count.
+func (ic *importChange) localNameOf(impPath string) (string, bool) {
+	for _, list := range [][]importEntry{ic.Existing, ic.Add} {
+		for _, e := range list {
+			if e.Path != impPath {
+				continue
+			}
+			if name := importEntryLocalName(e); name != "_" && name != "." {
+				return name, true
+			}
+		}
+	}
+	return "", false
 }
 
 // packageNameForImport returns the actual package name for impPath if

@@ -1,0 +1,42 @@
+# The consumer already imports the target package under an alias. The
+# rewritten qualifier must use that alias.
+
+X -> b/x.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func X() int { return 1 }
+-- input/b/b.go --
+package b
+
+func Y() int { return 2 }
+-- input/c/c.go --
+package c
+
+import (
+	"example.com/m/a"
+	bb "example.com/m/b"
+)
+
+func F() int { return a.X() + bb.Y() }
+-- golden/b/b.go --
+package b
+
+func Y() int { return 2 }
+-- golden/b/x.go --
+package b
+
+func X() int { return 1 }
+-- golden/c/c.go --
+package c
+
+import (
+	bb "example.com/m/b"
+)
+
+func F() int { return bb.X() + bb.Y() }
