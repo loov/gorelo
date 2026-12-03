@@ -68,6 +68,29 @@ func L() {
 	}
 }
 
+// TestCrossPackageConstrainedReference verifies that a qualified reference
+// to a declaration that only exists on another platform joins its group.
+func TestCrossPackageConstrainedReference(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":       "package a\n",
+		"a/a_plan9.go": "package a\n\nfunc F() {}\n",
+		"b/b_plan9.go": "package b\n\nimport \"m/a\"\n\nfunc G() { a.F() }\n",
+		"c/c_plan9.go": "package c\n\nimport \"m/d\"\n\nvar V = d.D\n",
+		"d/d_plan9.go": "package d\n\nconst D = 1\n",
+		"e/e.go":       "package e\n\nimport \"m/a\"\n\nfunc H() { a.F() }\n",
+	})
+	if groupAt(t, ix, "a/a_plan9.go", "F", 0) != groupAt(t, ix, "b/b_plan9.go", "F", 0) {
+		t.Error("a.F in b is not in a.F's group")
+	}
+	if groupAt(t, ix, "a/a_plan9.go", "F", 0) != groupAt(t, ix, "e/e.go", "F", 0) {
+		t.Error("a.F in e is not in a.F's group")
+	}
+	if groupAt(t, ix, "d/d_plan9.go", "D", 0) != groupAt(t, ix, "c/c_plan9.go", "D", 0) {
+		t.Error("d.D in c is not in d.D's group")
+	}
+}
+
 // TestBuiltinUseNotLinkedToPackageFunc verifies that a call to the builtin
 // min in one build variant does not join a package-level min declared in
 // another variant.

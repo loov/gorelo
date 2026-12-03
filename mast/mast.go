@@ -23,6 +23,10 @@ type Index struct {
 	// universeUses holds idents some pass resolved to a builtin or
 	// universe object; they must not be linked by name later.
 	universeUses map[*ast.Ident]bool
+	// unresolvedQualified holds pkg.Name selectors whose Name a pass could
+	// not resolve, typically because the imported package was type-checked
+	// for the host platform only.
+	unresolvedQualified []qualifiedRef
 }
 
 // Group returns all idents that must be renamed together with id,

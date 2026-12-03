@@ -40,6 +40,22 @@ func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
 	qualifiers := buildQualifierMap(info, fileMap)
 	fields := newFieldOwnerCache()
 
+	for sel, qual := range qualifiers {
+		if _, ok := info.Uses[sel]; ok {
+			continue
+		}
+		file := fileForIdent(sel, ix.Fset, byName)
+		if file == nil {
+			continue
+		}
+		ix.unresolvedQualified = append(ix.unresolvedQualified, qualifiedRef{
+			ident:     sel,
+			qualifier: qual,
+			pkgPath:   info.Uses[qual].(*types.PkgName).Imported().Path(),
+			file:      file,
+		})
+	}
+
 	// Process Defs (skip embedded fields — handled below).
 	for ident, obj := range info.Defs {
 		if shouldSkip(obj) {
@@ -489,6 +505,30 @@ func resolveUntracked(ix *Index) {
 			}
 		}
 	}
+
+	// The importer serves each package as type-checked for the host
+	// platform, so pkg.Name selectors naming declarations from other
+	// platforms' files are unresolved. Link them by name to the
+	// package-level group mast built from all files.
+	for _, ref := range ix.unresolvedQualified {
+		if _, tracked := ix.groups[ref.ident]; tracked {
+			continue
+		}
+		grp, ok := ix.groupsByKey[objectKey{PkgPath: ref.pkgPath, Name: ref.ident.Name}]
+		if !ok {
+			continue
+		}
+		addIdent(ix, grp, ref.ident, ref.qualifier, ref.file, IdentUse)
+	}
+	ix.unresolvedQualified = nil
+}
+
+// qualifiedRef is a pkg.Name selector left unresolved by type-checking.
+type qualifiedRef struct {
+	ident     *ast.Ident
+	qualifier *ast.Ident
+	pkgPath   string
+	file      *File
 }
 
 // baseTypeName returns a string representation of the base type for a receiver.
