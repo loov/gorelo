@@ -981,21 +981,40 @@ func checkImportCycles(cc *compileCtx) error {
 // declaration is renamed to the local's name, or when a qualified
 // reference loses its qualifier because the code and the declaration end
 // up in the same package. Either way the result compiles but refers to the
-// local.
+// local. It also rejects references that become qualified with the name
+// of an import the file already has when a local of that name is in scope.
 func checkLocalCaptures(cc *compileCtx) error {
 	ix := cc.ix
 	scopes := make(map[localScopeKey][]posRange)
 
-	// observerDir returns the directory the code at id will live in.
-	observerDir := func(id *mast.Ident) string {
+	// observer returns the file the code at id will live in, and
+	// whether that code moves.
+	observer := func(id *mast.Ident) (string, bool) {
 		off := ix.Fset.Position(id.Ident.Pos()).Offset
 		for _, rr := range cc.resolved {
 			s := cc.spans[rr]
 			if s != nil && rr.isCrossFileMove() && s.File == id.File && off >= s.Start && off < s.End {
-				return rr.TargetDir
+				return rr.TargetFile, true
 			}
 		}
-		return filepath.Dir(id.File.Path)
+		return id.File.Path, false
+	}
+
+	// captured returns the local declaration of name in scope at id.
+	captured := func(id *mast.Ident, name string) (token.Pos, bool) {
+		key := localScopeKey{file: id.File.Syntax, name: name}
+		ranges, ok := scopes[key]
+		if !ok {
+			ranges = localScopes(id.File.Syntax, name)
+			scopes[key] = ranges
+		}
+		pos := id.Ident.Pos()
+		for _, r := range ranges {
+			if pos >= r.start && pos < r.end {
+				return r.decl, true
+			}
+		}
+		return token.NoPos, false
 	}
 
 	check := func(grp *mast.Group, id *mast.Ident, ctx string) error {
@@ -1011,32 +1030,40 @@ func checkLocalCaptures(cc *compileCtx) error {
 		if def == nil || def.File == nil {
 			return nil
 		}
+		rr := cc.reloByGroup[grp]
 		name, groupDir := grp.Name, filepath.Dir(def.File.Path)
-		if rr := cc.reloByGroup[grp]; rr != nil {
+		if rr != nil {
 			name, groupDir = rr.TargetName, rr.TargetDir
 		}
-		if groupDir != observerDir(id) {
-			return nil // stays or becomes qualified
+		obsFile, moved := observer(id)
+		if groupDir != filepath.Dir(obsFile) ||
+			(!moved && strings.HasSuffix(id.File.Syntax.Name.Name, "_test")) {
+			// The reference ends up qualified. A new import gets a
+			// name no local shadows, but an existing import of the
+			// package in the observing file is reused as is.
+			if rr == nil && !moved {
+				return nil
+			}
+			q := existingImportName(cc, obsFile, cc.cachedImportPath(groupDir))
+			if q == "" || (id.Qualifier != nil && id.Qualifier.Name == q) {
+				return nil
+			}
+			if decl, ok := captured(id, q); ok {
+				return fmt.Errorf("qualifier %q for %q would be captured by a local declaration at %v",
+					q, name, ix.Fset.Position(decl))
+			}
+			return nil
 		}
 		if name == id.Ident.Name && id.Qualifier == nil {
 			return nil // spelling unchanged
 		}
-		key := localScopeKey{file: id.File.Syntax, name: name}
-		ranges, ok := scopes[key]
-		if !ok {
-			ranges = localScopes(id.File.Syntax, name)
-			scopes[key] = ranges
-		}
-		pos := id.Ident.Pos()
-		for _, r := range ranges {
-			if pos >= r.start && pos < r.end {
-				if ctx != "" {
-					return fmt.Errorf("reference to %q in %q would be captured by a local declaration at %v",
-						name, ctx, ix.Fset.Position(r.decl))
-				}
-				return fmt.Errorf("rename of %q to %q would be captured by a local declaration at %v",
-					grp.Name, name, ix.Fset.Position(r.decl))
+		if decl, ok := captured(id, name); ok {
+			if ctx != "" {
+				return fmt.Errorf("reference to %q in %q would be captured by a local declaration at %v",
+					name, ctx, ix.Fset.Position(decl))
 			}
+			return fmt.Errorf("rename of %q to %q would be captured by a local declaration at %v",
+				grp.Name, name, ix.Fset.Position(decl))
 		}
 		return nil
 	}
@@ -1075,6 +1102,28 @@ func checkLocalCaptures(cc *compileCtx) error {
 		}
 	}
 	return nil
+}
+
+// existingImportName returns the name under which the file at path
+// already imports impPath, or "" when it does not.
+func existingImportName(cc *compileCtx, path, impPath string) string {
+	f := cc.ix.FilesByPath[path]
+	if f == nil {
+		return ""
+	}
+	for _, imp := range f.Syntax.Imports {
+		if importPath(imp) != impPath {
+			continue
+		}
+		if imp.Name != nil {
+			if imp.Name.Name == "_" || imp.Name.Name == "." {
+				continue
+			}
+			return imp.Name.Name
+		}
+		return packageNameForImport(cc.ix, impPath)
+	}
+	return ""
 }
 
 type localScopeKey struct {

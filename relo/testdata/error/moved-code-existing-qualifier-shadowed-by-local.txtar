@@ -1,0 +1,27 @@
+# Error: F moves into b/b.go, which already imports package a as a. The
+# moved code has a local named a, so its reference to G, which stays in
+# package a, would become a.G() and refer to the local.
+
+F -> b/b.go
+
+@error qualifier "a" for "G" would be captured by a local declaration
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func F() int {
+	a := 1
+	return a + G()
+}
+
+func G() int { return 1 }
+-- input/b/b.go --
+package b
+
+import "example.com/m/a"
+
+func H() int { return a.G() }
