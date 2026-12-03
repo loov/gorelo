@@ -1,0 +1,15 @@
+# check lists a removed declaration in the plan.
+exec gorelo check 'Other=-'
+stdout 'remove +func +Other +a\.go'
+stdout 'modify.*a\.go'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- a.go --
+package a
+
+func Keep() {}
+
+func Other() {}

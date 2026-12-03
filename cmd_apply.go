@@ -252,6 +252,9 @@ func printDeclSummary(w io.Writer, ix *mast.Index, relos []relo.Relo, fileMoves 
 
 		// Describe the action.
 		switch {
+		case r.Remove:
+			fmt.Fprintf(w, "  remove  %-7s %-20s %s\n", kind, name, srcFile)
+
 		case r.Detach && r.MoveTo != "" && r.Rename != "":
 			fmt.Fprintf(w, "  detach  %-7s %s -> %s=%s\n",
 				kind, name, relPath(absDir, r.MoveTo), r.Rename)
