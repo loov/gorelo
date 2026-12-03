@@ -1,0 +1,22 @@
+# A bare name from a dot import of a windows-only package is renamed
+# with its declaration.
+exec gorelo apply './w.New=Make'
+grep 'func Make' w/w_windows.go
+grep 'var X = Make\(\)' x_windows.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- m.go --
+package m
+-- w/w_windows.go --
+package w
+
+func New() int { return 1 }
+-- x_windows.go --
+package m
+
+import . "example.com/m/w"
+
+var X = New()

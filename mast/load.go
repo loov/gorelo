@@ -405,8 +405,9 @@ func passFor(passes []*checkedPass, c *buildConfig) *checkedPass {
 	return passes[0]
 }
 
-// hasUnresolvedSelectors reports whether a pass left a selector or a
-// composite literal key unresolved.
+// hasUnresolvedSelectors reports whether a pass left a selector, a
+// composite literal key, or a bare name in a file with a dot import
+// unresolved.
 func hasUnresolvedSelectors(files []*ast.File, info *types.Info) bool {
 	found := false
 	for _, f := range files {
@@ -427,6 +428,13 @@ func hasUnresolvedSelectors(files []*ast.File, info *types.Info) bool {
 			}
 			return !found
 		})
+		// A bare name may come from a dot import.
+		if !found && slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Name != nil && s.Name.Name == "." }) {
+			found = slices.ContainsFunc(f.Unresolved, func(id *ast.Ident) bool {
+				_, used := info.Uses[id]
+				return !used
+			})
+		}
 	}
 	return found
 }
