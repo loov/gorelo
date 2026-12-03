@@ -1,0 +1,17 @@
+# Error: renaming a struct field to the name of a sibling field would
+# redeclare it.
+
+T#N=M
+
+@error name collision: type "T" already has a field or method named "M"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type T struct {
+	N, M int
+}

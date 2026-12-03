@@ -173,6 +173,10 @@ func detectConflicts(cc *compileCtx) error {
 		}
 	}
 
+	if err := checkMemberCollisions(cc); err != nil {
+		return err
+	}
+
 	// Warn about potential circular imports for cross-package moves.
 	// A cycle only forms when (a) the target package already imports the
 	// source package AND (b) the move forces a new source→target import,
@@ -594,4 +598,179 @@ func targetImportsSource(cc *compileCtx, targetFilePath, targetDir, srcImportPat
 		}
 	}
 	return false
+}
+
+// checkMemberCollisions returns an error when a method or field rename
+// would clash with another direct method or field of the same type.
+// Clashes with promoted members are not checked.
+func checkMemberCollisions(cc *compileCtx) error {
+	for _, rr := range cc.resolved {
+		if rr.File == nil || (rr.TargetName == rr.Group.Name && rr.Relo.MethodOf == "") {
+			continue
+		}
+		var typeName string
+		var fields *ast.FieldList
+		switch rr.Group.Kind {
+		case mast.ObjectMethod:
+			typeName = rr.Relo.MethodOf
+			if typeName == "" {
+				typeName = findMethodReceiverType(rr)
+			}
+			if typeName == "" {
+				// Interface method: siblings live in the interface.
+				typeName, fields = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+			} else {
+				fields = typeMemberList(cc, rr, typeName)
+			}
+		case mast.ObjectField:
+			typeName, fields = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+		default:
+			continue
+		}
+
+		var members []*ast.Ident
+		if fields != nil {
+			for _, f := range fields.List {
+				if len(f.Names) == 0 {
+					if id := embeddedTypeIdent(f.Type); id != nil {
+						members = append(members, id)
+					}
+					continue
+				}
+				members = append(members, f.Names...)
+			}
+		}
+		if typeName != "" {
+			members = append(members, typeMethodIdents(cc, rr, typeName)...)
+		}
+
+		for _, id := range members {
+			grp := cc.ix.Group(id)
+			if grp == rr.Group {
+				continue
+			}
+			name := id.Name
+			if other := cc.reloByGroup[grp]; grp != nil && other != nil {
+				name = other.TargetName
+			}
+			if name == rr.TargetName {
+				label := typeName
+				if label == "" {
+					label = "struct"
+				}
+				return fmt.Errorf("name collision: type %q already has a field or method named %q",
+					label, rr.TargetName)
+			}
+		}
+	}
+	return nil
+}
+
+// enclosingMemberList returns the field list of the innermost struct or
+// interface type containing ident, and the name of the type it declares
+// when that type literal is the whole of a type spec.
+func enclosingMemberList(file *ast.File, ident *ast.Ident) (string, *ast.FieldList) {
+	var typeName string
+	var list *ast.FieldList
+	var specName string
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil || ident.Pos() < n.Pos() || ident.Pos() >= n.End() {
+			return false
+		}
+		switch t := n.(type) {
+		case *ast.TypeSpec:
+			specName = t.Name.Name
+			if _, ok := t.Type.(*ast.StructType); !ok {
+				if _, ok := t.Type.(*ast.InterfaceType); !ok {
+					specName = ""
+				}
+			}
+		case *ast.StructType:
+			typeName, list, specName = specName, t.Fields, ""
+		case *ast.InterfaceType:
+			typeName, list, specName = specName, t.Methods, ""
+		}
+		return true
+	})
+	return typeName, list
+}
+
+// typeMemberList returns the fields of the struct type typeName declared
+// in rr's package, or nil.
+func typeMemberList(cc *compileCtx, rr *resolvedRelo, typeName string) *ast.FieldList {
+	for _, file := range packageFiles(cc, rr) {
+		for _, decl := range file.Syntax.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts := spec.(*ast.TypeSpec)
+				if ts.Name.Name != typeName {
+					continue
+				}
+				if st, ok := ts.Type.(*ast.StructType); ok {
+					return st.Fields
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// typeMethodIdents returns the name idents of methods declared on
+// typeName in rr's package.
+func typeMethodIdents(cc *compileCtx, rr *resolvedRelo, typeName string) []*ast.Ident {
+	var out []*ast.Ident
+	for _, file := range packageFiles(cc, rr) {
+		if !constraintsMayOverlap(rr.File.BuildTag, file.BuildTag) {
+			continue
+		}
+		for _, decl := range file.Syntax.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if ok && fd.Recv != nil && mast.ReceiverTypeName(fd.Recv) == typeName {
+				out = append(out, fd.Name)
+			}
+		}
+	}
+	return out
+}
+
+// packageFiles returns every loaded file of rr's package, including test
+// variants, without duplicates.
+func packageFiles(cc *compileCtx, rr *resolvedRelo) []*mast.File {
+	var out []*mast.File
+	seen := make(map[string]bool)
+	for _, pkg := range cc.ix.Pkgs {
+		if pkg.Path != rr.Group.Pkg {
+			continue
+		}
+		for _, f := range pkg.Files {
+			if !seen[f.Path] {
+				seen[f.Path] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// embeddedTypeIdent returns the type name ident of an embedded field.
+func embeddedTypeIdent(expr ast.Expr) *ast.Ident {
+	for {
+		switch t := expr.(type) {
+		case *ast.StarExpr:
+			expr = t.X
+		case *ast.IndexExpr:
+			expr = t.X
+		case *ast.IndexListExpr:
+			expr = t.X
+		case *ast.SelectorExpr:
+			return t.Sel
+		case *ast.Ident:
+			return t
+		default:
+			return nil
+		}
+	}
 }

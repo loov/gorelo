@@ -1,0 +1,19 @@
+# Error: a struct field and a method of the same type cannot share a
+# name.
+
+T#N=Size
+
+@error name collision: type "T" already has a field or method named "Size"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type T struct {
+	N int
+}
+
+func (t T) Size() int { return t.N }

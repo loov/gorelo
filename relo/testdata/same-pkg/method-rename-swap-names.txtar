@@ -1,0 +1,29 @@
+# Renaming a method to a name that another method is vacating in the
+# same run is not a collision.
+
+T#Foo=Bar T#Bar=Baz
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type T struct{}
+
+func (T) Foo() int { return 1 }
+
+func (T) Bar() int { return 2 }
+
+func Use() int { return T{}.Foo() + T{}.Bar() }
+-- golden/a.go --
+package pkg
+
+type T struct{}
+
+func (T) Bar() int { return 1 }
+
+func (T) Baz() int { return 2 }
+
+func Use() int { return T{}.Bar() + T{}.Baz() }

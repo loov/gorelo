@@ -1,0 +1,21 @@
+# Error: renaming a method to the name of another method on the same
+# type would declare the method twice.
+
+T#Foo=Bar
+
+@error name collision: type "T" already has a field or method named "Bar"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type T struct{}
+
+func (T) Foo() int { return 1 }
+-- input/b.go --
+package pkg
+
+func (*T) Bar() int { return 2 }
