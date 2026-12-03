@@ -80,9 +80,10 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 		grp     *mast.Group
 		methods []*mast.Group
 	}
+	cg := newCallGraph(ix)
 	hits := make([]entryHit, 0, len(entries))
 	for _, e := range entries {
-		reached := reachableTargets(ix, e, targetSet)
+		reached := cg.reachableTargets(e, targetSet)
 		ms := make([]*mast.Group, 0, len(reached))
 		for m := range reached {
 			ms = append(ms, m)
@@ -549,10 +550,66 @@ func findInterfaceType(typeGrp *mast.Group) *ast.InterfaceType {
 	return nil
 }
 
+// callGraph caches what each function references, so the walks for
+// many entries share the AST inspection of the functions they pass.
+type callGraph struct {
+	ix    *mast.Index
+	funcs map[*ast.Ident]*ast.FuncDecl // declaration by its name ident
+	refs  map[*mast.Group][]*mast.Group
+}
+
+func newCallGraph(ix *mast.Index) *callGraph {
+	cg := &callGraph{
+		ix:    ix,
+		funcs: make(map[*ast.Ident]*ast.FuncDecl),
+		refs:  make(map[*mast.Group][]*mast.Group),
+	}
+	for _, pkg := range ix.Pkgs {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Syntax.Decls {
+				if fd, ok := decl.(*ast.FuncDecl); ok {
+					cg.funcs[fd.Name] = fd
+				}
+			}
+		}
+	}
+	return cg
+}
+
+// refsOf returns the package-scope groups referenced from every
+// build-tag variant of the function g.
+func (cg *callGraph) refsOf(g *mast.Group) []*mast.Group {
+	if refs, ok := cg.refs[g]; ok {
+		return refs
+	}
+	refs := []*mast.Group{}
+	seen := make(map[*mast.Group]bool)
+	for _, id := range g.Idents {
+		fd := cg.funcs[id.Ident]
+		if id.Kind != mast.IdentDef || fd == nil {
+			continue
+		}
+		ast.Inspect(fd, func(n ast.Node) bool {
+			ident, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			ref := cg.ix.Group(ident)
+			if ref != nil && ref.IsPackageScope() && !seen[ref] {
+				seen[ref] = true
+				refs = append(refs, ref)
+			}
+			return true
+		})
+	}
+	cg.refs[g] = refs
+	return refs
+}
+
 // reachableTargets returns the subset of targets that are transitively
 // reachable from start by walking the bodies of called functions and
 // methods.
-func reachableTargets(ix *mast.Index, start *mast.Group, targets map[*mast.Group]bool) map[*mast.Group]bool {
+func (cg *callGraph) reachableTargets(start *mast.Group, targets map[*mast.Group]bool) map[*mast.Group]bool {
 	visited := make(map[*mast.Group]bool)
 	result := make(map[*mast.Group]bool)
 
@@ -562,30 +619,16 @@ func reachableTargets(ix *mast.Index, start *mast.Group, targets map[*mast.Group
 			return
 		}
 		visited[g] = true
-
 		if targets[g] {
 			result[g] = true
 		}
-
-		// Walk every build-tag variant of g.
-		for _, node := range declNodes(g) {
-			ast.Inspect(node, func(n ast.Node) bool {
-				ident, ok := n.(*ast.Ident)
-				if !ok {
-					return true
-				}
-				ref := ix.Group(ident)
-				if ref == nil || !ref.IsPackageScope() {
-					return true
-				}
-				if targets[ref] {
-					result[ref] = true
-				}
-				if ref.Kind == mast.ObjectFunc || ref.Kind == mast.ObjectMethod {
-					visit(ref)
-				}
-				return true
-			})
+		for _, ref := range cg.refsOf(g) {
+			if targets[ref] {
+				result[ref] = true
+			}
+			if ref.Kind == mast.ObjectFunc || ref.Kind == mast.ObjectMethod {
+				visit(ref)
+			}
 		}
 	}
 
