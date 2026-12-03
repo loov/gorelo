@@ -45,13 +45,16 @@ contains `->`, `<-`, `=`, `#`, or starts with `@`.
 - `./pkg.Name` — qualified by relative package directory.
 - `github.com/x/y.Name` — qualified by full import path.
 - `file.go:Name` — qualified by source file (suffix match).
-- `Type#Method` or `Type.Method` — a method or field on a type.
-- `Type#Outer.Inner` or `Type.Outer.Inner` — a nested anonymous struct field.
+- `Type.Method` — a method or field on a type.
+- `Type.Outer.Inner` — a nested anonymous struct field.
 - `./pkg.Type.Method` — the same behind a package source. A package
   directory with a dot in its name (`yaml.v3`) still resolves.
+- `./pkg.Type#Method` — only needed when a package exists at both
+  `./yaml` and `./yaml.v3`: `./yaml.v3.Node.Kind` then picks `./yaml`,
+  while `#` makes the last dot before it end the package path.
 
 Globs (`*`, `?`) are accepted in `coverage` entry specifiers, in the
-method part of `--for Type#Glob*`, and in `grep` patterns and specifiers.
+method part of `--for Type.Glob*`, and in `grep` patterns and specifiers.
 Not accepted elsewhere.
 
 ## Rule syntax
@@ -72,18 +75,19 @@ Rename:
 ```
 OldName=NewName                      # rename in place
 OldName=NewName -> target.go         # rename and move
-Type#Field=NewField                  # rename a struct field
-Type#Outer.Inner=NewInner            # rename a nested anonymous field
+Type.Field=NewField                  # rename a struct field
+Type.Method=NewMethod                # rename a method
+Type.Outer.Inner=NewInner            # rename a nested anonymous field
 ```
 
 Attach (function → method) and detach (method → function):
 
 ```
-fn=Type#Method                       # attach fn as (*Type).Method
-fn=Type#Method -> server.go          # attach and move
-Type#Method=!                        # detach, keep the name
-Type#Method=!newFn                   # detach and rename
-Type#Method=! -> util.go             # detach and move
+fn=Type.Method                       # attach fn as (*Type).Method
+fn=Type.Method -> server.go          # attach and move
+Type.Method=!                        # detach, keep the name
+Type.Method=!newFn                   # detach and rename
+Type.Method=! -> util.go             # detach and move
 ```
 
 Move a whole file (preserves declaration order and doc comments; the
@@ -151,8 +155,8 @@ gorelo grep 'panic(|recover('        # '|' matches any alternative
 gorelo grep 'panic(' ./pkg.*         # only declarations in ./pkg
 gorelo grep 'recover()' file.go      # only a file (suffix match)
 gorelo grep 'ctx' 'Handle*'          # only decls whose name matches
-gorelo grep 'recover()' DB#*         # only methods of type DB
-gorelo grep 'recover()' DB           # bare type name expands to DB#*
+gorelo grep 'recover()' 'DB.*'       # only methods of type DB
+gorelo grep 'recover()' DB           # bare type name expands to DB.*
 ```
 
 ## JSON output
@@ -161,7 +165,9 @@ gorelo grep 'recover()' DB           # bare type name expands to DB#*
 
 - `ls`: `[{file, package, build_tag?, decls: [{name, kind, receiver?,
   line, end, lines, refs?, deps?}]}]`
-- `refs`/`deps`: `[{name, kind, def_file, def_line, refs|deps: [...]}]`
+- `refs`: `[{name, kind, def_file, def_line, defs: [...], refs: [...]}]`
+  (`defs` has one entry per build-tag variant)
+- `deps`: `[{name, kind, def_file, def_line, deps: [...]}]`
 - `coverage`: `{type, package, filter?, methods: [...], entries: [...]}`
 - `grep`: `[{name, kind, receiver?, file, line, end, matches: [{line,
   text}]}]`
@@ -190,5 +196,5 @@ server/server.go <-
     newServer=New
 
 # detach and rename a method
-Server#cleanup=! -> shutdown.go
+Server.cleanup=! -> shutdown.go
 ```

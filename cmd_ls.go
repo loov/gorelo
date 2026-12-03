@@ -120,7 +120,7 @@ func (f *lsFilter) match(ix *mast.Index, ident *ast.Ident) bool {
 
 // buildFilter parses specifier arguments and resolves them against the index
 // to the declaration groups they select. A type selects its methods too;
-// Type#Method selects just that method. Build-tag variants share a group, so
+// Type.Method selects just that method. Build-tag variants share a group, so
 // they are listed together.
 func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error) {
 	f := &lsFilter{groups: make(map[*mast.Group]bool)}

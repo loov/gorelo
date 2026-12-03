@@ -1,0 +1,24 @@
+# With packages at both ./yaml and ./yaml.v3, "./yaml.v3.Node.Kind"
+# resolves to ./yaml first. Writing the field with "#" makes the last
+# dot before it end the package path instead.
+! exec gorelo refs './yaml.v3.Node.Kind'
+stderr 'could not find'
+
+exec gorelo refs './yaml.v3.Node#Kind'
+stdout '^Node\.Kind  \(field, yaml\.v3/node\.go:3\)'
+
+exec gorelo check './yaml.v3.Node#Kind=Tag'
+stdout 'Tag'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- yaml/yaml.go --
+package yaml
+
+type Other struct{}
+-- yaml.v3/node.go --
+package yaml
+
+type Node struct{ Kind int }

@@ -110,8 +110,8 @@ server/server.go <-
 # so it needs to be exported too.
 
 server/server.go <-
-    Server#handleRequest=HandleRequest
-    Server#opts=Opts
+    Server.handleRequest=HandleRequest
+    Server.opts=Opts
 
 # --- db package ---
 
@@ -121,9 +121,9 @@ db/db.go <-
     newDB=New
 
 db/db.go <-
-    DB#queryRow=QueryRow
-    DB#runMigrations=RunMigrations
-    DB#opts=Opts
+    DB.queryRow=QueryRow
+    DB.runMigrations=RunMigrations
+    DB.opts=Opts
 
 # --- service package ---
 
@@ -133,9 +133,9 @@ service/service.go <-
     newService=New
 
 service/service.go <-
-    Service#processJob=ProcessJob
-    Service#opts=Opts
-    Service#server=Server
+    Service.processJob=ProcessJob
+    Service.opts=Opts
+    Service.server=Server
 ```
 
 ## Running

@@ -82,21 +82,18 @@ Rename a declaration at the destination with `=`:
 OldName=NewName -> target.go
 ```
 
-Rename a struct field with `#` or `.`:
+Rename a struct field or a method with `Type.Name`:
 
 ```
-ServerOptions#Listen=Address
 ServerOptions.Listen=Address
+Server.handle=Handle
 ```
 
 Rename a nested anonymous struct field with a dotted path:
 
 ```
-ServerOptions#Limits.Min=MinValue
+ServerOptions.Limits.Min=MinValue
 ```
-
-`.` and `#` are interchangeable for fields and methods, also after a
-package source (`./util.Server.Listen=Address`).
 
 ### Attaching and detaching methods
 
@@ -104,18 +101,18 @@ Turn a standalone function into a method by writing the target
 method on the right of the rename:
 
 ```
-start=Server#Start                # attach 'start' as (*Server).Start
-StartServer=Server#Start          # attach 'StartServer' as (*Server).Start
-start=Server#Start -> server.go   # attach and move in one rule
+start=Server.Start                # attach 'start' as (*Server).Start
+StartServer=Server.Start          # attach 'StartServer' as (*Server).Start
+start=Server.Start -> server.go   # attach and move in one rule
 ```
 
 Turn a method into a standalone function with `=!` ("cut"). Leave
 the name after `!` empty to keep the method's name:
 
 ```
-Server#Start=!                    # detach, keep the name "Start"
-Server#Start=!startServer         # detach and rename to startServer
-Server#Start=! -> util.go         # detach and move
+Server.Start=!                    # detach, keep the name "Start"
+Server.Start=!startServer         # detach and rename to startServer
+Server.Start=! -> util.go         # detach and move
 ```
 
 ### Moving whole files
@@ -142,12 +139,25 @@ Disambiguate by source file:
 server_linux.go:Server -> server/core_linux.go
 ```
 
-By relative or full package path (last `.` after last `/` separates
-package from name):
+By relative or full package path. The first `.` after the last `/`
+separates the package from the name; later dots name a field or
+method:
 
 ```
 ./util.Helper -> helpers.go
+./util.Server.Listen=Address
 github.com/loov/gorelo.Server -> server.go
+```
+
+A package whose last path element contains a dot (`gopkg.in/yaml.v3`)
+is found automatically: when no package matches the first split, the
+next dot is tried. That guess goes wrong only when a package also
+exists at the shorter path, for example both `./yaml` and `./yaml.v3`.
+Then write the field or method with `#`, which makes the last dot
+before it end the package path:
+
+```
+./yaml.v3.Node#Kind=Tag
 ```
 
 ### Directives

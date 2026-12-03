@@ -35,8 +35,8 @@ import (
 //	./pkg.*       every declaration in package ./pkg
 //	file.go       every declaration in a file (suffix match)
 //	Handle*       declarations whose own name matches the glob
-//	DB#Get*       methods of type DB whose name matches the glob
-//	DB            a bare type name expands to all of its methods (DB#*)
+//	DB.Get*       methods of type DB whose name matches the glob
+//	DB            a bare type name expands to all of its methods (DB.*)
 
 type cmdGrep struct {
 	jsonOutput bool
@@ -50,7 +50,7 @@ func (c *cmdGrep) Setup(params clingy.Parameters) {
 	c.pattern = params.Arg("pattern",
 		"glob to find in declaration source ('*' and '?' wildcards; '|' separates alternatives; no wildcards = literal substring)").(string)
 	c.args = params.Arg("specifier",
-		"optional scope (e.g. ./pkg.*, file.go, Name*, Type#Method*); '*' and '?' globs supported",
+		"optional scope (e.g. ./pkg.*, file.go, Name*, Type.Method*); '*' and '?' globs supported",
 		clingy.Repeated, clingy.Optional).([]string)
 }
 

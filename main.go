@@ -109,19 +109,19 @@ Examples:
 
   gorelo refs Server           # show references to Server
   gorelo refs ./pkg.Server     # qualified by package
-  gorelo refs Server#Start     # references to a method
+  gorelo refs Server.Start     # references to a method
 
   gorelo coverage -for DB 'Test*'                  # which DB methods each Test* reaches
   gorelo coverage -for ./pkg.DB '*_test.go:Test*'  # restrict entries by source glob
   gorelo coverage -for DB --by-method 'Test*'      # invert: per-method entry lists
-  gorelo coverage -for 'DB#Get' 'Test*'            # narrow target to one method
-  gorelo coverage -for 'DB#Get*' 'Test*'           # glob over methods of DB
+  gorelo coverage -for 'DB.Get' 'Test*'            # narrow target to one method
+  gorelo coverage -for 'DB.Get*' 'Test*'           # glob over methods of DB
 
   gorelo grep 'ctx.Done()'             # decls whose source contains the snippet
   gorelo grep 'http.*Handler'          # '*' spans any text, including newlines
   gorelo grep 'panic(|recover('        # '|' matches any of several patterns
   gorelo grep 'panic(' ./pkg.*         # restrict the search to a package
-  gorelo grep 'recover()' DB#*         # restrict to methods of type DB
+  gorelo grep 'recover()' 'DB.*'       # restrict to methods of type DB
 
 Rule syntax:
   Server -> server.go                  # move declaration to file (forward)
@@ -134,17 +134,19 @@ Rule syntax:
   src/greet.go -> dst/greet.go         # file move across packages
 
   OldName=NewName -> target.go         # move and rename
-  Type#Field=NewField                  # rename a struct field
-  Type#Outer.Inner=NewInner            # rename nested anonymous struct field
+  Type.Field=NewField                  # rename a struct field or method
+  Type.Outer.Inner=NewInner            # rename nested anonymous struct field
 
-  fn=Type#Method                       # attach function as a method
-  fn=Type#Method -> server.go          # attach and move
-  Type#Method=!                        # detach method, keep the name
-  Type#Method=!newFn                   # detach and rename
-  Type#Method=! -> util.go             # detach and move
+  fn=Type.Method                       # attach function as a method
+  fn=Type.Method -> server.go          # attach and move
+  Type.Method=!                        # detach method, keep the name
+  Type.Method=!newFn                   # detach and rename
+  Type.Method=! -> util.go             # detach and move
 
   file.go:Server -> target.go          # disambiguate by source file
   ./pkg.Name -> target.go              # disambiguate by relative package
+  ./pkg.Type.Field=NewField            # field or method behind a package
+  ./yaml.v3.Type#Field=NewField        # '#' when ./yaml also exists
   github.com/x/y.Name -> target.go     # disambiguate by full package path
 
 Directives (in rules files):

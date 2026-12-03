@@ -30,9 +30,9 @@ func Parse(filename string, data []byte) (*File, error) {
 		if d, ok := parseDirective(trimmed); ok {
 			switch d.Key {
 			case "attach":
-				return nil, fmt.Errorf("%s:%d: @attach is no longer supported; use \"fn=Type#Method\" instead", filename, lineno)
+				return nil, fmt.Errorf("%s:%d: @attach is no longer supported; use \"fn=Type.Method\" instead", filename, lineno)
 			case "detach":
-				return nil, fmt.Errorf("%s:%d: @detach is no longer supported; use \"Type#Method=!name\" instead", filename, lineno)
+				return nil, fmt.Errorf("%s:%d: @detach is no longer supported; use \"Type.Method=!name\" instead", filename, lineno)
 			}
 			file.Directives = append(file.Directives, d)
 			current = nil
@@ -194,12 +194,16 @@ func validateNames(item Item, tok string) error {
 //	path/to/file.go                      whole-file move (valid only with a .go dest)
 //	[source:]name                        bare reference
 //	[source:]name=new                    rename
-//	[source:]name=Type#Method            attach function as method
-//	[source:]Type#field                  bare field/method reference
-//	[source:]Type#field=new              field rename
-//	[source:]Type#method=!               detach method (keep name)
-//	[source:]Type#method=!new            detach method and rename
+//	[source:]name=Type.Method            attach function as method
+//	[source:]Type.field                  bare field/method reference
+//	[source:]Type.field=new              field rename
+//	[source:]Type.method=!               detach method (keep name)
+//	[source:]Type.method=!new            detach method and rename
 //	package.name[...]                    package-qualified form of any above
+//
+// "#" may replace the first "." after the type name. After a package
+// source it also makes the last "." before it end the package path,
+// which is needed when packages exist at both ./yaml and ./yaml.v3.
 func ParseItem(tok string) (Item, error) {
 	var item Item
 

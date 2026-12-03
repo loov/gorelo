@@ -37,7 +37,7 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 
 			switch {
 			case item.Detach:
-				// @detach: Server#Start — find method Start on type Server.
+				// Detach: Server.Start=! — find method Start on type Server.
 				id := ix.FindFieldDef(item.Name, item.Field, source)
 				if id == nil {
 					return nil, nil, fmt.Errorf("could not find method %q on type %q", item.Field, item.Name)

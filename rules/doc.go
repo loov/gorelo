@@ -10,7 +10,7 @@
 // # Comments
 //
 // Lines starting with # are comments. A # preceded by whitespace also starts
-// an inline comment. The # inside an item token (e.g. Type#Field) is not
+// an inline comment. The # inside an item token (e.g. ./pkg.Type#Field) is not
 // treated as a comment.
 //
 //	# This is a comment.
@@ -59,45 +59,45 @@
 //
 //	Server=Core ServerOptions=Options -> server/core.go
 //
-// # Renaming struct fields
+// # Renaming struct fields and methods
 //
-// Use # to target a field within a struct, and = to rename it:
+// Write Type.Name to target a field or method of a type, and = to
+// rename it:
 //
 //	server/core.go <-
-//	    ServerOptions#Listen=Address
+//	    ServerOptions.Listen=Address
+//	    Server.handle=Handle
 //
 // For fields nested inside anonymous (embedded) structs, use a dotted
 // path through the anonymous field names:
 //
 //	server/core.go <-
-//	    ServerOptions#Limits.min=Min
+//	    ServerOptions.Limits.min=Min
 //
 // A field can also be referenced without renaming:
 //
 //	server/core.go <-
-//	    ServerOptions#Listen
+//	    ServerOptions.Listen
 //
-// A "." may be used in place of "#": ServerOptions.Listen=Address and
-// ServerOptions.Limits.min=Min mean the same as the forms above. The
-// same holds for methods (Server.Start=!) and attach targets
-// (start=Server.Start).
+// "#" may be written in place of the first "." (ServerOptions#Listen).
+// It is only needed after some package sources; see below.
 //
 // # Attaching and detaching methods
 //
 // A top-level function can be turned into a method on a type by
 // writing the target method on the right of the rename:
 //
-//	start=Server#Start                # attach 'start' as (*Server).Start
-//	StartServer=Server#Start          # attach 'StartServer' as (*Server).Start
-//	start=Server#Start -> server.go   # attach and move in one rule
+//	start=Server.Start                # attach 'start' as (*Server).Start
+//	StartServer=Server.Start          # attach 'StartServer' as (*Server).Start
+//	start=Server.Start -> server.go   # attach and move in one rule
 //
 // A method can be detached into a standalone function with "=!"
 // (read as "cut"). The name after "!" becomes the function name;
 // leave it empty to keep the method's name:
 //
-//	Server#Start=!                      # detach, keep the name "Start"
-//	Server#Start=!startServer           # detach and rename to startServer
-//	Server#Start=! -> util.go           # detach and move
+//	Server.Start=!                      # detach, keep the name "Start"
+//	Server.Start=!startServer           # detach and rename to startServer
+//	Server.Start=! -> util.go           # detach and move
 //
 // # Source specifiers
 //
@@ -122,14 +122,17 @@
 //
 // A package whose last path element contains a dot, such as
 // gopkg.in/yaml.v3, still works: when no package matches the first
-// split, the next dot is tried. With an explicit #, the last dot before
-// it separates the package from the name instead
-// (gopkg.in/yaml.v3.Node#Kind).
+// split, the next dot is tried. This picks the wrong package only when
+// one also exists at the shorter path, for example both ./yaml and
+// ./yaml.v3. Write the field or method with # in that case; the last
+// dot before the # then ends the package path:
+//
+//	./yaml.v3.Node#Kind=Tag
 //
 // Source specifiers can be combined with renames and field renames:
 //
 //	server.go <- file.go:Server=Core
-//	server.go <- ./util.Server#Listen=Address
+//	server.go <- ./util.Server.Listen=Address
 //	server.go <- github.com/loov/gorelo.Server=Core
 //
 // # Directives
