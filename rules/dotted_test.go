@@ -35,6 +35,9 @@ func TestParseItemDotted(t *testing.T) {
 		{"Helper=-", Item{Name: "Helper", Remove: true}},
 		{"Server.Start=-", Item{Name: "Server", Field: "Start", Remove: true}},
 		{"./util.Helper=-", Item{Source: "./util", Name: "Helper", Remove: true}},
+		// A ":" after "=" is part of the rename, not a source.
+		{"Foo=a:b", Item{Name: "Foo", Rename: "a:b"}},
+		{"a.go:Foo=Bar", Item{Source: "a.go", Name: "Foo", Rename: "Bar"}},
 	}
 	for _, tt := range tests {
 		got, err := ParseItem(tt.tok)

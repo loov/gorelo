@@ -220,11 +220,16 @@ func ParseItem(tok string) (Item, error) {
 	}
 
 	rest := tok
-	// Extract source prefix.
-	if before, after, ok := strings.Cut(tok, ":"); ok {
+	// Extract source prefix. Only a ":" before any "=" or "#" ends a
+	// source; "Foo=a:b" is a rename to an invalid name.
+	lhs := tok
+	if i := strings.IndexAny(tok, "=#"); i >= 0 {
+		lhs = tok[:i]
+	}
+	if i := strings.Index(lhs, ":"); i >= 0 {
 		// Explicit file source: "path:Name".
-		item.Source = before
-		rest = after
+		item.Source = tok[:i]
+		rest = tok[i+1:]
 	} else {
 		// Package reference (relative or absolute). Only the part before
 		// any "#" or "=" is considered, so that dotted field paths such

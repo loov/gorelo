@@ -390,6 +390,7 @@ func TestParseErrors(t *testing.T) {
 		{"dest with name", "Helper -> server.go:Foo"},
 		{"dest only extension", "Helper -> sub/.go"},
 		{"reverse dest without .go", "sub <- Helper"},
+		{"colon in rename", "Foo=a:b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
