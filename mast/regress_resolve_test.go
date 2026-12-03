@@ -2,6 +2,23 @@ package mast_test
 
 import "testing"
 
+// TestFieldOwnerIgnoresNamedFieldTypes verifies that a struct field keeps
+// its declaring type as owner even when another struct has a field of
+// that named type.
+func TestFieldOwnerIgnoresNamedFieldTypes(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":         "package a\n\ntype Config struct{ Host string }\n",
+		"a/a_windows.go": "package a\n\ntype zz struct{ c Config }\n",
+		"b/b.go":         "package b\n\nimport \"m/a\"\n\nfunc H(c a.Config) string { return c.Host }\n",
+	})
+	def := groupAt(t, ix, "a/a.go", "Host", 0)
+	use := groupAt(t, ix, "b/b.go", "Host", 0)
+	if def != use {
+		t.Error("c.Host in b is not in the Config.Host group")
+	}
+}
+
 // TestBuiltinUseNotLinkedToPackageFunc verifies that a call to the builtin
 // min in one build variant does not join a package-level min declared in
 // another variant.

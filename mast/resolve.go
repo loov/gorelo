@@ -423,7 +423,9 @@ func (c *fieldOwnerCache) lookup(field *types.Var) string {
 		walk = func(parent string, st *types.Struct) {
 			for f := range st.Fields() {
 				m[fieldKey{pos: f.Pos(), name: f.Name()}] = parent
-				if inner, ok := f.Type().Underlying().(*types.Struct); ok {
+				// Follow only anonymous struct types; fields of a named
+				// type are owned by that type.
+				if inner, ok := types.Unalias(f.Type()).(*types.Struct); ok {
 					walk(parent+"."+f.Name(), inner)
 				}
 			}
