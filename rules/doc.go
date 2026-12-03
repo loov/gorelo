@@ -40,7 +40,8 @@
 //
 // In multiline notation, each indented line may contain one or more
 // whitespace-separated items. The block ends at the next blank line,
-// directive, or non-indented rule.
+// directive, or non-indented rule; comment lines do not end it.
+// Indented lines are only allowed after a reverse rule.
 //
 // # Items
 //

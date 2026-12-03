@@ -88,6 +88,9 @@ func TestParseRegressionErrors(t *testing.T) {
 		{"arrow in continuation", "server.go <-\n\tA -> b.go"},
 		{"multiple destinations", "A -> x.go y.go"},
 		{"multiple reverse destinations", "x.go y.go <- A"},
+		{"continuation after file move", "a.go -> b.go\n    X"},
+		{"continuation after rename", "Foo=Bar\n    Baz"},
+		{"continuation after forward rule", "A -> x.go\n\tB"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

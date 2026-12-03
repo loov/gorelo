@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -48,7 +49,7 @@ func Parse(filename string, data []byte) (*File, error) {
 		}
 		if indented {
 			if current == nil {
-				return nil, fmt.Errorf("%s:%d: unexpected indented line", filename, lineno)
+				return nil, fmt.Errorf("%s:%d: unexpected indented line; continuation lines must follow a \"dest <-\" rule", filename, lineno)
 			}
 			items, err := parseItems(strings.Fields(trimmed))
 			if err != nil {
@@ -71,7 +72,11 @@ func Parse(filename string, data []byte) (*File, error) {
 			return nil, fmt.Errorf("%s:%d: %w", filename, lineno, err)
 		}
 		file.Rules = append(file.Rules, Rule{Dest: dest, Items: items})
-		current = &file.Rules[len(file.Rules)-1]
+		current = nil
+		// Only reverse rules accept indented continuation lines.
+		if slices.Contains(strings.Fields(trimmed), "<-") {
+			current = &file.Rules[len(file.Rules)-1]
+		}
 	}
 
 	return file, nil
