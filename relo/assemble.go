@@ -290,15 +290,15 @@ func collectBuildConstraint(rrs []*resolvedRelo) string {
 	return ""
 }
 
-// guessPackageName derives a package name from a directory path.
+// guessPackageName derives a package name from a directory path. It
+// must agree with guessImportLocalName, which consumers use to qualify
+// references to the package.
 func guessPackageName(dir string) string {
-	base := filepath.Base(dir)
-	base = strings.ReplaceAll(base, "-", "")
-	base = strings.ReplaceAll(base, ".", "")
-	if base == "" {
+	name := guessImportLocalName(filepath.ToSlash(dir))
+	if name == "" || name == "." || name == "/" {
 		return "unable_to_determine_package"
 	}
-	return base
+	return name
 }
 
 // sortedKeys returns sorted keys of a map.

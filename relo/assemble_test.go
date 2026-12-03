@@ -331,6 +331,8 @@ func TestGuessPackageName(t *testing.T) {
 		{"/home/user/project/my-pkg", "mypkg"},
 		{"/home/user/project/my.pkg", "mypkg"},
 		{"/home/user/project", "project"},
+		{"/home/user/project/go-util", "util"},
+		{"/home/user/project/foo/v2", "foo"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.dir, func(t *testing.T) {
