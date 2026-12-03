@@ -1,0 +1,40 @@
+# The target file imports util only for side effects. Moved code that
+# calls util.Keep needs a named import as well.
+
+Mv -> dst/dst.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/util/util.go --
+package util
+
+func Keep() int { return 1 }
+-- input/src/src.go --
+package src
+
+import "example.com/m/util"
+
+func Mv() int { return util.Keep() }
+-- input/dst/dst.go --
+package dst
+
+import _ "example.com/m/util"
+
+func D() int { return 1 }
+-- golden/util/util.go --
+package util
+
+func Keep() int { return 1 }
+-- golden/dst/dst.go --
+package dst
+
+import (
+	_ "example.com/m/util"
+	"example.com/m/util"
+)
+
+func D() int { return 1 }
+
+func Mv() int { return util.Keep() }

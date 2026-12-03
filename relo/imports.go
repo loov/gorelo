@@ -130,11 +130,25 @@ func addImportEntryAt(is *importSet, ix *mast.Index, filePath string, entry impo
 		}
 		entry.Alias = alias
 	}
-	_, entry.Dup = ic.localNameOf(entry.Path, nil)
+	// A path imported only as blank or dot also needs a second import.
+	entry.Dup = ic.hasPath(entry.Path)
 	ic.Add = append(ic.Add, entry)
 	name := importEntryLocalName(entry)
 	ic.used[name] = entry.Path
 	return name
+}
+
+// hasPath reports whether impPath is already imported (or queued) in
+// the file under any name.
+func (ic *importChange) hasPath(impPath string) bool {
+	for _, list := range [][]importEntry{ic.Existing, ic.Add} {
+		for _, e := range list {
+			if e.Path == impPath {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // localNameOf returns the name under which impPath is already imported
