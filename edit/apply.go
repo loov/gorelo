@@ -619,6 +619,11 @@ func primSortKey(prim Primitive) sortKey {
 	case Delete:
 		return sortKey{offset: x.Span.Start, kind: 1, length: spanArea(x.Span)}
 	case Replace:
+		if x.Span.Start == x.Span.End {
+			// A zero-width Replace is an insertion; order it with the
+			// Inserts so a span starting at the same offset cannot skip it.
+			return sortKey{offset: x.Span.Start, kind: 0}
+		}
 		return sortKey{offset: x.Span.Start, kind: 1, length: spanArea(x.Span)}
 	}
 	return sortKey{}
