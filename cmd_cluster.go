@@ -147,7 +147,8 @@ func (c *cmdCluster) writeText(w interface{ Write([]byte) (int, error) }, ix *ma
 			fmt.Fprintf(w, "    %-7s %-30s %s:%d\n", e.kind, e.label, e.file, e.line)
 		}
 
-		// Show methods under their type.
+		// Show methods under their type. Only same-file methods are merged
+		// into the type's node; the others are listed as their own nodes.
 		for _, nodeID := range st.Nodes {
 			grp := nodeGroups[nodeID]
 			if grp == nil || grp.Kind != mast.ObjectTypeName {
@@ -155,6 +156,9 @@ func (c *cmdCluster) writeText(w interface{ Write([]byte) (int, error) }, ix *ma
 			}
 			methods := collectMethods(ix, grp, absDir)
 			for _, m := range methods {
+				if m.file != g.Nodes[nodeID].File {
+					continue
+				}
 				fmt.Fprintf(w, "    %-7s   .%-28s %s:%d\n", "method", m.name, m.file, m.line)
 			}
 		}

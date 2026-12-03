@@ -1,0 +1,33 @@
+# A method declared in another file than its type is its own node and is
+# listed once, not again under the type.
+exec gorelo cluster
+stdout -count=1 'Stop'
+stdout -count=1 'Get'
+stdout '\.Start'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+type Server struct{ cfg Config }
+
+func (s *Server) Start() { s.cfg.check() }
+
+type Config struct{ Port int }
+
+func (c Config) check() { _ = c.Port }
+
+type Cache struct{ items map[string]Item }
+
+type Item struct{ v int }
+
+func NewCache() *Cache { return &Cache{items: map[string]Item{}} }
+-- a/more.go --
+package a
+
+func (s *Server) Stop() { _ = s.cfg; s.Start() }
+
+func (c *Cache) Get(k string) Item { return c.items[k] }
