@@ -1,0 +1,28 @@
+# Moving a function away from the unexported variable it uses breaks
+# the build. check and apply refuse the plan and name the error;
+# --no-verify writes it anyway.
+! exec gorelo check 'Greet -> dst/greet.go'
+stderr 'plan introduces type errors'
+stderr 'dst[/\\]greet.go:4:\d+: undefined: greeting'
+
+! exec gorelo apply 'Greet -> dst/greet.go'
+stderr 'plan introduces type errors'
+! exists dst/greet.go
+
+exec gorelo apply --no-verify 'Greet -> dst/greet.go'
+exists dst/greet.go
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- src/greet.go --
+package src
+
+var greeting = "hello"
+
+func Greet(name string) string {
+	return greeting + " " + name
+}
+
+func Other() string { return greeting }

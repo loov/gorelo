@@ -31,9 +31,13 @@ default.
 
 `apply` and `check` share these flags:
 
-| Flag              | Default | Description                    |
-|-------------------|---------|--------------------------------|
-| `-v`, `--verbose` | `false` | Print each file edit to stderr |
+| Flag              | Default | Description                                         |
+|-------------------|---------|-----------------------------------------------------|
+| `-v`, `--verbose` | `false` | Print each file edit to stderr                      |
+| `--no-verify`     | `false` | Skip type-checking the edited packages before write |
+
+Before writing, `apply` and `check` type-check the edited packages and
+the packages that import them, and refuse a plan that adds type errors.
 
 ```bash
 gorelo apply                                       # apply gorelo.rules

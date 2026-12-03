@@ -23,11 +23,14 @@ type cmdApply struct {
 	verbose    bool
 	cpuprofile string
 	dryRun     bool
+	noVerify   bool
 }
 
 func (c *cmdApply) Setup(params clingy.Parameters) {
 	c.verbose = params.Flag("verbose", "print each file edit to stderr", false,
 		clingy.Short('v'), clingy.Transform(strconv.ParseBool), clingy.Boolean).(bool)
+	c.noVerify = params.Flag("no-verify", "skip type-checking the edited packages before writing", false,
+		clingy.Transform(strconv.ParseBool), clingy.Boolean).(bool)
 	c.cpuprofile = params.Flag("cpuprofile", "write CPU profile to file", "").(string)
 	c.args = params.Arg("rule-or-file", "rule string or path to a .rules file",
 		clingy.Repeated, clingy.Optional).([]string)
@@ -43,6 +46,7 @@ func (c *cmdApply) Execute(ctx context.Context) error {
 		return runRelo(reloOptions{
 			verbose:      c.verbose,
 			dryRun:       c.dryRun,
+			noVerify:     c.noVerify,
 			ruleFiles:    ruleFiles,
 			inlineRules:  inlineRules,
 			defaultFiles: defaultFile,
@@ -88,6 +92,7 @@ func withProfile(path string, fn func() error) (err error) {
 type reloOptions struct {
 	verbose      bool
 	dryRun       bool
+	noVerify     bool
 	ruleFiles    []string
 	inlineRules  []string
 	defaultFiles bool
@@ -126,7 +131,7 @@ func runRelo(opts reloOptions) error {
 	}
 
 	// Process directives.
-	reloOpts := &relo.Options{}
+	reloOpts := &relo.Options{NoVerify: opts.noVerify}
 	var fmtCmd string
 	for _, d := range merged.Directives {
 		switch d.Key {
