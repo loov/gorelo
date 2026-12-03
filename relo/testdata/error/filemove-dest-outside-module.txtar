@@ -1,0 +1,18 @@
+# Error: moving a whole file to a directory outside the module.
+
+a.go -> ../outside/a.go
+
+@error is outside the module
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func X() {}
+-- input/keep.go --
+package pkg
+
+func Keep() {}

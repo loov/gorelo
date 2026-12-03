@@ -1,0 +1,21 @@
+# Error: moving a declaration to a directory outside the module would
+# write a file the module cannot import.
+
+X -> ../outside/x.go
+
+@error is outside the module
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func X() {}
+-- input/b/b.go --
+package b
+
+import "example.com/pkg"
+
+func Y() { pkg.X() }

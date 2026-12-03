@@ -167,7 +167,7 @@ func TestResolve_RejectsFieldMove(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: fieldIdent, MoveTo: "/tmp/target.go"}}, nil, plan)
+	_, err := resolve(ix, []Relo{{Ident: fieldIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "target.go")}}, nil, plan)
 	if !errContains(err, "cannot be moved") {
 		t.Fatalf("expected 'cannot be moved' error, got: %v", err)
 	}
@@ -216,8 +216,8 @@ func TestResolve_DeduplicateByGroup(t *testing.T) {
 
 	plan := &Plan{}
 	relos := []Relo{
-		{Ident: varIdent, MoveTo: "/tmp/target.go"},
-		{Ident: varIdent, MoveTo: "/tmp/target.go"},
+		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "target.go")},
+		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "target.go")},
 	}
 	resolved, err := resolve(ix, relos, nil, plan)
 	if err != nil {
@@ -318,8 +318,8 @@ func TestResolve_ConflictingExplicitRelos(t *testing.T) {
 
 	plan := &Plan{}
 	relos := []Relo{
-		{Ident: varIdent, MoveTo: "/tmp/a.go"},
-		{Ident: varIdent, MoveTo: "/tmp/b.go"},
+		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "a.go")},
+		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "b.go")},
 	}
 	_, err := resolve(ix, relos, nil, plan)
 	if !errContains(err, "conflicting relos") {
@@ -529,7 +529,7 @@ func TestResolve_SynthesizedUnexportedMethodCrossPackage(t *testing.T) {
 	plan := &Plan{}
 	resolved, err := resolve(ix, []Relo{{
 		Ident:  typeIdent,
-		MoveTo: "/tmp/otherpkg/target.go",
+		MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "otherpkg/target.go"),
 	}}, nil, plan)
 	if err != nil {
 		t.Fatal(err)
@@ -568,7 +568,7 @@ func TestResolve_SynthesizedUnexportedMethodNoExternalUse(t *testing.T) {
 	plan := &Plan{}
 	resolved, err := resolve(ix, []Relo{{
 		Ident:  typeIdent,
-		MoveTo: "/tmp/otherpkg/target.go",
+		MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "otherpkg/target.go"),
 	}}, nil, plan)
 	if err != nil {
 		t.Fatal(err)

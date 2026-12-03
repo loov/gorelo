@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"os"
 	"path/filepath"
 	"unicode"
 
@@ -187,6 +188,11 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 			rr.TargetFile = rr.File.Path
 		}
 		initResolvedDirs(rr)
+		if r.MoveTo != "" && rr.File != nil {
+			if err := checkSameModule(rr.File.Path, rr.TargetFile); err != nil {
+				return nil, err
+			}
+		}
 
 		seen[sk] = rr
 		resolved = append(resolved, rr)
@@ -461,4 +467,42 @@ func absMoveTo(p string) string {
 		return abs
 	}
 	return p
+}
+
+// moduleRoot returns the directory holding the nearest go.mod at or above
+// dir, or "" when there is none.
+func moduleRoot(dir string) string {
+	for {
+		if mast.ReadModulePath(dir) != "" {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// checkSameModule returns an error when target does not belong to the
+// module containing source. Moving code out of its module would write
+// files outside the module root and leave references with no valid
+// import path.
+func checkSameModule(source, target string) error {
+	srcRoot := moduleRoot(filepath.Dir(source))
+	if srcRoot == "" {
+		return nil
+	}
+	dstRoot := moduleRoot(filepath.Dir(target))
+	if dstRoot == srcRoot {
+		return nil
+	}
+	if dstRoot != "" {
+		a, errA := os.Stat(srcRoot)
+		b, errB := os.Stat(dstRoot)
+		if errA == nil && errB == nil && os.SameFile(a, b) {
+			return nil
+		}
+	}
+	return fmt.Errorf("destination %q is outside the module rooted at %q", target, srcRoot)
 }

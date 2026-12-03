@@ -62,6 +62,9 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 		if absTo == src.Path {
 			return nil, nil, fmt.Errorf("file-move source and destination are the same file: %q", src.Path)
 		}
+		if err := checkSameModule(src.Path, absTo); err != nil {
+			return nil, nil, err
+		}
 		if _, err := os.Stat(absTo); err == nil {
 			return nil, nil, fmt.Errorf("file-move destination %q already exists; use per-declaration rules to merge", absTo)
 		}
