@@ -198,3 +198,75 @@ func TestApplyPlan_FailedWriteLeavesTreeUntouched(t *testing.T) {
 		t.Errorf("temp files left behind: %v", entries)
 	}
 }
+
+func TestApplyPlan_FailedDeleteRollsBack(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	modified := filepath.Join(dir, "a.go")
+	deleted := filepath.Join(dir, "b.go")
+	for _, p := range []string{modified, deleted} {
+		if err := os.WriteFile(p, []byte("package old\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	plan := &Plan{
+		Edits: []FileEdit{
+			{Path: modified, Content: "package new\n"},
+			{Path: filepath.Join(dir, "sub", "dir", "c.go"), IsNew: true, Content: "package p\n"},
+			{Path: deleted, IsDelete: true},
+			{Path: filepath.Join(dir, "missing.go"), IsDelete: true},
+		},
+	}
+	if err := applyPlan(plan); err == nil {
+		t.Fatal("expected error deleting a missing file")
+	}
+
+	for _, p := range []string{modified, deleted} {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != "package old\n" {
+			t.Errorf("%s = %q, want it restored", filepath.Base(p), data)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("rollback left files behind: %v", entries)
+	}
+}
+
+func TestApplyPlan_DirectoryDestination(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(src, []byte("package old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "z.go", "inner"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := &Plan{
+		Edits: []FileEdit{
+			{Path: src, Content: "package new\n"},
+			{Path: filepath.Join(dir, "z.go"), IsNew: true, Content: "package p\n"},
+		},
+	}
+	if err := applyPlan(plan); err == nil {
+		t.Fatal("expected error writing over a directory")
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "package old\n" {
+		t.Errorf("a.go = %q, want it unchanged", data)
+	}
+}
