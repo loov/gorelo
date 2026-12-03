@@ -155,10 +155,23 @@ func runGoldenTest(t *testing.T, txtarPath string) {
 		t.Fatal("resolving rules:", resolveErr)
 	}
 
+	// A scenario with @vet directives records output that does not
+	// build; the type-check gate must reject it.
+	brokenOutput := false
+	for _, d := range f.Directives {
+		brokenOutput = brokenOutput || d.Key == "vet"
+	}
+	opts.NoVerify = brokenOutput
+
 	// Compile.
 	plan, err := relo.Compile(ix, relos, fileMoves, &opts)
 	if err != nil {
 		t.Fatal("compile:", err)
+	}
+	if brokenOutput {
+		if err := relo.Verify(ix, plan); err == nil || !strings.Contains(err.Error(), "plan introduces type errors") {
+			t.Errorf("expected the type-check gate to reject the plan, got: %v", err)
+		}
 	}
 
 	// Check warnings against expected list from @warn directives.

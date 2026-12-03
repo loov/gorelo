@@ -65,6 +65,12 @@
 //   - Phase 8b (import cycles): rebuild the module's import graph from
 //     the assembled files and reject the plan if it contains a cycle.
 //
+//   - Phase 8c (verify): type-check the edited packages and their direct
+//     importers with the new contents, for the host and for each
+//     platform a touched file is constrained to, and reject the plan if
+//     it has type errors the original tree does not. [Options.NoVerify]
+//     skips this; [Verify] runs it on its own.
+//
 // # Stubs
 //
 // When [Options.Stubs] is true, Compile generates //go:fix type aliases

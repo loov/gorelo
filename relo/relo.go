@@ -45,6 +45,10 @@ type FileEdit struct {
 // Options controls optional behaviors of Compile.
 type Options struct {
 	Stubs bool // generate //go:fix inline alias stubs
+
+	// NoVerify skips type-checking the edited packages and their
+	// importers before Compile returns the plan.
+	NoVerify bool
 }
 
 func (o *Options) stubsEnabled() bool { return o != nil && o.Stubs }
@@ -181,6 +185,11 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 		return nil, err
 	}
 	dropRemovedFiles(cc.plan)
+	if !opts.NoVerify {
+		if err := Verify(ix, cc.plan); err != nil {
+			return nil, err
+		}
+	}
 
 	return cc.plan, nil
 }

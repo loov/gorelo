@@ -1,0 +1,107 @@
+package relo
+
+import (
+	"go/ast"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/loov/gorelo/mast"
+)
+
+// loadVerifyModule writes files into a temp module and indexes it.
+func loadVerifyModule(t *testing.T, files map[string]string) (*mast.Index, string) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["go.mod"] = "module example.com/m\n\ngo 1.21\n"
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ix, dir
+}
+
+func TestCompileAllowsPreexistingTypeErrors(t *testing.T) {
+	t.Parallel()
+
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go":   "package a\n\nvar broken int = \"x\"\n\nfunc F() int { return 1 }\n",
+		"c/c.go":   "package c\n\nimport \"example.com/m/a\"\n\nfunc G() int { return a.F() }\n",
+		"c/bad.go": "package c\n\nfunc H() { undefinedFunc() }\n",
+	})
+	file := ix.FilesByPath[filepath.Join(dir, "a", "a.go")]
+	var id *ast.Ident
+	for _, decl := range file.Syntax.Decls {
+		if fd, ok := decl.(*ast.FuncDecl); ok && fd.Name.Name == "F" {
+			id = fd.Name
+		}
+	}
+	plan, err := Compile(ix, []Relo{{Ident: id, MoveTo: filepath.Join(dir, "b", "f.go")}}, nil, nil)
+	if err != nil {
+		t.Fatalf("pre-existing errors blocked the plan: %v", err)
+	}
+	if len(plan.Edits) == 0 {
+		t.Fatal("empty plan")
+	}
+}
+
+func TestVerifyRejectsNewTypeErrors(t *testing.T) {
+	t.Parallel()
+
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go": "package a\n\nvar broken int = \"x\"\n\nfunc F() int { return 1 }\n",
+		"c/c.go": "package c\n\nimport \"example.com/m/a\"\n\nfunc G() int { return a.F() }\n",
+	})
+	// Renaming F in a alone leaves its importer c broken.
+	plan := &Plan{Edits: []FileEdit{{
+		Path:    filepath.Join(dir, "a", "a.go"),
+		Content: "package a\n\nvar broken int = \"x\"\n\nfunc F2() int { return 1 }\n",
+	}}}
+	err := Verify(ix, plan)
+	if !errContains(err, filepath.Join("c", "c.go")+":5:") || !errContains(err, "a.F") {
+		t.Fatalf("got %v, want an error for c/c.go:5 naming a.F", err)
+	}
+	if errContains(err, "broken") {
+		t.Errorf("pre-existing error reported: %v", err)
+	}
+}
+
+func TestVerifyChecksPlatformOfTouchedFile(t *testing.T) {
+	t.Parallel()
+
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	name := "a/a_" + other + ".go"
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go": "package a\n\nfunc F() int { return g() }\n",
+		name:     "package a\n\nfunc g() int { return 1 }\n",
+	})
+	// The host does not build the edited file; its own platform does.
+	plan := &Plan{Edits: []FileEdit{{
+		Path:    filepath.Join(dir, filepath.FromSlash(name)),
+		Content: "package a\n\nfunc g() int { return h() }\n",
+	}}}
+	err := Verify(ix, plan)
+	if !errContains(err, "undefined: h") || !errContains(err, "GOOS="+other) {
+		t.Fatalf("got %v, want undefined: h under GOOS=%s", err, other)
+	}
+	if strings.Count(err.Error(), "undefined: h") != 1 {
+		t.Errorf("want one error, got %v", err)
+	}
+}
