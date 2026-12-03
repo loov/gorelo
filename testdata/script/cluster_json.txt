@@ -1,0 +1,27 @@
+# --json prints one array, with an object per package.
+exec gorelo cluster --json
+stdout -count=1 '^\[$'
+stdout -count=1 '^\]$'
+stdout '(?s)^\[\n  \{\n    "package": "example.com/m/a".*\n  \},\n  \{\n    "package": "example.com/m/b".*\n  \}\n\]\n$'
+
+# Without matching packages it prints an empty array.
+exec gorelo cluster --json ./missing
+stdout '^\[\]$'
+! stdout 'No packages'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+type Server struct{ cfg Config }
+
+type Config struct{ Port int }
+-- b/b.go --
+package b
+
+type Cache struct{ items map[string]Item }
+
+type Item struct{ v int }

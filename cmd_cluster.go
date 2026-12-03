@@ -47,12 +47,14 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 
 	// Determine which packages to analyze.
 	pkgs := filterPackages(ix, absDir, c.args)
-	if len(pkgs) == 0 {
-		fmt.Fprintln(clingy.Stdout(ctx), "No packages found.")
+	w := clingy.Stdout(ctx)
+	if len(pkgs) == 0 && !c.jsonOutput {
+		fmt.Fprintln(w, "No packages found.")
 		return nil
 	}
 
-	w := clingy.Stdout(ctx)
+	// --json emits a single array holding one object per package.
+	jsonResults := []any{}
 	first := true
 	for _, pkg := range pkgs {
 		g, nodeGroups := buildGraph(ix, absDir, pkg)
@@ -83,13 +85,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 		multiCluster := bigClusters >= 2
 
 		if c.jsonOutput {
-			if !first {
-				fmt.Fprintln(w)
-			}
-			first = false
-			if err := c.writeJSON(w, pkg, g, stats, modularity); err != nil {
-				return err
-			}
+			jsonResults = append(jsonResults, c.jsonResult(pkg, g, stats, modularity))
 			continue
 		}
 
@@ -131,6 +127,11 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 		c.writeText(w, ix, pkg, g, nodeGroups, stats, modularity, absDir)
 	}
 
+	if c.jsonOutput {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(jsonResults)
+	}
 	return nil
 }
 
@@ -518,8 +519,8 @@ func isTestFile(path string) bool {
 	return len(base) > len("_test.go") && base[len(base)-len("_test.go"):] == "_test.go"
 }
 
-// writeJSON emits structured JSON output.
-func (c *cmdCluster) writeJSON(w interface{ Write([]byte) (int, error) }, pkg *mast.Package, g *cluster.Graph, stats []cluster.CommunityStat, modularity float64) error {
+// jsonResult describes the clusters of one package for --json output.
+func (c *cmdCluster) jsonResult(pkg *mast.Package, g *cluster.Graph, stats []cluster.CommunityStat, modularity float64) any {
 	type jsonDecl struct {
 		Name string `json:"name"`
 		Kind string `json:"kind"`
@@ -569,10 +570,7 @@ func (c *cmdCluster) writeJSON(w interface{ Write([]byte) (int, error) }, pkg *m
 		}
 		result.Clusters = append(result.Clusters, jc)
 	}
-
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(result)
+	return result
 }
 
 // writeRules emits gorelo move rule syntax, prefixing each name with
