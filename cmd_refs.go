@@ -92,18 +92,10 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 	if err != nil {
 		return refsResult{}, err
 	}
-	var kindStr string
-	if item.Field != "" {
-		kindStr = "field"
-	}
 
 	grp := ix.Group(id)
 	if grp == nil {
 		return refsResult{}, fmt.Errorf("no group for %q", arg)
-	}
-
-	if kindStr == "" {
-		kindStr = objectKindString(grp.Kind)
 	}
 
 	// Find the definition location.
@@ -140,7 +132,7 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 
 	return refsResult{
 		Name:    name,
-		Kind:    kindStr,
+		Kind:    objectKindString(grp.Kind),
 		DefFile: defFile,
 		DefLine: defLine,
 		Refs:    refs,
