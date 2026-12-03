@@ -7,7 +7,8 @@ import (
 
 // Parse parses rules from data. The filename is used in error messages.
 func Parse(filename string, data []byte) (*File, error) {
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text := strings.TrimPrefix(string(data), "\uFEFF")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	lines := strings.Split(text, "\n")
 	file := &File{}
