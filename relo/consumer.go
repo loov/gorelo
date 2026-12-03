@@ -19,10 +19,11 @@ func computeConsumerEdits(cc *compileCtx) {
 
 	// Groups that cannot rely on stubs: file-move groups (source file
 	// is deleted) and detach/attach groups (calling convention changes,
-	// so stubs don't provide the old access pattern).
+	// so stubs don't provide the old access pattern), and vars, which
+	// get no stub.
 	noStubGroups := make(map[*mast.Group]bool)
 	for _, rr := range resolved {
-		if rr.FromFileMove != nil || rr.Relo.Detach || rr.Relo.MethodOf != "" {
+		if rr.FromFileMove != nil || rr.Relo.Detach || rr.Relo.MethodOf != "" || rr.Group.Kind == mast.ObjectVar {
 			noStubGroups[rr.Group] = true
 		}
 	}

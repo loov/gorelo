@@ -31,7 +31,7 @@ func computeRenames(cc *compileCtx) {
 			renamedGroups[rr.Group] = rr.TargetName
 		}
 
-		if opts.stubsEnabled() && rr.isCrossPackageMove() && rr.Group.Kind.HasStub() {
+		if opts.stubsEnabled() && rr.isCrossPackageMove() && hasStub(rr.Group.Kind) {
 			stubGroups[rr.Group] = true
 		}
 	}

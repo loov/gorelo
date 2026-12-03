@@ -107,7 +107,7 @@ func Add(a, b int) int { return a + b }
 	}
 }
 
-func TestGenerateVarAlias_NoGoFixInline(t *testing.T) {
+func TestGenerateVarAlias_NoStub(t *testing.T) {
 	t.Parallel()
 
 	src := `package p
@@ -131,17 +131,14 @@ var ErrFoo = "foo"
 		TargetName: "ErrFoo",
 	}
 
+	// A var stub would copy the value and split state between the
+	// old and new var, so none is generated.
 	ar := generateAliases([]*resolvedRelo{rr}, "newpkg", fset)
-	stub := ar.Stubs[0]
-
-	if strings.Contains(stub, "//go:fix inline") {
-		t.Errorf("var stub should NOT have //go:fix inline directive:\n%s", stub)
+	if len(ar.Stubs) != 0 {
+		t.Errorf("var should get no stub, got:\n%s", strings.Join(ar.Stubs, "\n"))
 	}
-	if !strings.Contains(stub, "// Deprecated:") {
-		t.Errorf("var stub should have Deprecated comment:\n%s", stub)
-	}
-	if !strings.Contains(stub, "var ErrFoo = newpkg.ErrFoo") {
-		t.Errorf("var stub has wrong format:\n%s", stub)
+	if len(ar.Warnings) != 1 || !strings.Contains(ar.Warnings[0].Message, "no stub for var") {
+		t.Errorf("want a no-stub warning, got %v", ar.Warnings)
 	}
 }
 

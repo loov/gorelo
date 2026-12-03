@@ -1,9 +1,12 @@
 # Const and var moved cross-package with @stubs. Consts get a //go:fix
-# inline stub; vars get a Deprecated forwarding alias.
+# inline stub. A var stub would be a copy that splits state from the
+# moved var, so vars get none and consumers use the new package.
 
 @stubs
 MaxRetries -> dst/config.go
 DefaultTimeout -> dst/config.go
+
+@warn no stub for var "DefaultTimeout"
 
 -- input/go.mod --
 module example.com/test
@@ -40,9 +43,6 @@ func Other() {}
 
 //go:fix inline
 const MaxRetries = dst.MaxRetries
-
-// Deprecated: Use dst.DefaultTimeout instead.
-var DefaultTimeout = dst.DefaultTimeout
 -- golden/dst/config.go --
 package dst
 
@@ -54,8 +54,11 @@ var DefaultTimeout = 30
 -- golden/consumer/consumer.go --
 package consumer
 
-import "example.com/test/src"
+import (
+	"example.com/test/src"
+	"example.com/test/dst"
+)
 
 func Budget() int {
-	return src.MaxRetries + src.DefaultTimeout
+	return src.MaxRetries + dst.DefaultTimeout
 }

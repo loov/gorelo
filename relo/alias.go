@@ -20,6 +20,12 @@ type aliasResult struct {
 	ImportAlias string
 }
 
+// hasStub reports whether a group of kind k moved cross-package keeps
+// a stub under its old name. Vars are left out; see generateAliases.
+func hasStub(k mast.ObjectKind) bool {
+	return k.HasStub() && k != mast.ObjectVar
+}
+
 // generateAliases generates //go:fix inline stubs for cross-package moves.
 func generateAliases(rrs []*resolvedRelo, targetPkgName string, fset *token.FileSet) aliasResult {
 	var result aliasResult
@@ -43,8 +49,11 @@ func generateAliases(rrs []*resolvedRelo, targetPkgName string, fset *token.File
 			result.Stubs = append(result.Stubs, fmt.Sprintf("//go:fix inline\nconst %s = %s.%s",
 				rr.Group.Name, pkgQualifier, rr.TargetName))
 		case mast.ObjectVar:
-			result.Stubs = append(result.Stubs, fmt.Sprintf("// Deprecated: Use %s.%s instead.\nvar %s = %s.%s",
-				pkgQualifier, rr.TargetName, rr.Group.Name, pkgQualifier, rr.TargetName))
+			// A var stub would be a copy, not an alias: code using the
+			// old name would read and write separate state. Consumers
+			// are rewritten to the new location instead.
+			result.Warnings.Addf("no stub for var %q: Go cannot alias a var, so its uses now refer to %s.%s",
+				rr.Group.Name, pkgQualifier, rr.TargetName)
 		case mast.ObjectMethod:
 			// Methods follow receiver type alias; no separate stub.
 		}
