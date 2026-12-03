@@ -67,9 +67,9 @@ func TestParseRegressions(t *testing.T) {
 		},
 		{
 			name:  "absolute package source with dotted field path",
-			input: "example.com/mod/pkg.Server#Limits.min",
+			input: "example.com/mod/pkg.Server#Limits.min=Min",
 			want: &File{Rules: []Rule{{
-				Items: []Item{{Source: "example.com/mod/pkg", Name: "Server", Field: "Limits.min", SourceExact: true}},
+				Items: []Item{{Source: "example.com/mod/pkg", Name: "Server", Field: "Limits.min", FieldRename: "Min", SourceExact: true}},
 			}}},
 		},
 	}

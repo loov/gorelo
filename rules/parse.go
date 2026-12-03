@@ -119,7 +119,15 @@ func parseLine(line string) (dest string, items []Item, err error) {
 			return "", nil, fmt.Errorf("expected '->' or '<-'")
 		}
 		items, err = parseItems(fields)
-		return "", items, err
+		if err != nil {
+			return "", nil, err
+		}
+		for i, it := range items {
+			if it.Rename == "" && it.FieldRename == "" && !it.Remove && !it.Detach && it.MethodOf == "" {
+				return "", nil, fmt.Errorf("%q does nothing without '->'; rename it with '=' or move it with '-> dest.go'", fields[i])
+			}
+		}
+		return "", items, nil
 	}
 
 	left, right := fields[:arrow], fields[arrow+1:]

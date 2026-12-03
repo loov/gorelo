@@ -353,17 +353,12 @@ func TestParseFieldRenameOnly(t *testing.T) {
 func TestParseFieldWithoutRenameNoArrow(t *testing.T) {
 	t.Parallel()
 
-	// A bare field reference without rename is valid (no-op field selection).
-	input := `Server#Listen`
-	file, err := Parse("test", []byte(input))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := &File{Rules: []Rule{{
-		Items: []Item{{Name: "Server", Field: "Listen"}},
-	}}}
-	if diff := cmp.Diff(want, file); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
+	// Without an arrow, an item needs a rename, removal, attach or
+	// detach; a bare reference would do nothing.
+	for _, input := range []string{"Server#Listen", "Server.Listen=L Other", "Other Helper=H"} {
+		if _, err := Parse("test", []byte(input)); err == nil {
+			t.Errorf("input %q: expected error", input)
+		}
 	}
 }
 
