@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/format"
 	"go/token"
+	"go/version"
 	"strings"
 
 	"github.com/loov/gorelo/mast"
@@ -24,6 +25,36 @@ type aliasResult struct {
 // a stub under its old name. Vars are left out; see generateAliases.
 func hasStub(k mast.ObjectKind) bool {
 	return k.HasStub() && k != mast.ObjectVar
+}
+
+// checkGenericStubs returns an error when @stubs would leave a generic
+// type alias in a module whose go directive is older than 1.24, the
+// first release that accepts them by default.
+func checkGenericStubs(cc *compileCtx) error {
+	if !cc.opts.stubsEnabled() {
+		return nil
+	}
+	for _, rr := range cc.resolved {
+		if rr.Group.Kind != mast.ObjectTypeName || !rr.isCrossPackageMove() ||
+			rr.FromFileMove != nil || rr.File.Pkg == nil || rr.File.Pkg.GoVersion == "" {
+			continue
+		}
+		v := rr.File.Pkg.GoVersion
+		if version.Compare("go"+v, "go1.24") >= 0 {
+			continue
+		}
+		gd, ok := rr.enclosingDecl().(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name == rr.DefIdent.Ident && ts.TypeParams != nil {
+				return fmt.Errorf("cannot leave a stub for generic type %q: generic type aliases need go 1.24, the module has go %s; raise the go directive or move without @stubs",
+					rr.Group.Name, v)
+			}
+		}
+	}
+	return nil
 }
 
 // generateAliases generates //go:fix inline stubs for cross-package moves.

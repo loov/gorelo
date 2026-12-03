@@ -1,0 +1,18 @@
+# Error: a stub for a generic type is a generic type alias, which a
+# module with a go directive before 1.24 cannot build.
+
+@stubs
+Box -> dst/box.go
+
+@error cannot leave a stub for generic type "Box": generic type aliases need go 1.24, the module has go 1.22
+
+-- input/go.mod --
+module example.com/test
+
+go 1.22
+-- input/src/box.go --
+package src
+
+type Box[T any] struct{ V T }
+
+func Other() {}

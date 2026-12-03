@@ -185,6 +185,9 @@ func detectConflicts(cc *compileCtx) error {
 	if err := checkInterfaceMethodRenames(cc); err != nil {
 		return err
 	}
+	if err := checkGenericStubs(cc); err != nil {
+		return err
+	}
 	if err := checkLocalCaptures(cc); err != nil {
 		return err
 	}
