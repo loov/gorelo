@@ -1,0 +1,17 @@
+# One spec cannot be split between two target files.
+
+va -> x.go
+vb -> y.go
+
+@error "va" and "vb" share one declaration
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/v.go --
+package pkg
+
+var va, vb = 1, 2
+
+func Use() int { return va + vb }

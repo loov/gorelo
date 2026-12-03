@@ -91,10 +91,10 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 		case *ast.GenDecl:
 			spec := findSpecForIdent(d, rr.DefIdent.Ident)
 
-			if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Names) > 1 {
-				plan.Warnings.AddAtf(rr, ix,
-					"%q is part of a multi-name declaration; all names in the spec will be moved together",
-					rr.Group.Name)
+			if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Names) > 1 && rr.isCrossFileMove() {
+				if err := checkMultiNameSpec(ix, vs, rr, resolved); err != nil {
+					return nil, err
+				}
 			}
 
 			if spec != nil && len(d.Specs) > 1 && !wholeGroupMoves(d, rr, resolved) {
@@ -121,6 +121,31 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 	}
 
 	return spans, nil
+}
+
+// checkMultiNameSpec returns an error unless every name of the
+// multi-name spec vs, which holds rr's declaration, moves to rr's
+// target file. The spec moves as one piece, so a name left out would
+// move without its references being updated.
+func checkMultiNameSpec(ix *mast.Index, vs *ast.ValueSpec, rr *resolvedRelo, resolved []*resolvedRelo) error {
+	for _, name := range vs.Names {
+		if name.Name == "_" {
+			continue
+		}
+		grp := ix.Group(name)
+		together := false
+		for _, r := range resolved {
+			if r.Group == grp && r.File == rr.File && r.TargetFile == rr.TargetFile {
+				together = true
+				break
+			}
+		}
+		if !together {
+			return fmt.Errorf("%q and %q share one declaration; move or remove them together to the same file",
+				rr.Group.Name, name.Name)
+		}
+	}
+	return nil
 }
 
 // wholeGroupMoves reports whether every spec of gd moves to rr's target

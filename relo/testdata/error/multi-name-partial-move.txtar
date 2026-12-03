@@ -1,0 +1,21 @@
+# Va and Vb share one spec, which moves as a whole. Moving only Va
+# would carry Vb along without updating its references.
+
+Va F -> sub/v.go
+
+@error "Va" and "Vb" share one declaration
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/v.go --
+package pkg
+
+var Va, Vb = F()
+
+func F() (int, int) { return 1, 2 }
+-- input/use.go --
+package pkg
+
+func Use() int { return Vb }

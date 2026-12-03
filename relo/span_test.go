@@ -140,7 +140,7 @@ func TestExprListUsesIota(t *testing.T) {
 	}
 }
 
-func TestComputeSpans_MultiNameValueSpecWarning(t *testing.T) {
+func TestComputeSpans_MultiNameValueSpecPartialMove(t *testing.T) {
 	t.Parallel()
 
 	ix := loadTestIndex(t, map[string]string{
@@ -170,11 +170,9 @@ func TestComputeSpans_MultiNameValueSpecWarning(t *testing.T) {
 		TargetName: "X",
 	}
 
-	plan := &Plan{}
-	computeSpans(&compileCtx{ix: ix, resolved: []*resolvedRelo{rr}, plan: plan})
-
-	if !hasWarning(plan, "multi-name declaration") {
-		t.Errorf("expected multi-name warning, got: %v", plan.Warnings)
+	_, err := computeSpans(&compileCtx{ix: ix, resolved: []*resolvedRelo{rr}, plan: &Plan{}})
+	if !errContains(err, `"X" and "Y" share one declaration`) {
+		t.Errorf("expected multi-name error, got: %v", err)
 	}
 }
 

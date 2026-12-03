@@ -1,0 +1,16 @@
+# Removing x would remove y with it, since they share one spec.
+
+x=-
+
+@error "x" and "y" share one declaration
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/v.go --
+package pkg
+
+var x, y = 1, 2
+
+func Use() int { return y }
