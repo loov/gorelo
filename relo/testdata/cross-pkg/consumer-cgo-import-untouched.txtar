@@ -1,0 +1,38 @@
+# A consumer whose first import is the cgo pseudo-import must keep
+# import "C" as its own declaration, directly after its preamble.
+# New imports go into a separate declaration.
+
+X -> b/b.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func X() int { return 1 }
+-- input/c/c.go --
+package c
+
+// static int one(void) { return 1; }
+import "C"
+
+import "example.com/m/a"
+
+func F() int { return int(C.one()) + a.X() }
+-- golden/b/b.go --
+package b
+
+func X() int { return 1 }
+-- golden/c/c.go --
+package c
+
+// static int one(void) { return 1; }
+import "C"
+
+import (
+	"example.com/m/b"
+)
+
+func F() int { return int(C.one()) + b.X() }

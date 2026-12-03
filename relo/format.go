@@ -84,10 +84,12 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 		}
 	}
 
-	// Look for single-line import — convert to grouped block.
+	// Look for single-line import — convert to grouped block. The cgo
+	// pseudo-import must stay a separate declaration right after its
+	// preamble comment, so it is never converted.
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "import ") && !strings.HasPrefix(trimmed, "import (") {
+		if strings.HasPrefix(trimmed, "import ") && !strings.HasPrefix(trimmed, "import (") && trimmed != `import "C"` {
 			existingImport := "\t" + strings.TrimPrefix(trimmed, "import ")
 			out := make([]string, 0, len(lines)+len(newLines)+3)
 			out = append(out, lines[:i]...)
