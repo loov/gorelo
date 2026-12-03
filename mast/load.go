@@ -437,27 +437,60 @@ func hasUnresolvedSelectors(files []*ast.File, info *types.Info) bool {
 // for the host platform only, so a field or method declared only in an
 // imported package's windows files cannot be resolved against it.
 //
-// Only direct imports are replaced: a type reached through a further
-// module package still has its host-platform method set.
+// Packages are rechecked after the module packages they import, and a
+// rechecked package replaces its passes with the new ones. A pass that
+// imports a rechecked package is rechecked too, so a type reached
+// through a further module package (mid.H embedding w.T) gets the
+// method set of w's own pass rather than the host-platform one.
 func recheckPasses(ix *Index, depPkgs map[string]*types.Package) {
-	for _, path := range slices.Sorted(maps.Keys(ix.passes)) {
+	rebuilt := map[string]bool{}
+	for _, path := range passOrder(ix.passes) {
+		var out []*checkedPass
 		for _, p := range ix.passes[path] {
-			if !p.unresolved {
+			imported := moduleImports(ix.passes, p)
+			if len(imported) == 0 || !p.unresolved && !slices.ContainsFunc(imported, func(s string) bool { return rebuilt[s] }) {
+				out = append(out, p)
 				continue
 			}
-			if imported := moduleImports(ix.passes, p); len(imported) > 0 {
-				recheck(ix, p, imported, depPkgs)
-			}
+			out = append(out, recheck(ix, p, imported, depPkgs)...)
+			rebuilt[path] = true
 		}
+		ix.passes[path] = out
 	}
 	ix.passes = nil
+}
+
+// passOrder returns the paths of passes with each package after the
+// module packages it imports. Import cycles through test files are
+// broken arbitrarily.
+func passOrder(passes map[string][]*checkedPass) []string {
+	var order []string
+	seen := map[string]bool{}
+	var visit func(path string)
+	visit = func(path string) {
+		if seen[path] {
+			return
+		}
+		seen[path] = true
+		for _, p := range passes[path] {
+			for _, imp := range moduleImports(passes, p) {
+				visit(imp)
+			}
+		}
+		order = append(order, path)
+	}
+	for _, path := range slices.Sorted(maps.Keys(passes)) {
+		visit(path)
+	}
+	return order
 }
 
 // recheck repeats p importing the imported packages' own passes. Each
 // configuration p covers uses the passes covering it; a pass of all
 // files takes the configurations of the imports' passes, so each file
-// sees its own platform's declarations. p runs once per distinct choice.
-func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*types.Package) {
+// sees its own platform's declarations. p runs once per distinct choice,
+// and recheck returns the resulting passes.
+func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*types.Package) []*checkedPass {
 	cfgs := p.cfgs
 	if cfgs == nil {
 		for _, path := range imported {
@@ -470,8 +503,12 @@ func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*t
 		cfgs = []*buildConfig{nil}
 	}
 
-	var variants []map[string]*types.Package
-	seen := map[string]bool{}
+	type variant struct {
+		chosen map[string]*types.Package
+		cfgs   []*buildConfig
+	}
+	var variants []*variant
+	byKey := map[string]*variant{}
 	for _, c := range cfgs {
 		chosen := map[string]*types.Package{}
 		var key strings.Builder
@@ -480,20 +517,35 @@ func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*t
 			chosen[path] = q.pkg
 			fmt.Fprintf(&key, "%p,", q)
 		}
-		if !seen[key.String()] {
-			seen[key.String()] = true
-			variants = append(variants, chosen)
+		v := byKey[key.String()]
+		if v == nil {
+			v = &variant{chosen: chosen}
+			byKey[key.String()] = v
+			variants = append(variants, v)
+		}
+		if c != nil {
+			v.cfgs = append(v.cfgs, c)
 		}
 	}
 
-	for _, chosen := range variants {
-		checkPass(ix, p.files, p.fileMap, p.pkgPath, p.pkgName, func(path string) *types.Package {
-			if pkg, ok := chosen[path]; ok {
+	out := make([]*checkedPass, 0, len(variants))
+	for _, v := range variants {
+		tpkg, _ := checkPass(ix, p.files, p.fileMap, p.pkgPath, p.pkgName, func(path string) *types.Package {
+			if pkg, ok := v.chosen[path]; ok {
 				return pkg
 			}
 			return depPkgs[path]
 		})
+		cfgs := v.cfgs
+		if len(variants) == 1 {
+			cfgs = p.cfgs
+		}
+		out = append(out, &checkedPass{
+			cfgs: cfgs, files: p.files, fileMap: p.fileMap,
+			pkgPath: p.pkgPath, pkgName: p.pkgName, pkg: tpkg,
+		})
 	}
+	return out
 }
 
 // moduleImports returns the paths p's files import that mast loaded

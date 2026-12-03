@@ -1,0 +1,30 @@
+# x_windows.go reaches w.T's field and method through mid.H, and every
+# package is windows-only. Renaming the field reaches those uses too.
+exec gorelo apply './w.T.F=G'
+grep 'G int' w/w_windows.go
+grep 'h.G \+ h.M\(\) \+ h.T.G' x_windows.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- m.go --
+package m
+-- w/w_windows.go --
+package w
+
+type T struct{ F int }
+
+func (t *T) M() int { return t.F }
+-- mid/mid_windows.go --
+package mid
+
+import "example.com/m/w"
+
+type H struct{ *w.T }
+-- x_windows.go --
+package m
+
+import "example.com/m/mid"
+
+func X(h mid.H) int { return h.F + h.M() + h.T.F }
