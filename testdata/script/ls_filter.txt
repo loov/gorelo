@@ -1,0 +1,37 @@
+# A qualified specifier only lists the declaration it names, not
+# same-named declarations in other packages.
+exec gorelo ls ./a.Server
+stdout 'a/a\.go'
+stdout 'method.*Server\.Stop'
+! stdout 'b/b\.go'
+
+exec gorelo ls b/b.go:Server
+stdout 'b/b\.go'
+! stdout 'a/'
+
+# Type#Method lists only that method.
+exec gorelo ls './a.Server#Start'
+stdout 'method.*Server\.Start'
+! stdout 'type.*Server'
+! stdout 'Server\.Stop'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+type Server struct{ Name string }
+
+func (s *Server) Start() {}
+-- a/srv.go --
+package a
+
+func (s *Server) Stop() {}
+-- b/b.go --
+package b
+
+type Server struct{}
+
+func (s *Server) Stop() {}

@@ -88,25 +88,13 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 
 	source := relo.ResolveSource(ix, item.Source, absDir)
 
-	var id *ast.Ident
+	id, err := findItem(ix, item, source)
+	if err != nil {
+		return refsResult{}, err
+	}
 	var kindStr string
-
-	switch {
-	case item.Field != "":
-		id = ix.FindFieldDef(item.Name, item.Field, source)
-		if id == nil {
-			return refsResult{}, fmt.Errorf("could not find field/method %q on %q", item.Field, item.Name)
-		}
+	if item.Field != "" {
 		kindStr = "field"
-	default:
-		id = ix.FindDef(item.Name, source)
-		if id == nil {
-			src := ""
-			if item.Source != "" {
-				src = " in " + item.Source
-			}
-			return refsResult{}, fmt.Errorf("could not find %q%s", item.Name, src)
-		}
 	}
 
 	grp := ix.Group(id)
@@ -176,6 +164,27 @@ func objectKindString(k mast.ObjectKind) string {
 	default:
 		return "unknown"
 	}
+}
+
+// findItem returns the defining ident for a parsed specifier: the
+// declaration itself, or the field or method named after '#'.
+func findItem(ix *mast.Index, item rules.Item, source string) (*ast.Ident, error) {
+	if item.Field != "" {
+		id := ix.FindFieldDef(item.Name, item.Field, source)
+		if id == nil {
+			return nil, fmt.Errorf("could not find field/method %q on %q", item.Field, item.Name)
+		}
+		return id, nil
+	}
+	id := ix.FindDef(item.Name, source)
+	if id == nil {
+		src := ""
+		if item.Source != "" {
+			src = " in " + item.Source
+		}
+		return nil, fmt.Errorf("could not find %q%s", item.Name, src)
+	}
+	return id, nil
 }
 
 func relPath(absDir, path string) string {

@@ -108,38 +108,46 @@ func (c *cmdLs) Execute(ctx context.Context) error {
 
 // lsFilter tracks which declarations to include based on specifier arguments.
 type lsFilter struct {
-	names map[string]bool // declaration names to show (including their methods)
+	groups map[*mast.Group]bool // declarations to show, including methods of selected types
 }
 
-func (f *lsFilter) match(name, kind, receiver string) bool {
+func (f *lsFilter) match(ix *mast.Index, ident *ast.Ident) bool {
 	if f == nil {
 		return true
 	}
-	if kind == "method" {
-		return f.names[receiver]
-	}
-	return f.names[name]
+	return f.groups[ix.Group(ident)]
 }
 
 // buildFilter parses specifier arguments and resolves them against the index
-// to find matching declaration names.
+// to the declaration groups they select. A type selects its methods too;
+// Type#Method selects just that method. Build-tag variants share a group, so
+// they are listed together.
 func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error) {
-	f := &lsFilter{names: make(map[string]bool)}
+	f := &lsFilter{groups: make(map[*mast.Group]bool)}
 	for _, arg := range args {
 		item, err := rules.ParseItem(arg)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", arg, err)
 		}
 		source := relo.ResolveSource(ix, item.Source, absDir)
-		id := ix.FindDef(item.Name, source)
-		if id == nil {
-			src := ""
-			if item.Source != "" {
-				src = " in " + item.Source
-			}
-			return nil, fmt.Errorf("could not find %q%s", item.Name, src)
+		id, err := findItem(ix, item, source)
+		if err != nil {
+			return nil, err
 		}
-		f.names[item.Name] = true
+		grp := ix.Group(id)
+		if grp == nil {
+			return nil, fmt.Errorf("no group for %q", arg)
+		}
+		if item.Field != "" && grp.Kind != mast.ObjectMethod {
+			// A field is not a top-level declaration; show its type.
+			grp = ix.Group(ix.FindDef(item.Name, source))
+		}
+		f.groups[grp] = true
+		if item.Field == "" && grp.Kind == mast.ObjectTypeName {
+			for _, m := range collectTypeMethods(ix, grp) {
+				f.groups[m] = true
+			}
+		}
 	}
 	return f, nil
 }
@@ -187,7 +195,7 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 						entry.Kind = "method"
 						entry.Receiver = mast.ReceiverTypeName(d.Recv)
 					}
-					if !filter.match(entry.Name, entry.Kind, entry.Receiver) {
+					if !filter.match(ix, d.Name) {
 						continue
 					}
 					entry.Line, entry.EndLine = declLines(ix.Fset, d, d.Doc)
@@ -203,7 +211,7 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 					for _, spec := range d.Specs {
 						switch s := spec.(type) {
 						case *ast.TypeSpec:
-							if !filter.match(s.Name.Name, kind, "") {
+							if !filter.match(ix, s.Name) {
 								continue
 							}
 							entry := lsEntry{Name: s.Name.Name, Kind: kind, ident: s.Name}
@@ -216,7 +224,7 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 							decls = append(decls, entry)
 						case *ast.ValueSpec:
 							for _, name := range s.Names {
-								if !filter.match(name.Name, kind, "") {
+								if !filter.match(ix, name) {
 									continue
 								}
 								entry := lsEntry{Name: name.Name, Kind: kind, ident: name}
