@@ -181,9 +181,16 @@ func run(dir, listen, cpuprofile string) (err error) {
 	http.HandleFunc("/file", s.handleFile)
 	http.HandleFunc("/group", s.handleGroup)
 
+	// The Host check guards a loopback server against DNS rebinding. A
+	// non-loopback listen address is a request for remote access, which
+	// the check would refuse.
+	var handler http.Handler = http.DefaultServeMux
+	if isLoopback(listen) {
+		handler = localHostOnly(handler)
+	}
 	srv := &http.Server{
 		Addr:              listen,
-		Handler:           localHostOnly(http.DefaultServeMux),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		// WriteTimeout is generous so large file responses can finish.
@@ -585,6 +592,20 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 	// Encode errors after headers are sent mean the client went away,
 	// which is not actionable on a local dev server.
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// isLoopback reports whether the listen address only accepts
+// connections from this machine.
+func isLoopback(listen string) bool {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // localHostOnly rejects requests whose Host header is not a loopback

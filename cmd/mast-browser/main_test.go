@@ -11,6 +11,27 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
+func TestIsLoopback(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		listen string
+		want   bool
+	}{
+		{"127.0.0.1:8080", true},
+		{"localhost:8080", true},
+		{"[::1]:8080", true},
+		{":8080", false},
+		{"0.0.0.0:8080", false},
+		{"192.168.1.5:8080", false},
+	}
+	for _, tt := range tests {
+		if got := isLoopback(tt.listen); got != tt.want {
+			t.Errorf("isLoopback(%q) = %v, want %v", tt.listen, got, tt.want)
+		}
+	}
+}
+
 func TestHandleFileServesLoadedSource(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) {
