@@ -270,3 +270,36 @@ func TestApplyPlan_DirectoryDestination(t *testing.T) {
 		t.Errorf("a.go = %q, want it unchanged", data)
 	}
 }
+
+func TestApplyPlan_WritesThroughSymlink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.go")
+	link := filepath.Join(dir, "link.go")
+	if err := os.WriteFile(target, []byte("package old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real.go", link); err != nil {
+		t.Skip("symlinks not supported:", err)
+	}
+
+	plan := &Plan{Edits: []FileEdit{{Path: link, Content: "package new\n"}}}
+	if err := applyPlan(plan); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("link.go was replaced by a regular file")
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "package new\n" {
+		t.Errorf("real.go = %q, want the new content", data)
+	}
+}

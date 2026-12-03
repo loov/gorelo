@@ -16,6 +16,9 @@ import (
 // Replaced and deleted files are kept as backups until every step has
 // succeeded; when a step fails, the backups are restored and the files
 // and directories the plan created are removed again.
+//
+// A written path that is a symlink is followed: the link stays and its
+// target receives the new content. A deleted symlink is removed itself.
 func applyPlan(plan *Plan) (err error) {
 	type step struct {
 		tmp    string // staged content, renamed to path
@@ -73,6 +76,9 @@ func applyPlan(plan *Plan) (err error) {
 	var deletes []*step
 	for _, fe := range plan.Edits {
 		path := fe.Path
+		if real, err := filepath.EvalSymlinks(path); err == nil && !fe.IsDelete {
+			path = real
+		}
 		fi, statErr := os.Stat(path)
 		if statErr == nil && fi.IsDir() {
 			return fmt.Errorf("writing %q: is a directory", fe.Path)
