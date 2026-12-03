@@ -21,6 +21,7 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 	file, _ := parser.ParseFile(fset, "", src, parser.ImportsOnly)
 
 	existing := make(map[string]string)
+	aliased := make(map[importEntry]bool)
 	if file != nil {
 		for _, imp := range file.Imports {
 			p := importPath(imp)
@@ -29,13 +30,18 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 				alias = imp.Name.Name
 			}
 			existing[p] = alias
+			aliased[importEntry{Path: p, Alias: alias}] = true
 		}
 	}
 
 	var newLines []string
 	var warnings Warnings
 	for _, entry := range entries {
-		if existingAlias, has := existing[entry.Path]; has {
+		if entry.Dup {
+			if aliased[importEntry{Path: entry.Path, Alias: entry.Alias}] {
+				continue
+			}
+		} else if existingAlias, has := existing[entry.Path]; has {
 			expected := entry.Alias
 			if expected == "" {
 				expected = guessImportLocalName(entry.Path)
@@ -158,12 +164,14 @@ func removeUnusedImportsText(src string, p importPruning) string {
 		return true
 	})
 
-	var unusedPaths []string
+	// Keyed by spec: a path imported twice under different names may
+	// lose one import and keep the other.
+	unused := make(map[*ast.ImportSpec]bool)
 	for _, imp := range file.Imports {
 		impPath := importPath(imp)
 		if imp.Name != nil && imp.Name.Name == "." {
 			if p.deadDot[impPath] {
-				unusedPaths = append(unusedPaths, imp.Path.Value)
+				unused[imp] = true
 			}
 			continue
 		}
@@ -183,22 +191,17 @@ func removeUnusedImportsText(src string, p importPruning) string {
 			continue
 		}
 		if !usedPkgs[localName] {
-			unusedPaths = append(unusedPaths, imp.Path.Value)
+			unused[imp] = true
 		}
 	}
 
-	if len(unusedPaths) == 0 {
+	if len(unused) == 0 {
 		return src
-	}
-
-	unusedSet := make(map[string]bool)
-	for _, p := range unusedPaths {
-		unusedSet[p] = true
 	}
 
 	removeLines := make(map[int]bool)
 	for _, imp := range file.Imports {
-		if unusedSet[imp.Path.Value] {
+		if unused[imp] {
 			removeLines[fset.Position(imp.Pos()).Line] = true
 			if imp.Doc != nil {
 				startLine := fset.Position(imp.Doc.Pos()).Line

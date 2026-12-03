@@ -1,0 +1,54 @@
+# The consumer already imports the destination package, but a local
+# variable shadows that import's name where the moved function is used.
+# The consumer gets a second import of the path under a free name.
+
+X -> b/x.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func X() int { return 1 }
+-- input/b/b.go --
+package b
+
+func Y() int { return 2 }
+-- input/c/c.go --
+package c
+
+import (
+	"example.com/m/a"
+	"example.com/m/b"
+)
+
+func F() int {
+	b := 3
+	return b + a.X()
+}
+
+func G() int { return b.Y() }
+-- golden/b/b.go --
+package b
+
+func Y() int { return 2 }
+-- golden/b/x.go --
+package b
+
+func X() int { return 1 }
+-- golden/c/c.go --
+package c
+
+import (
+	"example.com/m/b"
+	mb "example.com/m/b"
+)
+
+func F() int {
+	b := 3
+	return b + mb.X()
+}
+
+func G() int { return b.Y() }

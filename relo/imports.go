@@ -36,6 +36,9 @@ type importChange struct {
 type importEntry struct {
 	Path  string
 	Alias string
+	// Dup marks a second import of a path the file already imports
+	// under a name that is shadowed where this one is used.
+	Dup bool
 }
 
 // importSet holds import changes organized by file.
@@ -83,11 +86,19 @@ func warnNontransferableImports(cc *compileCtx) {
 // import; for an entry without an explicit alias that is the name of
 // an existing import of the same path, if any.
 func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry importEntry) string {
+	return addImportEntryAt(is, ix, filePath, entry, nil)
+}
+
+// addImportEntryAt is addImportEntry for a use site where the names in
+// site are declared and would shadow an import. An existing import of
+// the path whose name is in site is not reused; the path is imported
+// again under a name that is free.
+func addImportEntryAt(is *importSet, ix *mast.Index, filePath string, entry importEntry, site map[string]bool) string {
 	ic := is.ensureFile(filePath)
 	loadExistingImports(ic, ix, filePath)
 
 	if entry.Alias == "" {
-		if name, ok := ic.localNameOf(entry.Path); ok {
+		if name, ok := ic.localNameOf(entry.Path, site); ok {
 			return name
 		}
 		if real := packageNameForImport(ix, entry.Path); real != guessImportLocalName(entry.Path) {
@@ -96,12 +107,12 @@ func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry import
 	}
 
 	desired := importEntryLocalName(entry)
-	if owner, exists := ic.used[desired]; exists && owner == entry.Path {
+	if owner, exists := ic.used[desired]; exists && owner == entry.Path && !site[desired] {
 		return desired // already imported (existing or queued)
 	}
 	taken := func(name string) bool {
 		_, used := ic.used[name]
-		return used || ic.reserved[name]
+		return used || ic.reserved[name] || site[name]
 	}
 	if taken(desired) {
 		alias := parentPrefixedName(entry.Path)
@@ -119,6 +130,7 @@ func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry import
 		}
 		entry.Alias = alias
 	}
+	_, entry.Dup = ic.localNameOf(entry.Path, nil)
 	ic.Add = append(ic.Add, entry)
 	name := importEntryLocalName(entry)
 	ic.used[name] = entry.Path
@@ -126,19 +138,34 @@ func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry import
 }
 
 // localNameOf returns the name under which impPath is already imported
-// (or queued) in the file. Blank and dot imports do not count.
-func (ic *importChange) localNameOf(impPath string) (string, bool) {
+// (or queued) in the file, skipping names in shadowed. Blank and dot
+// imports do not count.
+func (ic *importChange) localNameOf(impPath string, shadowed map[string]bool) (string, bool) {
 	for _, list := range [][]importEntry{ic.Existing, ic.Add} {
 		for _, e := range list {
 			if e.Path != impPath {
 				continue
 			}
-			if name := importEntryLocalName(e); name != "_" && name != "." {
+			if name := importEntryLocalName(e); name != "_" && name != "." && !shadowed[name] {
 				return name, true
 			}
 		}
 	}
 	return "", false
+}
+
+// siteNames returns the names declared or referenced in the top-level
+// declaration of file that contains pos. An import used at pos must
+// not be known by any of them.
+func siteNames(ix *mast.Index, file *ast.File, pos token.Pos) map[string]bool {
+	names := make(map[string]bool)
+	for _, decl := range file.Decls {
+		if decl.Pos() <= pos && pos < decl.End() {
+			reserveNamesInRange(names, ix, file, decl.Pos(), decl.End())
+			break
+		}
+	}
+	return names
 }
 
 // packageNameForImport returns the actual package name for impPath if

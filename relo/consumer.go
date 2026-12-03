@@ -102,7 +102,8 @@ func computeConsumerEdits(cc *compileCtx) {
 			// qualifier comes from the registered import.
 			qualifier := qe.Qualifier
 			if qe.ImportPath != "" {
-				qualifier = addImportEntry(imports, ix, filePath, importEntry{Path: qe.ImportPath})
+				site := siteNames(ix, id.File.Syntax, id.Ident.Pos())
+				qualifier = addImportEntryAt(imports, ix, filePath, importEntry{Path: qe.ImportPath}, site)
 			}
 			if !qualified {
 				emitEdit(edits, filePath, identOff, identOff, qualifier+".", "consumer-qualifier")

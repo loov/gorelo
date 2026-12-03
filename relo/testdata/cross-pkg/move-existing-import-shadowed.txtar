@@ -1,0 +1,47 @@
+# The destination file imports a package that the moved code uses under
+# another name, and the moved code has a local variable named like the
+# destination's import. The moved code gets its own import of the path.
+
+F -> c/c.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/b/b.go --
+package b
+
+func Y() int { return 2 }
+-- input/a/a.go --
+package a
+
+import pb "example.com/m/b"
+
+func F() int {
+	b := 3
+	return b + pb.Y()
+}
+-- input/c/c.go --
+package c
+
+import "example.com/m/b"
+
+func G() int { return b.Y() }
+-- golden/b/b.go --
+package b
+
+func Y() int { return 2 }
+-- golden/c/c.go --
+package c
+
+import (
+	"example.com/m/b"
+	pb "example.com/m/b"
+)
+
+func G() int { return b.Y() }
+
+func F() int {
+	b := 3
+	return b + pb.Y()
+}

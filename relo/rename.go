@@ -107,6 +107,13 @@ type spanRewriter struct {
 
 	// registered tracks imports already queued to avoid duplicates.
 	registered map[string]bool
+
+	// site holds the names the moved span declares or references; an
+	// import the span uses must not be known by one of them.
+	site map[string]bool
+
+	// local maps import paths to the name registered for the span.
+	local map[string]string
 }
 
 // groupAction describes how a moved group's references should be
@@ -146,7 +153,11 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 		importByLocal:    make(map[string]string),
 		specByPath:       make(map[string]*ast.ImportSpec),
 		registered:       make(map[string]bool),
+		site:             make(map[string]bool),
+		local:            make(map[string]string),
 	}
+	tf := ix.Fset.File(rr.File.Syntax.Pos())
+	reserveNamesInRange(sw.site, ix, rr.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End))
 
 	// Build per-group action lookup.
 	for _, r := range resolved {
@@ -213,7 +224,7 @@ func (sw *spanRewriter) registerImport(impPath string) {
 		return
 	}
 	sw.registered[impPath] = true
-	addImportEntry(sw.imports, sw.ix, sw.targetPath, importEntry{Path: impPath})
+	sw.local[impPath] = addImportEntryAt(sw.imports, sw.ix, sw.targetPath, importEntry{Path: impPath}, sw.site)
 }
 
 // registerExternalImport registers an import discovered in the span
@@ -233,7 +244,7 @@ func (sw *spanRewriter) registerExternalImport(impPath string) {
 	if localName != guessImportLocalName(impPath) && !sw.destImports(impPath) {
 		entry.Alias = localName
 	}
-	addImportEntry(sw.imports, sw.ix, sw.targetPath, entry)
+	sw.local[impPath] = addImportEntryAt(sw.imports, sw.ix, sw.targetPath, entry, sw.site)
 }
 
 // destImports reports whether the destination file already imports
@@ -241,7 +252,7 @@ func (sw *spanRewriter) registerExternalImport(impPath string) {
 func (sw *spanRewriter) destImports(impPath string) bool {
 	ic := sw.imports.ensureFile(sw.targetPath)
 	loadExistingImports(ic, sw.ix, sw.targetPath)
-	_, ok := ic.localNameOf(impPath)
+	_, ok := ic.localNameOf(impPath, sw.site)
 	return ok
 }
 
@@ -258,6 +269,9 @@ func (sw *spanRewriter) srcLocalName(spec *ast.ImportSpec, impPath string) strin
 
 // destLocal returns the local name the destination uses for impPath.
 func (sw *spanRewriter) destLocal(impPath string) string {
+	if name, ok := sw.local[impPath]; ok {
+		return name
+	}
 	if ic := sw.imports.byFile[sw.targetPath]; ic != nil {
 		for _, e := range ic.Add {
 			if e.Path == impPath && e.Alias != "" {
