@@ -33,7 +33,7 @@ default.
 
 | Flag              | Default | Description                                         |
 |-------------------|---------|-----------------------------------------------------|
-| `-v`, `--verbose` | `false` | Print each file edit to stderr                      |
+| `-v`, `--verbose` | `false` | `apply`: print the plan to stderr before writing    |
 | `--no-verify`     | `false` | Skip type-checking the edited packages before write |
 
 Before writing, `apply` and `check` type-check the edited packages and

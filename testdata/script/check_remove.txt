@@ -3,6 +3,11 @@ exec gorelo check 'Other=-'
 stdout 'remove +func +Other +a\.go'
 stdout 'modify.*a\.go'
 
+# -v does not move the plan of check to stderr.
+exec gorelo check -v 'Other=-'
+stdout 'remove +func +Other'
+! stderr 'remove'
+
 -- go.mod --
 module example.com/test
 

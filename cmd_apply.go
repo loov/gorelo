@@ -165,8 +165,10 @@ func runRelo(opts reloOptions) error {
 
 	// Dry run or verbose: print plan summary.
 	if opts.dryRun || opts.verbose {
+		// check prints the plan as its output; apply -v reports it on
+		// stderr next to the writes.
 		w := os.Stdout
-		if opts.verbose {
+		if !opts.dryRun {
 			w = os.Stderr
 		}
 		printDeclSummary(w, ix, relos, fileMoves, absDir)
