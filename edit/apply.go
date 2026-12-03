@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"bytes"
 	"fmt"
 	"sort"
 	"strings"
@@ -328,7 +329,7 @@ func computeRealizedContent(prims []Primitive, children map[int][]int, files map
 		if err != nil {
 			return nil, err
 		}
-		realized[i] = applyMoveOptions(out, mv.Options)
+		realized[i] = applyMoveOptions(out, mv.Options, lineEnding(files[mv.Dest.Path], src))
 	}
 	return realized, nil
 }
@@ -478,8 +479,9 @@ func sourceLess(a, b Span) bool {
 }
 
 // applyMoveOptions applies TrimLeadingBlank, Dedent, and AppendNewline
-// to the realized content of a Move, in that order.
-func applyMoveOptions(b []byte, opts MoveOptions) []byte {
+// to the realized content of a Move, in that order. AppendNewline
+// appends eol.
+func applyMoveOptions(b []byte, opts MoveOptions, eol string) []byte {
 	s := string(b)
 	if opts.TrimLeadingBlank {
 		for {
@@ -496,13 +498,23 @@ func applyMoveOptions(b []byte, opts MoveOptions) []byte {
 		s = dedent(s)
 	}
 	if opts.AppendNewline && !strings.HasSuffix(s, "\n") {
-		if strings.Contains(s, "\r\n") {
-			s += "\r\n"
-		} else {
-			s += "\n"
-		}
+		s += eol
 	}
 	return []byte(s)
+}
+
+// lineEnding returns the line ending of the first file in order that
+// has a line: "\r\n" or "\n". It defaults to "\n".
+func lineEnding(files ...[]byte) string {
+	for _, b := range files {
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			if i > 0 && b[i-1] == '\r' {
+				return "\r\n"
+			}
+			return "\n"
+		}
+	}
+	return "\n"
 }
 
 // dedent strips the common leading run of spaces-and-tabs from each

@@ -585,6 +585,23 @@ func TestApply_MoveAppendNewlineOption(t *testing.T) {
 	checkApply(t, &p, files, map[string]string{"b.go": "abc\n"})
 }
 
+func TestApply_MoveAppendNewlineLineEnding(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ a, b, want string }{
+		// The moved bytes hold no line ending, so the CRLF source decides.
+		{a: "abc\r\nx\r\n", b: "", want: "abc\r\n"},
+		// A destination with lines wins over the source.
+		{a: "abc\r\n", b: "y\n", want: "abc\ny\n"},
+		{a: "abc\n", b: "y\r\n", want: "abc\r\ny\r\n"},
+	} {
+		files := map[string][]byte{"a.go": []byte(tc.a), "b.go": []byte(tc.b)}
+		var p Plan
+		p.Move(Span{Path: "a.go", Start: 0, End: 3}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{AppendNewline: true}, "m")
+		checkApply(t, &p, files, map[string]string{"b.go": tc.want})
+	}
+}
+
 func TestApply_StressMoveRenameDetach(t *testing.T) {
 	t.Parallel()
 
