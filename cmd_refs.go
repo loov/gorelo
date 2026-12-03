@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,9 +131,16 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		name = item.Name + "." + item.Field
 	}
 
-	// Collect use locations.
+	// Collect use locations. An embedded field shares the type's group;
+	// its keys and selectors live in separate def-less field groups.
+	uses := grp.Idents
+	if emb := grp.FindIdent(id, mast.IdentUse); item.Field != "" && emb != nil && emb.File != nil {
+		for _, fg := range ix.EmbeddedFieldGroups(grp.Name, emb.File.Pkg.Path) {
+			uses = append(slices.Clip(uses), fg.Idents...)
+		}
+	}
 	var refs []refsLoc
-	for _, ident := range grp.Idents {
+	for _, ident := range uses {
 		if ident.Kind != mast.IdentUse || ident.File == nil {
 			continue
 		}

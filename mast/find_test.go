@@ -400,3 +400,37 @@ func TestFindFieldDefInterfaceExisting(t *testing.T) {
 		t.Errorf("got %q, want %q", id.Name, "String")
 	}
 }
+
+// TestFindFieldDefEmbedded verifies that embedded fields are found by
+// their implicit field name, in all spellings of the embedded type.
+func TestFindFieldDefEmbedded(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go": "package a\n\ntype Ext struct{}\n",
+		"s.go": `package m
+
+import "m/a"
+
+type Base struct{}
+type Ptr struct{}
+type Gen[T any] struct{}
+
+type Server struct {
+	Base
+	*Ptr
+	a.Ext
+	Gen[int]
+}
+`,
+	})
+	for _, name := range []string{"Base", "Ptr", "Ext", "Gen"} {
+		id := ix.FindFieldDef("Server", name, "")
+		if id == nil {
+			t.Errorf("FindFieldDef(Server, %s) = nil", name)
+			continue
+		}
+		if id.Name != name {
+			t.Errorf("FindFieldDef(Server, %s) = %s", name, id.Name)
+		}
+	}
+}

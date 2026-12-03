@@ -203,7 +203,13 @@ func (ix *Index) findFieldByPath(expr ast.Expr, fieldPath string) *ast.Ident {
 			}
 			found := false
 			for _, field := range t.Fields.List {
-				for _, id := range field.Names {
+				names := field.Names
+				if len(names) == 0 {
+					if id := embeddedFieldIdent(field.Type); id != nil {
+						names = []*ast.Ident{id}
+					}
+				}
+				for _, id := range names {
 					if id.Name != part {
 						continue
 					}
@@ -247,6 +253,27 @@ func (ix *Index) findFieldByPath(expr ast.Expr, fieldPath string) *ast.Ident {
 		}
 	}
 	return nil // unreachable: strings.Split always returns ≥1 element
+}
+
+// embeddedFieldIdent returns the ident naming an embedded field (T, *T,
+// pkg.T, T[X]), or nil. It is the ident the index links to the type.
+func embeddedFieldIdent(expr ast.Expr) *ast.Ident {
+	if star, ok := expr.(*ast.StarExpr); ok {
+		expr = star.X
+	}
+	switch t := expr.(type) {
+	case *ast.IndexExpr:
+		expr = t.X
+	case *ast.IndexListExpr:
+		expr = t.X
+	}
+	switch t := expr.(type) {
+	case *ast.Ident:
+		return t
+	case *ast.SelectorExpr:
+		return t.Sel
+	}
+	return nil
 }
 
 // fileMatchesSource reports whether the file path ends with the given source

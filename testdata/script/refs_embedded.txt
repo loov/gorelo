@@ -1,0 +1,22 @@
+# Type.Name finds an embedded field and lists its selector and key uses.
+exec gorelo refs 'Server.Base'
+stdout '^Server\.Base  \(type, server\.go:3\)'
+stdout '^  server\.go:6$'
+stdout '^  server\.go:9$'
+stdout '^  server\.go:10$'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- server.go --
+package main
+
+type Base struct{ X int }
+
+type Server struct {
+	Base
+}
+
+var s = Server{Base: Base{}}
+var _ = s.Base.X
