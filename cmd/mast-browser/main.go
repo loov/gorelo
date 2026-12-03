@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/sync/errgroup"
 
@@ -441,8 +442,8 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 // groupHighlight marks a single referenced identifier within a snippet.
 type groupHighlight struct {
 	Line int    `json:"line"`
-	Col  int    `json:"col"`  // 1-based column (byte offset in line)
-	Len  int    `json:"len"`  // length of identifier in bytes
+	Col  int    `json:"col"`  // 1-based column in UTF-16 code units, as JS strings index
+	Len  int    `json:"len"`  // length of identifier in UTF-16 code units
 	Kind string `json:"kind"` // "def" or "use"
 }
 
@@ -490,16 +491,21 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 	// Collect idents grouped by file path.
 	type identInfo struct {
 		line int
-		col  int // 1-based byte column
-		len  int
+		col  int // 1-based UTF-16 column
+		len  int // length in UTF-16 code units
 		kind string
 	}
 	byFile := map[string][]identInfo{}
 	filePkg := map[string]string{} // rel path → package path
 	var fileOrder []string
 	for _, ident := range g.Idents {
-		pos := s.ix.Fset.Position(ident.Ident.Pos())
+		// Unadjusted so //line directives cannot point outside fileLines.
+		pos := s.ix.Fset.PositionFor(ident.Ident.Pos(), false)
 		rel := relativePath(s.dir, ident.File.Path)
+		var lineText string
+		if lines := s.fileLines[ident.File.Path]; pos.Line >= 1 && pos.Line <= len(lines) {
+			lineText = lines[pos.Line-1]
+		}
 		kind := "use"
 		if ident.Kind == mast.IdentDef {
 			kind = "def"
@@ -512,8 +518,8 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		byFile[rel] = append(byFile[rel], identInfo{
 			line: pos.Line,
-			col:  pos.Column,
-			len:  len(ident.Ident.Name),
+			col:  utf16Len(lineText[:min(max(pos.Column-1, 0), len(lineText))]) + 1,
+			len:  utf16Len(ident.Ident.Name),
 			kind: kind,
 		})
 	}
@@ -584,6 +590,16 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 	// Encode errors after headers are sent mean the client went away,
 	// which is not actionable on a local dev server.
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// utf16Len returns the length of s in UTF-16 code units, which is how
+// JavaScript measures and indexes strings.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }
 
 func relativePath(base, full string) string {
