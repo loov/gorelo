@@ -1,0 +1,21 @@
+# H calls the builtin len. The destination package declares its own
+# len, which the moved call would bind to.
+
+H -> dst/h.go
+
+@error moved decl "H" uses the predeclared "len", which "dst" declares
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/src/h.go --
+package src
+
+func H(s string) int { return len(s) }
+-- input/dst/dst.go --
+package dst
+
+func len(string) int { return 42 }
+
+func Use() int { return len("") }

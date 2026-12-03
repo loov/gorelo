@@ -193,6 +193,9 @@ func detectConflicts(cc *compileCtx) error {
 	if err := checkFileScopeClashes(cc); err != nil {
 		return err
 	}
+	if err := checkPredeclaredCaptures(cc); err != nil {
+		return err
+	}
 
 	// Warn about go:embed / go:generate directives.
 	for _, rr := range resolved {
@@ -1250,6 +1253,69 @@ func checkFileScopeClashes(cc *compileCtx) error {
 		}
 	}
 	return nil
+}
+
+// checkPredeclaredCaptures returns an error when code moved into another
+// package refers to a predeclared identifier such as len or any that the
+// destination package declares itself. After the move the reference
+// would bind to that declaration instead.
+func checkPredeclaredCaptures(cc *compileCtx) error {
+	ix := cc.ix
+	for _, rr := range cc.resolved {
+		s := cc.spans[rr]
+		if s == nil || !rr.isCrossPackageMove() {
+			continue
+		}
+		var targetDecls []ast.Decl
+		for _, path := range sortedKeys(ix.FilesByPath) {
+			f := ix.FilesByPath[path]
+			if filepath.Dir(path) == rr.TargetDir && !strings.HasSuffix(f.Syntax.Name.Name, "_test") {
+				targetDecls = append(targetDecls, f.Syntax.Decls...)
+			}
+		}
+		if len(targetDecls) == 0 {
+			continue
+		}
+		tf := ix.Fset.File(rr.File.Syntax.Pos())
+		checked := make(map[string]bool)
+		for _, name := range universeNamesIn(ix, rr.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End)) {
+			if checked[name] {
+				continue
+			}
+			checked[name] = true
+			for _, decl := range targetDecls {
+				if nameConflicts(decl, name) {
+					return fmt.Errorf("moved decl %q uses the predeclared %q, which %q declares at %v",
+						rr.Group.Name, name, filepath.Base(rr.TargetDir), ix.Fset.Position(decl.Pos()))
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// universeNamesIn returns the predeclared identifiers referenced in
+// [start, end) of file, in source order.
+func universeNamesIn(ix *mast.Index, file *ast.File, start, end token.Pos) []string {
+	var names []string
+	selectors := make(map[*ast.Ident]bool)
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil || n.End() <= start || n.Pos() >= end {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.ImportSpec:
+			return false
+		case *ast.SelectorExpr:
+			selectors[n.Sel] = true
+		case *ast.Ident:
+			if !selectors[n] && n.Pos() >= start && ix.Group(n) == nil && types.Universe.Lookup(n.Name) != nil {
+				names = append(names, n.Name)
+			}
+		}
+		return true
+	})
+	return names
 }
 
 // predeclaredUse returns the position of a reference to the predeclared
