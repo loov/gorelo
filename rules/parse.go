@@ -17,8 +17,14 @@ func Parse(filename string, data []byte) (*File, error) {
 	for i, line := range lines {
 		lineno := i + 1
 
-		// Directives must be checked before comment stripping.
-		if d, ok := parseDirective(line); ok {
+		// Check indentation before stripping comments, so that
+		// indented comment-only lines do not break multiline blocks.
+		indented := len(line) > 0 && (line[0] == ' ' || line[0] == '\t')
+
+		line = stripComment(line)
+		trimmed := strings.TrimSpace(line)
+
+		if d, ok := parseDirective(trimmed); ok {
 			switch d.Key {
 			case "attach":
 				return nil, fmt.Errorf("%s:%d: @attach is no longer supported; use \"fn=Type#Method\" instead", filename, lineno)
@@ -29,16 +35,10 @@ func Parse(filename string, data []byte) (*File, error) {
 			current = nil
 			continue
 		}
-		if strings.HasPrefix(strings.TrimSpace(line), "@") {
+		if strings.HasPrefix(trimmed, "@") {
 			return nil, fmt.Errorf("%s:%d: invalid directive", filename, lineno)
 		}
 
-		// Check indentation before stripping comments, so that
-		// indented comment-only lines do not break multiline blocks.
-		indented := len(line) > 0 && (line[0] == ' ' || line[0] == '\t')
-
-		line = stripComment(line)
-		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			if !indented {
 				current = nil
@@ -296,9 +296,9 @@ func validateFileMove(items []Item, dest string) error {
 	return nil
 }
 
-// parseDirective checks whether line is a "@key value" or "@key=value" directive.
-func parseDirective(line string) (Directive, bool) {
-	trimmed := strings.TrimSpace(line)
+// parseDirective checks whether trimmed is a "@key value" or "@key=value"
+// directive. Comments must already be stripped.
+func parseDirective(trimmed string) (Directive, bool) {
 	if !strings.HasPrefix(trimmed, "@") {
 		return Directive{}, false
 	}

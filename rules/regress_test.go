@@ -19,6 +19,20 @@ func TestParseRegressions(t *testing.T) {
 			input: "\xEF\xBB\xBF@stubs=true",
 			want:  &File{Directives: []Directive{{Key: "stubs", Value: "true"}}},
 		},
+		{
+			name:  "directive inline comments",
+			input: "@fmt goimports          # run formatter\n@stubs=true # c\n@verbose\t# flag",
+			want: &File{Directives: []Directive{
+				{Key: "fmt", Value: "goimports"},
+				{Key: "stubs", Value: "true"},
+				{Key: "verbose", Value: ""},
+			}},
+		},
+		{
+			name:  "directive hash inside value",
+			input: "@fmt gofmt -r a#b",
+			want:  &File{Directives: []Directive{{Key: "fmt", Value: "gofmt -r a#b"}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
