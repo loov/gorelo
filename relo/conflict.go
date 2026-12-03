@@ -178,6 +178,9 @@ func detectConflicts(cc *compileCtx) error {
 	if err := checkMemberCollisions(cc); err != nil {
 		return err
 	}
+	if err := checkLocalCaptures(cc); err != nil {
+		return err
+	}
 
 	// Warn about go:embed / go:generate directives.
 	for _, rr := range resolved {
@@ -773,4 +776,213 @@ func checkImportCycles(cc *compileCtx) error {
 		}
 	}
 	return nil
+}
+
+// checkLocalCaptures returns an error when a reference to a package-scope
+// declaration would, after the run, be spelled as a bare name that a
+// local declaration in scope at that point shadows. This happens when the
+// declaration is renamed to the local's name, or when a qualified
+// reference loses its qualifier because the code and the declaration end
+// up in the same package. Either way the result compiles but refers to the
+// local.
+func checkLocalCaptures(cc *compileCtx) error {
+	ix := cc.ix
+	scopes := make(map[localScopeKey][]posRange)
+
+	// observerDir returns the directory the code at id will live in.
+	observerDir := func(id *mast.Ident) string {
+		off := ix.Fset.Position(id.Ident.Pos()).Offset
+		for _, rr := range cc.resolved {
+			s := cc.spans[rr]
+			if s != nil && rr.isCrossFileMove() && s.File == id.File && off >= s.Start && off < s.End {
+				return rr.TargetDir
+			}
+		}
+		return filepath.Dir(id.File.Path)
+	}
+
+	check := func(grp *mast.Group, id *mast.Ident, ctx string) error {
+		if id.Kind != mast.IdentUse || id.File == nil || !grp.IsPackageScope() {
+			return nil
+		}
+		switch grp.Kind {
+		case mast.ObjectFunc, mast.ObjectConst, mast.ObjectVar, mast.ObjectTypeName:
+		default:
+			return nil
+		}
+		def := grp.DefIdent()
+		if def == nil || def.File == nil {
+			return nil
+		}
+		name, groupDir := grp.Name, filepath.Dir(def.File.Path)
+		if rr := cc.reloByGroup[grp]; rr != nil {
+			name, groupDir = rr.TargetName, rr.TargetDir
+		}
+		if groupDir != observerDir(id) {
+			return nil // stays or becomes qualified
+		}
+		if name == id.Ident.Name && id.Qualifier == nil {
+			return nil // spelling unchanged
+		}
+		key := localScopeKey{file: id.File.Syntax, name: name}
+		ranges, ok := scopes[key]
+		if !ok {
+			ranges = localScopes(id.File.Syntax, name)
+			scopes[key] = ranges
+		}
+		pos := id.Ident.Pos()
+		for _, r := range ranges {
+			if pos >= r.start && pos < r.end {
+				if ctx != "" {
+					return fmt.Errorf("reference to %q in %q would be captured by a local declaration at %v",
+						name, ctx, ix.Fset.Position(r.decl))
+				}
+				return fmt.Errorf("rename of %q to %q would be captured by a local declaration at %v",
+					grp.Name, name, ix.Fset.Position(r.decl))
+			}
+		}
+		return nil
+	}
+
+	// Uses of every renamed or moved declaration.
+	for _, rr := range cc.resolved {
+		for _, id := range rr.Group.Idents {
+			if err := check(rr.Group, id, ""); err != nil {
+				return err
+			}
+		}
+	}
+
+	// References inside moved code, which may lose their qualifier.
+	for _, rr := range cc.resolved {
+		s := cc.spans[rr]
+		if s == nil || !rr.isCrossPackageMove() {
+			continue
+		}
+		var err error
+		walkRange(rr.File.Syntax, ix.Fset, s.Start, s.End, func(n ast.Node) {
+			ident, ok := n.(*ast.Ident)
+			if !ok || err != nil {
+				return
+			}
+			grp := ix.Group(ident)
+			if grp == nil || cc.reloByGroup[grp] != nil {
+				return
+			}
+			if id := grp.FindIdent(ident, mast.IdentUse); id != nil {
+				err = check(grp, id, rr.Group.Name)
+			}
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type localScopeKey struct {
+	file *ast.File
+	name string
+}
+
+// posRange is the region in which a local declaration is visible.
+type posRange struct {
+	decl       token.Pos
+	start, end token.Pos
+}
+
+// localScopes returns the regions of file in which a function-local
+// declaration of name is in scope. It follows the Go scoping rules for
+// parameters, results, receivers, type parameters, short variable
+// declarations, var/const/type declarations, range variables and
+// type-switch bindings.
+func localScopes(file *ast.File, name string) []posRange {
+	var out []posRange
+	var stack []ast.Node
+
+	// scopeEnd is the end of the innermost block-like node on the stack.
+	scopeEnd := func() token.Pos {
+		for i := len(stack) - 1; i >= 0; i-- {
+			switch n := stack[i].(type) {
+			case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.IfStmt,
+				*ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt,
+				*ast.SelectStmt, *ast.FuncLit, *ast.FuncDecl:
+				return n.End()
+			}
+		}
+		return token.NoPos
+	}
+	add := func(id *ast.Ident, start, end token.Pos) {
+		if id != nil && id.Name == name && end.IsValid() {
+			out = append(out, posRange{decl: id.Pos(), start: start, end: end})
+		}
+	}
+	addFields := func(fl *ast.FieldList, start, end token.Pos) {
+		if fl == nil {
+			return
+		}
+		for _, f := range fl.List {
+			for _, id := range f.Names {
+				add(id, start, end)
+			}
+		}
+	}
+	addFunc := func(recv *ast.FieldList, ft *ast.FuncType, body *ast.BlockStmt) {
+		if body == nil {
+			return
+		}
+		addFields(recv, body.Pos(), body.End())
+		addFields(ft.TypeParams, ft.Pos(), body.End())
+		addFields(ft.Params, body.Pos(), body.End())
+		addFields(ft.Results, body.Pos(), body.End())
+	}
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			addFunc(n.Recv, n.Type, n.Body)
+		case *ast.FuncLit:
+			addFunc(nil, n.Type, n.Body)
+		case *ast.AssignStmt:
+			if n.Tok == token.DEFINE && len(stack) > 0 {
+				if _, ok := stack[len(stack)-1].(*ast.TypeSwitchStmt); !ok {
+					for _, lhs := range n.Lhs {
+						id, _ := lhs.(*ast.Ident)
+						add(id, n.End(), scopeEnd())
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			gd := n.Decl.(*ast.GenDecl)
+			for _, spec := range gd.Specs {
+				switch sp := spec.(type) {
+				case *ast.ValueSpec:
+					for _, id := range sp.Names {
+						add(id, sp.End(), scopeEnd())
+					}
+				case *ast.TypeSpec:
+					add(sp.Name, sp.Name.Pos(), scopeEnd())
+				}
+			}
+		case *ast.RangeStmt:
+			if n.Tok == token.DEFINE {
+				key, _ := n.Key.(*ast.Ident)
+				value, _ := n.Value.(*ast.Ident)
+				add(key, n.Body.Pos(), n.Body.End())
+				add(value, n.Body.Pos(), n.Body.End())
+			}
+		case *ast.TypeSwitchStmt:
+			if as, ok := n.Assign.(*ast.AssignStmt); ok && len(as.Lhs) == 1 {
+				id, _ := as.Lhs[0].(*ast.Ident)
+				add(id, n.Body.Pos(), n.Body.End())
+			}
+		}
+		stack = append(stack, n)
+		return true
+	})
+	return out
 }

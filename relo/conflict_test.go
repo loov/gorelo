@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loov/gorelo/mast"
@@ -497,5 +498,76 @@ func F() {}
 		} else if err.Error() != firstErr {
 			t.Fatalf("errors differ between runs:\n%s\n%s", firstErr, err)
 		}
+	}
+}
+
+func TestLocalScopes(t *testing.T) {
+	t.Parallel()
+
+	// Each "x" marked IN is in scope of a local x; OUT is not.
+	src := `package p
+
+func F(a int) {
+	_ = x // OUT
+	for x := 0; x < 1; x++ {
+		_ = x // IN
+	}
+	_ = x // OUT
+	for _, x := range []int{x /* OUT */} {
+		_ = x // IN
+	}
+	switch x := any(x /* OUT */).(type) {
+	case int:
+		_ = x // IN
+	}
+	func(x int) {
+		_ = x // IN
+	}(0)
+	{
+		var x = x // OUT
+		_ = x     // IN
+	}
+	_ = x // OUT
+}
+
+func G(x int) { _ = x /* IN */ }
+`
+	file, fset := parseSource(t, src)
+	ranges := localScopes(file, "x")
+	inScope := func(pos token.Pos) bool {
+		for _, r := range ranges {
+			if pos >= r.start && pos < r.end {
+				return true
+			}
+		}
+		return false
+	}
+
+	lines := strings.Split(src, "\n")
+	checked := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok || id.Name != "x" {
+			return true
+		}
+		p := fset.Position(id.Pos())
+		rest := lines[p.Line-1][p.Column-1:]
+		var want bool
+		switch {
+		case strings.HasPrefix(rest, "x /* OUT */"), strings.HasPrefix(rest, "x // OUT"):
+			want = false
+		case strings.HasPrefix(rest, "x /* IN */"), strings.HasPrefix(rest, "x // IN"), strings.HasPrefix(rest, "x     // IN"):
+			want = true
+		default:
+			return true
+		}
+		checked++
+		if got := inScope(id.Pos()); got != want {
+			t.Errorf("line %d: in scope = %v, want %v", p.Line, got, want)
+		}
+		return true
+	})
+	if checked != 12 {
+		t.Errorf("checked %d marked idents, want 12", checked)
 	}
 }

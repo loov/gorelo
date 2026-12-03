@@ -1,0 +1,20 @@
+# Error: renaming Foo to x would make the use inside F resolve to the
+# local x, which compiles but changes behaviour.
+
+Foo=x
+
+@error rename of "Foo" to "x" would be captured by a local declaration
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+var Foo = 1
+
+func F() int {
+	x := 2
+	return Foo + x
+}

@@ -1,0 +1,44 @@
+# A local with the new name that is not in scope at any use site does not
+# block the rename, nor does one whose declaration reads the old name on
+# its own right-hand side.
+
+Foo=x
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+var Foo = 1
+
+func F() int {
+	if true {
+		x := 2
+		_ = x
+	}
+	return Foo
+}
+
+func G() int {
+	x := Foo
+	return x
+}
+-- golden/a.go --
+package pkg
+
+var x = 1
+
+func F() int {
+	if true {
+		x := 2
+		_ = x
+	}
+	return x
+}
+
+func G() int {
+	x := x
+	return x
+}

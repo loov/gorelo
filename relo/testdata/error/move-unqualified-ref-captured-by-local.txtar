@@ -1,0 +1,23 @@
+# Error: F moves into package b, so its reference to b.Limit loses the
+# qualifier and would resolve to F's parameter Limit instead.
+
+F -> b/f.go
+
+@error reference to "Limit" in "F" would be captured by a local declaration
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a/a.go --
+package a
+
+import "example.com/pkg/b"
+
+func F(Limit int) int {
+	return Limit + b.Limit
+}
+-- input/b/b.go --
+package b
+
+const Limit = 10
