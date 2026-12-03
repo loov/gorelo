@@ -1,0 +1,15 @@
+# A failing @fmt command runs after the edits are on disk; the error
+# says so instead of looking like nothing was applied.
+[!exec:false] skip 'needs the false command'
+! exec gorelo apply '@fmt false' 'Other=Renamed'
+stderr 'edits were written, but formatter "false" failed'
+grep 'func Renamed' a.go
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- a.go --
+package a
+
+func Other() {}

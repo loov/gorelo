@@ -206,7 +206,7 @@ func runRelo(opts reloOptions) error {
 		}
 		if len(paths) > 0 {
 			if err := runFormatter(fmtCmd, paths); err != nil {
-				return fmt.Errorf("running formatter: %w", err)
+				return fmt.Errorf("edits were written, but formatter %q failed: %w", fmtCmd, err)
 			}
 		}
 	}
