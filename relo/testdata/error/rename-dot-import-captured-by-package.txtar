@@ -1,0 +1,25 @@
+# Error: renaming a dot-imported function to a name the dot-importing
+# package declares at package scope.
+
+./a.Foo=Bar
+
+@error rename of "Foo" to "Bar" would be captured by a declaration
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func Foo() int { return 1 }
+-- input/c/c.go --
+package c
+
+import . "example.com/test/a"
+
+func F() int { return Foo() }
+-- input/c/bar.go --
+package c
+
+func Bar() int { return 100 }

@@ -1064,8 +1064,19 @@ func checkLocalCaptures(cc *compileCtx) error {
 			name, groupDir = rr.TargetName, rr.TargetDir
 		}
 		obsFile, moved := observer(id)
-		if groupDir != filepath.Dir(obsFile) ||
-			(!moved && strings.HasSuffix(id.File.Syntax.Name.Name, "_test")) {
+		// An unqualified use from another package goes through a dot
+		// import and stays unqualified, so it can also be captured by
+		// a package-scope declaration of that package.
+		dotImported := !moved && id.Qualifier == nil && id.File.Pkg != def.File.Pkg &&
+			groupDir == filepath.Dir(def.File.Path)
+		if dotImported && name != id.Ident.Name {
+			if decl := packageScopeDecl(id.File.Pkg, name); decl.IsValid() {
+				return fmt.Errorf("rename of %q to %q would be captured by a declaration at %v in a package that dot-imports it",
+					grp.Name, name, ix.Fset.Position(decl))
+			}
+		}
+		if !dotImported && (groupDir != filepath.Dir(obsFile) ||
+			(!moved && strings.HasSuffix(id.File.Syntax.Name.Name, "_test"))) {
 			// The reference ends up qualified. Import naming picks a
 			// name no local shadows at the use site, importing the
 			// path again when the file's existing name is shadowed.
@@ -1126,6 +1137,27 @@ func checkLocalCaptures(cc *compileCtx) error {
 		}
 	}
 	return nil
+}
+
+// packageScopeDecl returns the position of a package-scope declaration
+// of name in pkg, or token.NoPos.
+func packageScopeDecl(pkg *mast.Package, name string) token.Pos {
+	if pkg == nil {
+		return token.NoPos
+	}
+	for _, f := range pkg.Files {
+		for _, decl := range f.Syntax.Decls {
+			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil {
+				continue
+			}
+			for _, id := range topLevelDefIdents(decl) {
+				if id.Name == name {
+					return id.Pos()
+				}
+			}
+		}
+	}
+	return token.NoPos
 }
 
 // checkFileScopeClashes returns an error when a declaration renamed or

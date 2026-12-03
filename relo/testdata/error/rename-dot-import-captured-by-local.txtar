@@ -1,0 +1,28 @@
+# Error: a dot-imported reference stays unqualified, so renaming the
+# function to the name of a local in the dot-importing package would
+# make the call bind to the local.
+
+./a.Foo=Bar
+
+@error rename of "Foo" to "Bar" would be captured by a local declaration
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func Foo() int { return 1 }
+
+func Two() int { return 2 }
+-- input/c/c.go --
+package c
+
+import . "example.com/test/a"
+
+func F() int {
+	Bar := func() int { return 100 }
+	_ = Bar
+	return Foo() + Two()
+}
