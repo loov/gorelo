@@ -19,6 +19,22 @@ func TestFieldOwnerIgnoresNamedFieldTypes(t *testing.T) {
 	}
 }
 
+// TestAnonymousStructVarFieldAcrossPackages verifies that a field of a
+// package-level variable's anonymous struct type is one group across
+// packages.
+func TestAnonymousStructVarFieldAcrossPackages(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go": "package a\n\nvar Config struct{ Host string }\n",
+		"b/b.go": "package b\n\nimport \"m/a\"\n\nvar H = a.Config.Host\n",
+	})
+	def := groupAt(t, ix, "a/a.go", "Host", 0)
+	use := groupAt(t, ix, "b/b.go", "Host", 0)
+	if def != use {
+		t.Error("a.Config.Host in b is not in the Config.Host group")
+	}
+}
+
 // TestBuiltinUseNotLinkedToPackageFunc verifies that a call to the builtin
 // min in one build variant does not join a package-level min declared in
 // another variant.

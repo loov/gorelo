@@ -430,17 +430,21 @@ func (c *fieldOwnerCache) lookup(field *types.Var) string {
 				}
 			}
 		}
+		// A package-level var of anonymous struct type owns its fields by
+		// name too: positions differ between mast's parse and the
+		// importer's copy of the package. Vars and types share one
+		// namespace, so the name alone cannot collide.
 		for _, name := range scope.Names() {
-			obj := scope.Lookup(name)
-			tn, ok := obj.(*types.TypeName)
-			if !ok {
-				continue
+			var st *types.Struct
+			switch obj := scope.Lookup(name).(type) {
+			case *types.TypeName:
+				st, _ = obj.Type().Underlying().(*types.Struct)
+			case *types.Var:
+				st, _ = types.Unalias(obj.Type()).(*types.Struct)
 			}
-			st, ok := tn.Type().Underlying().(*types.Struct)
-			if !ok {
-				continue
+			if st != nil {
+				walk(name, st)
 			}
-			walk(tn.Name(), st)
 		}
 		c.byScope[scope] = m
 	}
