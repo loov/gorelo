@@ -229,8 +229,9 @@ func aggregate(g *Graph, communities []int) (*Graph, []int) {
 
 	for u := range g.Nodes {
 		au := mapping[u]
-		// Carry over self-loops from the original graph.
-		selfWeights[au] += g.SelfLoops[u]
+		// Carry over self-loops from the original graph, doubled to
+		// match the internal edges that are seen from both endpoints.
+		selfWeights[au] += 2 * g.SelfLoops[u]
 		for _, e := range g.Adj[u] {
 			av := mapping[e.Target]
 			if au == av {

@@ -34,6 +34,32 @@ func TestModularity_SingleCommunity(t *testing.T) {
 	}
 }
 
+func TestModularity_InvariantUnderAggregation(t *testing.T) {
+	// Path 0-1-2-3 with a self-loop on 0, partitioned {0,1}{2,3}.
+	g := NewGraph(4)
+	g.AddEdge(0, 0, 1)
+	g.AddEdge(0, 1, 1)
+	g.AddEdge(1, 2, 1)
+	g.AddEdge(2, 3, 1)
+	communities := []int{0, 0, 1, 1}
+
+	agg, mapping := aggregate(g, communities)
+	if agg.TotalWeight != g.TotalWeight {
+		t.Errorf("aggregated total weight %v, want %v", agg.TotalWeight, g.TotalWeight)
+	}
+
+	aggComms := make([]int, agg.NumNodes())
+	for u, a := range mapping {
+		aggComms[a] = communities[u]
+	}
+
+	want := Modularity(g, communities, 1.0)
+	got := Modularity(agg, aggComms, 1.0)
+	if math.Abs(got-want) > 1e-12 {
+		t.Errorf("aggregated modularity %v, want %v", got, want)
+	}
+}
+
 func TestModularity_EmptyGraph(t *testing.T) {
 	g := NewGraph(2)
 	q := Modularity(g, []int{0, 1}, 1.0)

@@ -34,18 +34,18 @@ func Modularity(g *Graph, communities []int, gamma float64) float64 {
 			comms[c] = ci
 		}
 		ci.degreeSum += g.Degree(u)
-		ci.internal += g.SelfLoops[u]
+		// A self-loop has both endpoints at u, so count it twice like
+		// the other internal edges, which are seen from both sides.
+		ci.internal += 2 * g.SelfLoops[u]
 		for _, e := range g.Adj[u] {
 			if communities[e.Target] == c {
-				ci.internal += e.Weight // counted from both sides, so /2 below
+				ci.internal += e.Weight
 			}
 		}
 	}
 
 	var q float64
 	for _, ci := range comms {
-		// Each non-self-loop internal edge is counted twice (once from each endpoint).
-		// Self-loops were added once. Normalize to count each edge once.
 		lc := ci.internal / 2
 		dc := ci.degreeSum
 		q += lc/m - gamma*(dc/(2*m))*(dc/(2*m))
