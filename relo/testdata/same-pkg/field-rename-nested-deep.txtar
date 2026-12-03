@@ -42,7 +42,7 @@ type Config struct {
 	Network struct {
 		Proxy struct {
 			Hostname string
-			Port int
+			Port     int
 		}
 	}
 }

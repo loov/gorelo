@@ -36,8 +36,8 @@ func use() {
 package src
 
 import (
-	"strconv"
 	"example.com/test/dst"
+	"strconv"
 )
 
 type Named struct {

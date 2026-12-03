@@ -50,7 +50,7 @@ type notesView struct {
 
 func renderNotes(page notes.Page) notesView {
 	return notesView{
-		Page: page,
-		Frame:     "default",
+		Page:  page,
+		Frame: "default",
 	}
 }

@@ -115,8 +115,8 @@ func Utility() string {
 package app
 
 import (
-	"example.com/test/src"
 	"example.com/test/dst"
+	"example.com/test/src"
 )
 
 func Run() *dst.Service {

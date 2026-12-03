@@ -1,8 +1,10 @@
 package relo
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"os"
 	"path/filepath"
 	"sort"
@@ -171,12 +173,40 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 			continue
 		}
 		fe.Content = removeUnusedImportsText(fe.Content, a.importPruning(path))
+		fe.Content = a.gofmt(path, fe.Content)
 		a.out[path] = fe
 	}
 	a.plan.Edits = make([]FileEdit, 0, len(a.out))
 	for _, path := range sortedKeys(a.out) {
 		a.plan.Edits = append(a.plan.Edits, a.out[path])
 	}
+}
+
+// gofmt formats the output for path when its original content (the
+// move source, for a file-move target) was gofmt-clean or it is a new
+// file. The text edits leave blank-line runs and import order that
+// gofmt would change. A file that was not formatted before is left
+// alone so unrelated lines do not change, and output that does not
+// parse is returned as is.
+func (a *assembler) gofmt(path, content string) string {
+	orig := a.ix.FilesByPath[path]
+	for _, info := range a.fmInfos {
+		if info.move.To == path {
+			orig = a.ix.FilesByPath[info.move.From]
+		}
+	}
+	if orig != nil {
+		if clean, err := format.Source(orig.Src); err != nil || !bytes.Equal(clean, orig.Src) {
+			return content
+		}
+	} else if _, err := os.Stat(path); err == nil {
+		return content
+	}
+	out, err := format.Source([]byte(content))
+	if err != nil {
+		return content
+	}
+	return string(out)
 }
 
 // importPruning returns which imports of the output file at path may

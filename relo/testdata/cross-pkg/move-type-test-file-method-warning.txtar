@@ -38,8 +38,8 @@ func (T) Helper(t *testing.T) { t.Helper() }
 package a
 
 import (
-	"testing"
 	"example.com/pkg/b"
+	"testing"
 )
 
 func TestT(t *testing.T) {

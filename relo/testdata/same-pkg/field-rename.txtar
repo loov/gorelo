@@ -40,13 +40,13 @@ import "fmt"
 
 type Server struct {
 	Address string
-	Port int
+	Port    int
 }
 
 func NewServer(addr string, port int) *Server {
 	return &Server{
 		Address: addr,
-		Port: port,
+		Port:    port,
 	}
 }
 

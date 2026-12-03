@@ -46,8 +46,8 @@ type Container struct {
 func NewContainer() Container {
 	b := Foundation{ID: 1, Name: "test"}
 	return Container{
-		Foundation:  b,
-		Extra: "more",
+		Foundation: b,
+		Extra:      "more",
 	}
 }
 -- golden/moved.go --

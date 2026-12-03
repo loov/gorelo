@@ -203,7 +203,6 @@ import (
 	"example.com/test/dst"
 )
 
-
 //go:fix inline
 func summary() string { return dst.Summary() }
 
@@ -215,7 +214,6 @@ package src
 import (
 	"example.com/test/dst"
 )
-
 
 //go:fix inline
 type credential = dst.Credential
@@ -237,7 +235,6 @@ package src
 import (
 	"example.com/test/dst"
 )
-
 
 //go:fix inline
 func status() string { return dst.Status() }

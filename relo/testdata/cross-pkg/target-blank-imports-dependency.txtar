@@ -31,8 +31,8 @@ func Keep() int { return 1 }
 package dst
 
 import (
-	_ "example.com/m/util"
 	"example.com/m/util"
+	_ "example.com/m/util"
 )
 
 func D() int { return 1 }

@@ -76,9 +76,9 @@ func NewHandler(path string, cfg *dstA.Config) *Handler {
 package src
 
 import (
-	"fmt"
 	"example.com/test/dstA"
 	"example.com/test/dstB"
+	"fmt"
 )
 
 func Setup() {

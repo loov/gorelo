@@ -41,7 +41,6 @@ type (
 		X int
 	}
 
-
 	// Baz is a baz.
 	Baz struct {
 		Z bool

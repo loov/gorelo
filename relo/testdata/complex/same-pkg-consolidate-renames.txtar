@@ -59,7 +59,7 @@ func NewHTTPRequest(method, path string) *HTTPRequest {
 
 type HTTPRequest struct {
 	Verb string
-	Path   string
+	Path string
 }
 -- golden/storage.go --
 package pkg

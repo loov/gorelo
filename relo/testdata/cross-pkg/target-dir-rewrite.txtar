@@ -33,4 +33,3 @@ package dst
 func Wrapper() string { return Greet() }
 
 var Limit = MaxSize
-

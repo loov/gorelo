@@ -28,7 +28,7 @@ const (
 package mypkg
 
 const (
-	StatusClosed  = "closed"
+	StatusClosed = "closed"
 )
 
 // ResetStatus stays.

@@ -53,7 +53,7 @@ func Setup() *src.Config {
 package dst
 
 type Config struct {
-	Address string
+	Address    string
 	ListenPort int
 }
 
@@ -64,13 +64,13 @@ func NewConfig(host string, port int) *Config {
 package src
 
 import (
-	"fmt"
 	"example.com/test/dst"
+	"fmt"
 )
 
 func DefaultConfig() *dst.Config {
 	return &dst.Config{
-		Address: "localhost",
+		Address:    "localhost",
 		ListenPort: 8080,
 	}
 }

@@ -40,8 +40,8 @@ func MakeWidget() *source.Widget {
 package source
 
 import (
-	"fmt"
 	"example.com/crosstest/target"
+	"fmt"
 )
 
 func NewWidget(name string) *target.Widget {

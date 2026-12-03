@@ -141,8 +141,8 @@ type notesView struct {
 func renderNotes() string {
 	page := notes.BuildPage()
 	view := notesView{
-		Page: page,
-		Frame:     writeCSS(),
+		Page:  page,
+		Frame: writeCSS(),
 	}
 	return view.Title
 }

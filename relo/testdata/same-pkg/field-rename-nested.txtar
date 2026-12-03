@@ -42,7 +42,7 @@ type Server struct {
 	Addr string
 	TLS  struct {
 		Certificate string
-		KeyFile  string
+		KeyFile     string
 	}
 }
 

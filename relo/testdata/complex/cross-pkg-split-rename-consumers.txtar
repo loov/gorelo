@@ -54,7 +54,7 @@ package dst1
 
 type Settings struct {
 	Address string
-	Port int
+	Port    int
 }
 -- golden/dst2/handler.go --
 package dst2
@@ -64,7 +64,7 @@ import (
 )
 
 type Router struct {
-	Route   string
+	Route  string
 	Config *dst1.Settings
 }
 
@@ -75,9 +75,9 @@ func NewRouter(path string, cfg *dst1.Settings) *Router {
 package src
 
 import (
-	"fmt"
 	"example.com/test/dst1"
 	"example.com/test/dst2"
+	"fmt"
 )
 
 func Setup() {

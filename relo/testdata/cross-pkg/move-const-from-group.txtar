@@ -21,7 +21,7 @@ func ResetStatus() {}
 package src
 
 const (
-	StatusClosed  = "closed"
+	StatusClosed = "closed"
 )
 
 // ResetStatus stays.

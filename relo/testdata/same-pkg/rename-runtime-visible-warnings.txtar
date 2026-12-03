@@ -38,5 +38,5 @@ func (T) Another() string { return "o" }
 
 type Cfg struct {
 	Title string
-	P int `json:"port"`
+	P     int `json:"port"`
 }

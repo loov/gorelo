@@ -80,7 +80,7 @@ func Listen(s *Server) {
 
 type Server struct {
 	Address string
-	Port int
+	Port    int
 }
 -- golden/models.go --
 package pkg
@@ -90,7 +90,7 @@ func NewRecord(id int, data string) *Entry {
 }
 
 type Entry struct {
-	ID   int
+	ID      int
 	Payload string
 }
 -- golden/settings.go --

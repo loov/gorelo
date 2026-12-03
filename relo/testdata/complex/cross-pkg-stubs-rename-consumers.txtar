@@ -62,7 +62,6 @@ import (
 	"example.com/test/dst"
 )
 
-
 //go:fix inline
 type Config = dst.Settings
 

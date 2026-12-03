@@ -25,8 +25,8 @@ func main() {
 package main
 
 import (
-	"fmt"
 	"example.com/test/pkg_b"
+	"fmt"
 )
 
 func main() {

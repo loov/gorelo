@@ -71,10 +71,10 @@ package consumer
 import (
 	"io"
 
-	"example.com/test/src"
 	"example.com/test/pkga"
 	"example.com/test/pkgb"
 	"example.com/test/pkgc"
+	"example.com/test/src"
 )
 
 func Render(s *src.Server, w io.Writer) {

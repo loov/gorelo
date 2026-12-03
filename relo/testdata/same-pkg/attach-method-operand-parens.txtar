@@ -59,7 +59,7 @@ func (t *T) Inc() { t.v++ }
 
 func (t T) Get() int { return t.v }
 
-func Run(x, y N) N { return (-x).Abs() + (x+y).Double() }
+func Run(x, y N) N { return (-x).Abs() + (x + y).Double() }
 
 func Use() int {
 	var t T

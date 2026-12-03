@@ -46,8 +46,8 @@ func Start(s *src.Server) error {
 package consumer
 
 import (
-	"example.com/test/src"
 	"example.com/test/dst"
+	"example.com/test/src"
 )
 
 func Do() {

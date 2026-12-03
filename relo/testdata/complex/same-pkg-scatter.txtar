@@ -62,7 +62,7 @@ func CreateUser(name string, age int) *User {
 
 type User struct {
 	FullName string
-	Age  int
+	Age      int
 }
 -- golden/product.go --
 package pkg

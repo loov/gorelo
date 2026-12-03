@@ -49,8 +49,8 @@ func BeginServer(s *src.Server) error {
 package consumer
 
 import (
-	"example.com/test/src"
 	"example.com/test/ops"
+	"example.com/test/src"
 )
 
 func Do() error {

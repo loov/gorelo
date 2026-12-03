@@ -45,7 +45,7 @@ import (
 
 type Options struct {
 	Address string
-	Port int
+	Port    int
 }
 
 func (o *Options) String() string {

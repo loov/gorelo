@@ -41,7 +41,7 @@ package pkg1
 
 type Config struct {
 	Address string
-	Port int
+	Port    int
 }
 -- golden/pkg2/server.go --
 package pkg2

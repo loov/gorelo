@@ -59,8 +59,8 @@ package c
 
 import (
 	"example.com/dep/yaml.v3"
-	"example.com/m/lru-cache"
 	"example.com/m/b"
+	"example.com/m/lru-cache"
 )
 
 func F() int { return b.X() + lru.L() + yaml.Y() }
