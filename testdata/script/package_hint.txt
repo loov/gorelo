@@ -1,0 +1,16 @@
+# A package name without ./ reads as a type; the error suggests the
+# package form when a package directory of that name exists.
+! exec gorelo check 'pkg.Helper=H'
+stderr 'for package \./pkg write \./pkg\.Helper'
+
+exec gorelo check './pkg.Helper=H'
+stdout 'rename.*Helper -> H'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- pkg/p.go --
+package pkg
+
+func Helper() {}

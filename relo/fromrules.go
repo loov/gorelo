@@ -69,6 +69,10 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 						return nil, nil, err
 					}
 					if len(locals) == 0 {
+						if _, ok := lookupPackage(ix, "./"+item.Name, dir); ok && item.Source == "" {
+							return nil, nil, fmt.Errorf("could not find field %q in struct %q; for package ./%s write ./%s.%s",
+								item.Field, item.Name, item.Name, item.Name, item.Field)
+						}
 						return nil, nil, fmt.Errorf("could not find field %q in struct %q", item.Field, item.Name)
 					}
 					if item.Remove {
