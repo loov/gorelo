@@ -101,7 +101,16 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 				fmt.Fprintln(w)
 			}
 			first = false
-			if err := c.writeRules(w, pkg, g, stats); err != nil {
+			// Bare names are ambiguous once another package in the module
+			// declares the same name, so qualify them with the package.
+			qualifier := ""
+			if len(ix.Pkgs) > 1 {
+				qualifier = "./" + relPath(absDir, packageDir(pkg)) + "."
+				if qualifier == "./.." {
+					qualifier = "./." // the package in the current directory
+				}
+			}
+			if err := c.writeRules(w, qualifier, g, stats); err != nil {
 				return err
 			}
 			continue
@@ -566,8 +575,9 @@ func (c *cmdCluster) writeJSON(w interface{ Write([]byte) (int, error) }, pkg *m
 	return enc.Encode(result)
 }
 
-// writeRules emits gorelo move rule syntax.
-func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, _ *mast.Package, g *cluster.Graph, stats []cluster.CommunityStat) error {
+// writeRules emits gorelo move rule syntax, prefixing each name with
+// qualifier.
+func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat) error {
 	clusterNum := 0
 	for _, st := range stats {
 		if st.Size < 2 {
@@ -594,7 +604,7 @@ func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, _ *ma
 		for _, e := range entries {
 			// Cross-file method nodes are labeled Type.Method, which is
 			// also how rules spell them.
-			fmt.Fprintf(w, "    %s\n", e.label)
+			fmt.Fprintf(w, "    %s%s\n", qualifier, e.label)
 		}
 		fmt.Fprintln(w)
 	}

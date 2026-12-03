@@ -1,0 +1,44 @@
+# With several packages declaring the same names, --rules qualifies each
+# name with its package, so check can tell them apart.
+exec gorelo cluster --rules
+stdout '^    \./\.Store$'
+stdout '^    \./p\.Store$'
+stdout '^    \./p\.Server\.Stop$'
+cp stdout split.rules
+exec gorelo check split.rules
+stdout 'move +type +Store +a\.go -> store\.go'
+stdout 'move +type +Store +p/a\.go -> p/store\.go'
+stdout 'move +method +Stop +p/more\.go -> p/server\.go'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+type Store struct{ items map[string]Item }
+
+type Item struct{ v int }
+
+func NewStore() *Store { return &Store{items: map[string]Item{}} }
+
+type Server struct{ cfg Config }
+
+type Config struct{ Port int }
+-- p/a.go --
+package p
+
+type Store struct{ items map[string]Item }
+
+type Item struct{ v int }
+
+func NewStore() *Store { return &Store{items: map[string]Item{}} }
+
+type Server struct{ cfg Config }
+
+type Config struct{ Port int }
+-- p/more.go --
+package p
+
+func (s *Server) Stop() { _ = s.cfg }
