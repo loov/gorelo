@@ -64,7 +64,7 @@ func (c *cmdRefs) Execute(ctx context.Context) error {
 		}
 		fmt.Fprintf(w, "%s  (%s, %s)\n", r.Name, r.Kind, strings.Join(defs, ", "))
 		for _, ref := range r.Refs {
-			fmt.Fprintf(w, "  %s:%d\n", ref.File, ref.Line)
+			fmt.Fprintf(w, "  %s:%d:%d\n", ref.File, ref.Line, ref.Col)
 		}
 		if len(r.Refs) == 0 {
 			fmt.Fprintln(w, "  (no references)")
@@ -85,6 +85,7 @@ type refsResult struct {
 type refsLoc struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
+	Col  int    `json:"col"`
 }
 
 func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) {
@@ -114,9 +115,11 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		if ident.Kind != mast.IdentDef || ident.File == nil {
 			continue
 		}
+		pos := ix.Fset.Position(ident.Ident.Pos())
 		defs = append(defs, refsLoc{
 			File: relPath(absDir, ident.File.Path),
-			Line: ix.Fset.Position(ident.Ident.Pos()).Line,
+			Line: pos.Line,
+			Col:  pos.Column,
 		})
 	}
 	sortLocs(defs)
@@ -144,9 +147,11 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		if ident.Kind != mast.IdentUse || ident.File == nil {
 			continue
 		}
+		pos := ix.Fset.Position(ident.Ident.Pos())
 		refs = append(refs, refsLoc{
 			File: relPath(absDir, ident.File.Path),
-			Line: ix.Fset.Position(ident.Ident.Pos()).Line,
+			Line: pos.Line,
+			Col:  pos.Column,
 		})
 	}
 
@@ -167,7 +172,10 @@ func sortLocs(locs []refsLoc) {
 		if locs[i].File != locs[j].File {
 			return locs[i].File < locs[j].File
 		}
-		return locs[i].Line < locs[j].Line
+		if locs[i].Line != locs[j].Line {
+			return locs[i].Line < locs[j].Line
+		}
+		return locs[i].Col < locs[j].Col
 	})
 }
 

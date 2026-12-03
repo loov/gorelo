@@ -1,9 +1,9 @@
 # Type.Name finds an embedded field and lists its selector and key uses.
 exec gorelo refs 'Server.Base'
 stdout '^Server\.Base  \(type, server\.go:3\)'
-stdout '^  server\.go:6$'
-stdout '^  server\.go:9$'
-stdout '^  server\.go:10$'
+stdout '^  server\.go:6:2$'
+stdout '^  server\.go:9:16$'
+stdout '^  server\.go:10:11$'
 
 -- go.mod --
 module example.com/test

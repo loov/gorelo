@@ -3,6 +3,11 @@ exec gorelo refs Server
 stdout 'Server.*type.*server\.go'
 stdout 'main\.go'
 
+# Each reference shows its column, so two on one line stay apart.
+exec gorelo refs Server
+stdout '^  main\.go:7:13$'
+stdout '^  main\.go:7:23$'
+
 -- go.mod --
 module example.com/test
 
@@ -20,4 +25,6 @@ var s Server
 
 func main() {
 	_ = s
+	var a, b = Server{}, Server{}
+	_, _ = a, b
 }
