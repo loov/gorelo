@@ -55,3 +55,18 @@ func TestApply_MoveOptionsCRLF(t *testing.T) {
 		MoveOptions{TrimLeadingBlank: true, AppendNewline: true}, "m")
 	checkApply(t, &p, files, map[string]string{"a.go": "", "b.go": "foo\r\nbar\r\n"})
 }
+
+func TestDedent_CommonPrefix(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ in, want string }{
+		{"\tA\n    B\n", "\tA\n    B\n"},
+		{"\t\tA\n\t B\n", "\tA\n B\n"},
+		{"  A\n\n    B\n", "A\n\n  B\n"},
+		{"\tA\r\n\t\tB\r\n", "A\r\n\tB\r\n"},
+	} {
+		if got := dedent(tc.in); got != tc.want {
+			t.Errorf("dedent(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

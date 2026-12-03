@@ -509,26 +509,27 @@ func applyMoveOptions(b []byte, opts MoveOptions) []byte {
 // non-blank line of s. Blank lines are left as-is.
 func dedent(s string) string {
 	lines := strings.Split(s, "\n")
-	minIndent := -1
+	prefix, first := "", true
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if first {
+			prefix, first = indent, false
+			continue
+		}
 		n := 0
-		for n < len(line) && (line[n] == ' ' || line[n] == '\t') {
+		for n < len(prefix) && n < len(indent) && prefix[n] == indent[n] {
 			n++
 		}
-		if minIndent == -1 || n < minIndent {
-			minIndent = n
-		}
+		prefix = prefix[:n]
 	}
-	if minIndent <= 0 {
+	if prefix == "" {
 		return s
 	}
 	for i, line := range lines {
-		if len(line) >= minIndent {
-			lines[i] = line[minIndent:]
-		}
+		lines[i] = strings.TrimPrefix(line, prefix)
 	}
 	return strings.Join(lines, "\n")
 }
