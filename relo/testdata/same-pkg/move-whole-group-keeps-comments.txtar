@@ -1,0 +1,37 @@
+# Moving every spec of a const block moves the block's doc comment
+# with it, and a trailing line comment stays on its declaration.
+
+A B Kind -> b.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+// Group doc for A and B.
+const (
+	A = 1
+	B = 2
+)
+
+type Kind int // c
+
+// F doc.
+func F() int { return 1 }
+-- golden/a.go --
+package pkg
+
+// F doc.
+func F() int { return 1 }
+-- golden/b.go --
+package pkg
+
+// Group doc for A and B.
+const (
+	A = 1
+	B = 2
+)
+
+type Kind int // c

@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -96,7 +97,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 					rr.Group.Name)
 			}
 
-			if spec != nil && len(d.Specs) > 1 {
+			if spec != nil && len(d.Specs) > 1 && !wholeGroupMoves(d, rr, resolved) {
 				s.Spec = spec
 				s.IsGrouped = true
 				s.Keyword = d.Tok.String()
@@ -120,6 +121,27 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 	}
 
 	return spans, nil
+}
+
+// wholeGroupMoves reports whether every spec of gd moves to rr's target
+// file. The block then moves as one declaration, keeping its doc
+// comment and its iota numbering.
+func wholeGroupMoves(gd *ast.GenDecl, rr *resolvedRelo, resolved []*resolvedRelo) bool {
+	if !rr.isCrossFileMove() {
+		return false
+	}
+	moving := make(map[ast.Spec]bool)
+	for _, r := range resolved {
+		if r.File == rr.File && r.Decl == gd && r.TargetFile == rr.TargetFile {
+			moving[findSpecForIdent(gd, r.DefIdent.Ident)] = true
+		}
+	}
+	for _, spec := range gd.Specs {
+		if !moving[spec] {
+			return false
+		}
+	}
+	return true
 }
 
 // findEnclosingDecl finds the ast.Decl that contains ident.
@@ -176,6 +198,19 @@ func declByteRange(fset *token.FileSet, decl ast.Node, doc *ast.CommentGroup, fi
 	src := fileContent(file)
 	startOff := fset.Position(start).Offset
 	endOff := fset.Position(end).Offset
+
+	// Take a trailing line comment along with the declaration.
+	if i := endOff; i < len(src) {
+		for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
+			i++
+		}
+		if bytes.HasPrefix(src[i:], []byte("//")) {
+			for i < len(src) && src[i] != '\n' && src[i] != '\r' {
+				i++
+			}
+			endOff = i
+		}
+	}
 
 	// Extend end to include trailing newlines.
 	for endOff < len(src) && src[endOff] == '\n' {
