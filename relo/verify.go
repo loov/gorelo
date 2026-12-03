@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -27,8 +28,10 @@ func Verify(ix *mast.Index, plan *Plan) error {
 
 	overlay := make(map[string][]byte)
 	dirs := make(map[string]bool)
+	edited := make(map[string]bool)
 	for _, fe := range plan.Edits {
 		dirs[filepath.Dir(fe.Path)] = true
+		edited[fe.Path] = true
 		if fe.IsDelete {
 			// An overlay cannot remove a file; one excluded by its
 			// build constraint is ignored like a missing one.
@@ -101,19 +104,11 @@ func Verify(ix *mast.Index, plan *Plan) error {
 		if err != nil {
 			return err
 		}
-		seen := make(map[string]int)
-		for _, e := range before {
-			seen[e.Msg]++
-		}
 		var label string
 		if len(env) > 0 {
 			label = " (" + strings.Join(env[:2], " ") + ")"
 		}
-		for _, e := range after {
-			if seen[e.Msg] > 0 {
-				seen[e.Msg]--
-				continue
-			}
+		for _, e := range newErrors(before, after, edited) {
 			pos := e.Pos
 			if rel, err := filepath.Rel(moduleDir, pos); err == nil && !strings.HasPrefix(rel, "..") {
 				pos = rel
@@ -125,6 +120,58 @@ func Verify(ix *mast.Index, plan *Plan) error {
 		return nil
 	}
 	return fmt.Errorf("plan introduces type errors:\n\t%s", strings.Join(report, "\n\t"))
+}
+
+// newErrors returns the errors in after that before does not have.
+// Lines shift with the edits, so errors match by file and message.
+// Moved code takes its errors to another file, so an error left over
+// in an edited file may also match one with the same message in any
+// other edited file.
+func newErrors(before, after []packages.Error, edited map[string]bool) []packages.Error {
+	type key struct{ file, msg string }
+	seen := make(map[key]int)
+	for _, e := range before {
+		seen[key{errFile(e.Pos), e.Msg}]++
+	}
+	var rest []packages.Error
+	for _, e := range after {
+		k := key{errFile(e.Pos), e.Msg}
+		if seen[k] > 0 {
+			seen[k]--
+			continue
+		}
+		rest = append(rest, e)
+	}
+	moved := make(map[string]int)
+	for k, n := range seen {
+		if edited[k.file] {
+			moved[k.msg] += n
+		}
+	}
+	var report []packages.Error
+	for _, e := range rest {
+		if edited[errFile(e.Pos)] && moved[e.Msg] > 0 {
+			moved[e.Msg]--
+			continue
+		}
+		report = append(report, e)
+	}
+	return report
+}
+
+// errFile strips the line and column from an error position.
+func errFile(pos string) string {
+	for range 2 {
+		i := strings.LastIndexByte(pos, ':')
+		if i < 0 {
+			break
+		}
+		if _, err := strconv.Atoi(pos[i+1:]); err != nil {
+			break
+		}
+		pos = pos[:i]
+	}
+	return pos
 }
 
 // typeErrors loads patterns with the given environment additions and

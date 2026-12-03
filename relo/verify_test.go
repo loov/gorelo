@@ -99,6 +99,27 @@ func TestVerifyChecksIndirectImporters(t *testing.T) {
 	}
 }
 
+func TestVerifyReportsNewErrorWithOldMessage(t *testing.T) {
+	t.Parallel()
+
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go":     "package a\n\nfunc F() {}\n",
+		"old/a/a.go": "package a\n",
+		"c/c.go":     "package c\n\nimport \"example.com/m/a\"\n\nvar _ = a.F\n",
+		"c/bad.go":   "package c\n\nimport \"example.com/m/old/a\"\n\nvar _ = a.F\n",
+	})
+	// The plan fixes bad.go's "undefined: a.F" and breaks c.go with
+	// the same message.
+	plan := &Plan{Edits: []FileEdit{
+		{Path: filepath.Join(dir, "a", "a.go"), Content: "package a\n\nfunc F2() {}\n"},
+		{Path: filepath.Join(dir, "old", "a", "a.go"), Content: "package a\n\nfunc F() {}\n"},
+	}}
+	err := Verify(ix, plan)
+	if !errContains(err, filepath.Join("c", "c.go")+":5:") {
+		t.Fatalf("got %v, want an error for c/c.go:5", err)
+	}
+}
+
 func TestVerifyChecksPlatformOfTouchedFile(t *testing.T) {
 	t.Parallel()
 
