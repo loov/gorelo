@@ -3,6 +3,7 @@ package mast
 import (
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -365,9 +366,10 @@ func isGoFileName(name string) bool {
 }
 
 // extractBuildTag returns the build constraint string from a file, or "".
-// It checks both //go:build directives and filename-based constraints.
+// It checks //go:build directives, legacy // +build lines (used only when
+// there is no //go:build line) and filename-based constraints.
 func extractBuildTag(path string, src []byte) string {
-	// Check for //go:build directive.
+	var plusBuild constraint.Expr
 	for line := range strings.SplitSeq(string(src), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -379,10 +381,23 @@ func extractBuildTag(path string, src []byte) string {
 		if strings.HasPrefix(line, "package ") {
 			break
 		}
+		if constraint.IsPlusBuild(line) {
+			if e, err := constraint.Parse(line); err == nil {
+				if plusBuild == nil {
+					plusBuild = e
+				} else {
+					plusBuild = &constraint.AndExpr{X: plusBuild, Y: e}
+				}
+			}
+			continue
+		}
 		if strings.HasPrefix(line, "//") || strings.HasPrefix(line, "/*") {
 			continue
 		}
 		break
+	}
+	if plusBuild != nil {
+		return plusBuild.String()
 	}
 
 	// Check filename-based constraints (e.g., *_linux.go, *_linux_amd64.go).

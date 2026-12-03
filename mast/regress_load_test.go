@@ -74,6 +74,20 @@ func TestNestedModuleSkipped(t *testing.T) {
 	}
 }
 
+// TestLegacyPlusBuildConstraint verifies that files constrained only by
+// a "// +build" line are partitioned like //go:build files, so conflicting
+// declarations get separate type-check passes.
+func TestLegacyPlusBuildConstraint(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"x.go": "// +build plan9\n\npackage m\n\ntype T struct{ A int }\n",
+		"y.go": "// +build windows\n\npackage m\n\ntype T struct{ B int }\n\nvar _ = T{}.B\n",
+	})
+	if g := groupAt(t, ix, "y.go", "B", 0); len(g.Idents) != 2 {
+		t.Errorf("T.B group has %d idents, want def and use", len(g.Idents))
+	}
+}
+
 func hasFile(ix *mast.Index, base string) bool {
 	for _, pkg := range ix.Pkgs {
 		for _, f := range pkg.Files {

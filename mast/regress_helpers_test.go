@@ -1,9 +1,13 @@
 package mast_test
 
 import (
+	"go/ast"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/loov/gorelo/mast"
 )
 
 // writeModule writes files (slash-separated relative path to content) into
@@ -25,4 +29,53 @@ func writeModule(t *testing.T, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+// loadModule writes files as a module and loads "./..." from it.
+func loadModule(t *testing.T, files map[string]string) *mast.Index {
+	t.Helper()
+	ix, err := mast.Load(&mast.Config{Dir: writeModule(t, files)}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ix
+}
+
+// identsIn returns the idents named name in the file whose slash path ends
+// with suffix, in source order.
+func identsIn(t *testing.T, ix *mast.Index, suffix, name string) []*ast.Ident {
+	t.Helper()
+	var out []*ast.Ident
+	for _, pkg := range ix.Pkgs {
+		for _, f := range pkg.Files {
+			if !strings.HasSuffix(filepath.ToSlash(f.Path), suffix) {
+				continue
+			}
+			ast.Inspect(f.Syntax, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok && id.Name == name {
+					out = append(out, id)
+				}
+				return true
+			})
+		}
+	}
+	if len(out) == 0 {
+		t.Fatalf("no %q idents in %s", name, suffix)
+	}
+	return out
+}
+
+// groupAt returns the group of the i-th ident named name in the file
+// ending with suffix, failing if the ident is untracked.
+func groupAt(t *testing.T, ix *mast.Index, suffix, name string, i int) *mast.Group {
+	t.Helper()
+	ids := identsIn(t, ix, suffix, name)
+	if i >= len(ids) {
+		t.Fatalf("only %d %q idents in %s", len(ids), name, suffix)
+	}
+	g := ix.Group(ids[i])
+	if g == nil {
+		t.Fatalf("%s: %q ident %d is untracked", suffix, name, i)
+	}
+	return g
 }
