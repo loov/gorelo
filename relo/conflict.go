@@ -182,6 +182,9 @@ func detectConflicts(cc *compileCtx) error {
 	if err := checkUnexportingRenames(cc); err != nil {
 		return err
 	}
+	if err := checkInterfaceMethodRenames(cc); err != nil {
+		return err
+	}
 	if err := checkLocalCaptures(cc); err != nil {
 		return err
 	}
@@ -609,6 +612,84 @@ func checkUnexportingRenames(cc *compileCtx) error {
 				return fmt.Errorf("cannot rename %q to unexported %q: used outside its package at %v",
 					rr.Group.Name, rr.TargetName, cc.ix.Fset.Position(id.Ident.Pos()))
 			}
+		}
+	}
+	return nil
+}
+
+// checkInterfaceMethodRenames returns an error when an interface method
+// is renamed while a type in the loaded packages has methods with the
+// names of all the interface's methods, unless the run renames that
+// type's method too. mast does not link implementations to interface
+// methods, so such a type would silently stop implementing the
+// interface where it is only checked at run time.
+//
+// The match is by name: it ignores signatures, receiver kinds, embedded
+// interfaces and promoted methods, so it can refuse a rename that would
+// have been safe.
+func checkInterfaceMethodRenames(cc *compileCtx) error {
+	var methods map[string][]*ast.Ident // "pkg.Type" -> method names
+	for _, rr := range cc.resolved {
+		if rr.Group.Kind != mast.ObjectMethod || rr.TargetName == rr.Group.Name ||
+			rr.File == nil || rr.Relo.MethodOf != "" || findMethodReceiverType(rr) != "" {
+			continue
+		}
+		ifaceName, list := enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+		if list == nil {
+			continue
+		}
+		var need []string
+		for _, f := range list.List {
+			for _, n := range f.Names {
+				need = append(need, n.Name)
+			}
+		}
+
+		if methods == nil {
+			methods = make(map[string][]*ast.Ident)
+			for _, path := range sortedKeys(cc.ix.FilesByPath) {
+				file := cc.ix.FilesByPath[path]
+				if file.Pkg == nil {
+					continue
+				}
+				for _, decl := range file.Syntax.Decls {
+					if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil {
+						key := file.Pkg.Path + "." + mast.ReceiverTypeName(fd.Recv)
+						methods[key] = append(methods[key], fd.Name)
+					}
+				}
+			}
+		}
+
+		var impls []string
+		for _, key := range sortedKeys(methods) {
+			if !token.IsExported(rr.Group.Name) && !strings.HasPrefix(key, rr.Group.Pkg+".") {
+				continue
+			}
+			var match *ast.Ident
+			found := 0
+			for _, name := range need {
+				for _, id := range methods[key] {
+					if id.Name == name {
+						found++
+						if name == rr.Group.Name {
+							match = id
+						}
+						break
+					}
+				}
+			}
+			if found < len(need) || match == nil {
+				continue
+			}
+			if other := cc.reloByGroup[cc.ix.Group(match)]; other != nil && other.TargetName == rr.TargetName {
+				continue
+			}
+			impls = append(impls, key)
+		}
+		if len(impls) > 0 {
+			return fmt.Errorf("renaming interface method %q of %q would not rename it on implementing types: %s; rename their methods in the same run",
+				rr.Group.Name, ifaceName, strings.Join(impls, ", "))
 		}
 	}
 	return nil

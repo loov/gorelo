@@ -1,0 +1,29 @@
+# Error: renaming an interface method does not rename the methods of
+# the types that implement it. A type only checked dynamically, as with
+# the type assertion here, would silently stop implementing it.
+
+./a.Namer.Name=Title
+
+@error renaming interface method "Name" of "Namer" would not rename it on implementing types: example.com/test/b.X
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a/a.go --
+package a
+
+type Namer interface{ Name() string }
+
+func Show(v any) string {
+	if n, ok := v.(Namer); ok {
+		return n.Name()
+	}
+	return "?"
+}
+-- input/b/b.go --
+package b
+
+type X struct{}
+
+func (X) Name() string { return "x" }

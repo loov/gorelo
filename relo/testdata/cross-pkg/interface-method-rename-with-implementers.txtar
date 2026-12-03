@@ -1,0 +1,48 @@
+# Renaming an interface method together with the methods of the types
+# that implement it.
+
+./a.Namer.Name=Title
+./b.X.Name=Title
+
+# computeSpans finds no top-level declaration for an interface method
+# and warns; the rename itself is unaffected.
+@warn cannot find declaration for "Name"
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a/a.go --
+package a
+
+type Namer interface{ Name() string }
+
+func Show(v any) string {
+	if n, ok := v.(Namer); ok {
+		return n.Name()
+	}
+	return "?"
+}
+-- input/b/b.go --
+package b
+
+type X struct{}
+
+func (X) Name() string { return "x" }
+-- golden/a/a.go --
+package a
+
+type Namer interface{ Title() string }
+
+func Show(v any) string {
+	if n, ok := v.(Namer); ok {
+		return n.Title()
+	}
+	return "?"
+}
+-- golden/b/b.go --
+package b
+
+type X struct{}
+
+func (X) Title() string { return "x" }
