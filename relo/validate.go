@@ -86,3 +86,18 @@ func checkUnexportedDetach(resolved []*resolvedRelo, ix *mast.Index) error {
 	}
 	return nil
 }
+
+// checkMoveIntoMovedFile rejects moving a declaration into a file that
+// a file move in the same run takes away. The declaration would land
+// in a file that no longer has its package clause.
+func checkMoveIntoMovedFile(resolved []*resolvedRelo, fmInfos []*fileMoveInfo) error {
+	for _, info := range fmInfos {
+		for _, rr := range resolved {
+			if rr.FromFileMove == nil && rr.isCrossFileMove() && rr.TargetFile == info.move.From {
+				return fmt.Errorf("cannot move %q into %q: that file moves to %q in the same run; target %q instead",
+					rr.Group.Name, filepath.Base(info.move.From), filepath.Base(info.move.To), filepath.Base(info.move.To))
+			}
+		}
+	}
+	return nil
+}

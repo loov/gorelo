@@ -1,0 +1,19 @@
+# b.go moves to c.go in the same run, so A cannot be moved into b.go.
+
+A -> b.go
+b.go -> c.go
+
+@error cannot move "A" into "b.go": that file moves to "c.go" in the same run
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func A() int { return 1 }
+-- input/b.go --
+package pkg
+
+func B() int { return 1 }
