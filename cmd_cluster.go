@@ -364,12 +364,12 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 							continue
 						}
 
-						id := len(nodes)
-						groupToNode[grp] = id
 						declNode := findDeclNode(file.Syntax, s.Name)
 						if declNode == nil {
 							continue
 						}
+						id := len(nodes)
+						groupToNode[grp] = id
 						nodes = append(nodes, nodeInfo{
 							id:        id,
 							group:     grp,
@@ -390,12 +390,12 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 								continue
 							}
 
-							id := len(nodes)
-							groupToNode[grp] = id
 							declNode := findDeclNode(file.Syntax, name)
 							if declNode == nil {
 								continue
 							}
+							id := len(nodes)
+							groupToNode[grp] = id
 							nodes = append(nodes, nodeInfo{
 								id:        id,
 								group:     grp,
