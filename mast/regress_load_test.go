@@ -42,3 +42,37 @@ func TestRelativeDirFindsConstrainedPackages(t *testing.T) {
 		t.Error("package m/p with only plan9 files was not loaded")
 	}
 }
+
+func hasFile(ix *mast.Index, base string) bool {
+	for _, pkg := range ix.Pkgs {
+		for _, f := range pkg.Files {
+			if filepath.Base(f.Path) == base {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestIgnoredFileNames verifies that files the go tool ignores ("_x.go",
+// ".x.go") are not loaded.
+func TestIgnoredFileNames(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"a.go":       "package m\n\nfunc F() int { return 1 }\n",
+		"_old.go":    "package m\n\nfunc F() string { return \"\" }\n",
+		".hidden.go": "package m\n\nfunc F() bool { return true }\n",
+	})
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasFile(ix, "a.go") {
+		t.Fatal("a.go not loaded")
+	}
+	for _, name := range []string{"_old.go", ".hidden.go"} {
+		if hasFile(ix, name) {
+			t.Errorf("%s was loaded", name)
+		}
+	}
+}

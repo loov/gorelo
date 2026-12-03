@@ -350,11 +350,18 @@ func discoverGoFiles(dir string) ([]string, error) {
 			continue
 		}
 		name := e.Name()
-		if strings.HasSuffix(name, ".go") {
+		if isGoFileName(name) {
 			files = append(files, filepath.Join(dir, name))
 		}
 	}
 	return files, nil
+}
+
+// isGoFileName reports whether the go tool would consider a file with
+// this name: it ignores files starting with "_" or ".".
+func isGoFileName(name string) bool {
+	return strings.HasSuffix(name, ".go") &&
+		!strings.HasPrefix(name, "_") && !strings.HasPrefix(name, ".")
 }
 
 // extractBuildTag returns the build constraint string from a file, or "".
@@ -542,7 +549,7 @@ func discoverMissedDirs(dir string, loadedDirs map[string]bool) []string {
 			return nil
 		}
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			if !e.IsDir() && isGoFileName(e.Name()) {
 				missed = append(missed, path)
 				return nil
 			}
@@ -561,7 +568,7 @@ func discoverPkgName(dir string) string {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if e.IsDir() || !isGoFileName(name) || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		fset := token.NewFileSet()
