@@ -1,0 +1,69 @@
+# A first argument that is not a primary expression is parenthesized
+# when it becomes the receiver; &t becomes t, which Go takes the
+# address of implicitly.
+
+abs=N#Abs
+double=N#Double
+inc=T#Inc
+get=T#Get
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type N int
+
+type T struct{ v int }
+
+func abs(n N) N {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+func double(n N) N { return n * 2 }
+
+func inc(t *T) { t.v++ }
+
+func get(t T) int { return t.v }
+
+func Run(x, y N) N { return abs(-x) + double(x+y) }
+
+func Use() int {
+	var t T
+	inc(&t)
+	p := &t
+	return get(*p)
+}
+-- golden/main.go --
+package mypkg
+
+type N int
+
+type T struct{ v int }
+
+func (n N) Abs() N {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+func (n N) Double() N { return n * 2 }
+
+func (t *T) Inc() { t.v++ }
+
+func (t T) Get() int { return t.v }
+
+func Run(x, y N) N { return (-x).Abs() + (x+y).Double() }
+
+func Use() int {
+	var t T
+	t.Inc()
+	p := &t
+	return (*p).Get()
+}

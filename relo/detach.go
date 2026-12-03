@@ -404,8 +404,7 @@ func attachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]
 	recvText := attachRecvText(rr.File, ix.Fset, fd, unqualifyPkgPath)
 	attachDeclEdits(ix, rr, fd, recvText, recvParams, edits)
 
-	attachCallSites(ix, rr, recvParams, edits)
-	return nil
+	return attachCallSites(ix, rr, recvParams, edits)
 }
 
 // checkAttachRecvType returns an error when the receiver type expression
@@ -623,7 +622,7 @@ func findImportPathForIdent(f *mast.File, name string) string {
 // It edits the qualifier region [editStart, identStart) to replace `pkg.`
 // or bare with `recv.`, and emits structural edits to remove the first arg.
 // The ident region rename is handled by the rename pass.
-func attachCallSites(ix *mast.Index, rr *resolvedRelo, recvParams []int, edits *ed.Plan) {
+func attachCallSites(ix *mast.Index, rr *resolvedRelo, recvParams []int, edits *ed.Plan) error {
 	for _, id := range rr.Group.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
 			continue
@@ -638,10 +637,11 @@ func attachCallSites(ix *mast.Index, rr *resolvedRelo, recvParams []int, edits *
 			continue
 		}
 
-		firstArg := call.Args[0]
-		argStart := fset.Position(firstArg.Pos()).Offset
-		argEnd := fset.Position(firstArg.End()).Offset
-		recvText := string(src[argStart:argEnd])
+		recvText, ok := attachRecvExpr(call.Args[0], src, fset)
+		if !ok {
+			return fmt.Errorf("cannot attach %q: the call at %v passes an untyped constant as the receiver",
+				rr.Group.Name, fset.Position(call.Pos()))
+		}
 
 		identStart := fset.Position(id.Ident.Pos()).Offset
 		editStart := identStart
@@ -687,6 +687,43 @@ func attachCallSites(ix *mast.Index, rr *resolvedRelo, recvParams []int, edits *
 			edits.Delete(ed.Span{Path: filePath, Start: lparen + 1, End: rparen}, "attach-callsite-empty-args")
 		}
 	}
+	return nil
+}
+
+// attachRecvExpr returns the text of the call argument arg written as
+// the operand of a selector. An operand that is not a primary
+// expression is parenthesized: abs(-x) becomes (-x).Abs(), not
+// -x.Abs(). inc(&t) becomes t.Inc(), which takes t's address
+// implicitly. Reports false for nil and literal constants, which have
+// no type to carry the method.
+func attachRecvExpr(arg ast.Expr, src []byte, fset *token.FileSet) (string, bool) {
+	text := func(e ast.Expr) string {
+		return string(src[fset.Position(e.Pos()).Offset:fset.Position(e.End()).Offset])
+	}
+	switch x := ast.Unparen(arg).(type) {
+	case *ast.BasicLit:
+		return "", false
+	case *ast.Ident:
+		if x.Name == "nil" {
+			return "", false
+		}
+	case *ast.UnaryExpr:
+		if _, lit := ast.Unparen(x.X).(*ast.BasicLit); lit {
+			return "", false
+		}
+		if x.Op == token.AND {
+			switch x.X.(type) {
+			case *ast.Ident, *ast.SelectorExpr:
+				return text(x.X), true
+			}
+		}
+	}
+	switch arg.(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.CallExpr, *ast.IndexExpr, *ast.IndexListExpr,
+		*ast.SliceExpr, *ast.TypeAssertExpr, *ast.ParenExpr:
+		return text(arg), true
+	}
+	return "(" + text(arg) + ")", true
 }
 
 // findFuncDecl returns the FuncDecl whose Name matches ident.
