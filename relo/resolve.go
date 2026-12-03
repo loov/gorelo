@@ -300,7 +300,8 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 	}
 
 	// Warnings.
-	for _, typeRelo := range movedTypes {
+	for _, key := range sortedKeys(movedTypes) {
+		typeRelo := movedTypes[key]
 		ctorName := "New" + typeRelo.Group.Name
 		ctorKey := typeRelo.Group.Pkg + "." + ctorName
 		if _, moved := movedNames[ctorKey]; !moved {

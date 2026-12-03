@@ -89,7 +89,8 @@ func detectConflicts(cc *compileCtx) error {
 
 	// Check for inter-relo collisions: two different relos with the same
 	// TargetName going to the same directory.
-	for dir, entries := range byTargetDir {
+	for _, dir := range sortedKeys(byTargetDir) {
+		entries := byTargetDir[dir]
 		for i := range entries {
 			for j := i + 1; j < len(entries); j++ {
 				if entries[i].name != entries[j].name {
@@ -108,7 +109,8 @@ func detectConflicts(cc *compileCtx) error {
 	}
 
 	// Check against existing declarations in target packages.
-	for dir, entries := range byTargetDir {
+	for _, dir := range sortedKeys(byTargetDir) {
+		entries := byTargetDir[dir]
 		targetPkg := cc.cachedPkgForDir(dir)
 		if targetPkg == nil {
 			continue

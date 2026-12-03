@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/loov/gorelo/mast"
@@ -421,5 +422,80 @@ func TestDetectConflicts_CircularImport_NewTargetFile(t *testing.T) {
 	// Verify it returns nil for unknown dirs.
 	if findPkgForDir(ix, filepath.FromSlash("/proj/unknown")) != nil {
 		t.Fatalf("findPkgForDir should return nil for unknown dir")
+	}
+}
+
+// TestCompile_DeterministicDiagnostics checks that collision errors and
+// constructor warnings do not depend on map iteration order.
+func TestCompile_DeterministicDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	ix := loadTestIndex(t, map[string]string{
+		"p.go": `package testpkg
+
+type T1 struct{}
+type T2 struct{}
+type T3 struct{}
+
+func NewT1() T1 { return T1{} }
+func NewT2() T2 { return T2{} }
+func NewT3() T3 { return T3{} }
+
+func A() {}
+func B() {}
+func C() {}
+func D() {}
+func E() {}
+func F() {}
+`,
+	})
+	dir := filepath.Dir(ix.Pkgs[0].Files[0].Path)
+	def := func(name string) *ast.Ident {
+		id := findDefIdentInIndex(ix, name)
+		if id == nil {
+			t.Fatalf("%s not found", name)
+		}
+		return id
+	}
+
+	var warnings []string
+	for i := range 20 {
+		plan, err := Compile(ix, []Relo{
+			{Ident: def("T1"), MoveTo: filepath.Join(dir, "t.go")},
+			{Ident: def("T2"), MoveTo: filepath.Join(dir, "t.go")},
+			{Ident: def("T3"), MoveTo: filepath.Join(dir, "t.go")},
+		}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, w := range plan.Warnings {
+			got = append(got, w.Message)
+		}
+		if i == 0 {
+			warnings = got
+		} else if !slices.Equal(got, warnings) {
+			t.Fatalf("warnings differ between runs:\n%q\n%q", warnings, got)
+		}
+	}
+
+	var firstErr string
+	for i := range 20 {
+		_, err := Compile(ix, []Relo{
+			{Ident: def("A"), Rename: "X", MoveTo: filepath.Join(dir, "x", "a.go")},
+			{Ident: def("B"), Rename: "X", MoveTo: filepath.Join(dir, "x", "b.go")},
+			{Ident: def("C"), Rename: "Y", MoveTo: filepath.Join(dir, "y", "c.go")},
+			{Ident: def("D"), Rename: "Y", MoveTo: filepath.Join(dir, "y", "d.go")},
+			{Ident: def("E"), Rename: "Z", MoveTo: filepath.Join(dir, "z", "e.go")},
+			{Ident: def("F"), Rename: "Z", MoveTo: filepath.Join(dir, "z", "f.go")},
+		}, nil, nil)
+		if err == nil {
+			t.Fatal("expected name collision")
+		}
+		if i == 0 {
+			firstErr = err.Error()
+		} else if err.Error() != firstErr {
+			t.Fatalf("errors differ between runs:\n%s\n%s", firstErr, err)
+		}
 	}
 }
