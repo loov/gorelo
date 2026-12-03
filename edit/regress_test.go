@@ -45,3 +45,13 @@ func TestApply_MovesToEOFAnchorAndExplicitEndMerge(t *testing.T) {
 	q.Move(Span{Path: "a.go", Start: 3, End: 6}, Anchor{Path: "new.go", Offset: 0}, MoveOptions{}, "m2")
 	checkApply(t, &q, files, map[string]string{"a.go": "", "new.go": "AAABBB"})
 }
+
+func TestApply_MoveOptionsCRLF(t *testing.T) {
+	t.Parallel()
+
+	files := map[string][]byte{"a.go": []byte("\r\n\r\nfoo\r\nbar")}
+	var p Plan
+	p.Move(Span{Path: "a.go", Start: 0, End: 12}, Anchor{Path: "b.go", Offset: 0},
+		MoveOptions{TrimLeadingBlank: true, AppendNewline: true}, "m")
+	checkApply(t, &p, files, map[string]string{"a.go": "", "b.go": "foo\r\nbar\r\n"})
+}

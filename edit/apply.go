@@ -482,15 +482,25 @@ func sourceLess(a, b Span) bool {
 func applyMoveOptions(b []byte, opts MoveOptions) []byte {
 	s := string(b)
 	if opts.TrimLeadingBlank {
-		for strings.HasPrefix(s, "\n") {
-			s = s[1:]
+		for {
+			if t, ok := strings.CutPrefix(s, "\n"); ok {
+				s = t
+			} else if t, ok := strings.CutPrefix(s, "\r\n"); ok {
+				s = t
+			} else {
+				break
+			}
 		}
 	}
 	if opts.Dedent {
 		s = dedent(s)
 	}
 	if opts.AppendNewline && !strings.HasSuffix(s, "\n") {
-		s += "\n"
+		if strings.Contains(s, "\r\n") {
+			s += "\r\n"
+		} else {
+			s += "\n"
+		}
 	}
 	return []byte(s)
 }
