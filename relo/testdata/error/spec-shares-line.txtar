@@ -1,0 +1,16 @@
+# b shares its line with a. Moving it would take a along.
+
+b -> x.go
+
+@error cannot move "b": its spec shares a line with other parts of its var block
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+var (a = 1; b = 2)
+
+func F() int { return a + b }

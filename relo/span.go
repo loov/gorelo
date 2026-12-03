@@ -101,6 +101,10 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 				s.Spec = spec
 				s.IsGrouped = true
 				s.Keyword = d.Tok.String()
+				if rr.isCrossFileMove() && specSharesLine(ix.Fset, d, spec) {
+					return nil, fmt.Errorf("cannot move %q: its spec shares a line with other parts of its %s block; put each spec on its own line",
+						rr.Group.Name, d.Tok)
+				}
 				s.Start, s.End = specByteRange(ix.Fset, spec, rr.File)
 
 				if d.Tok == token.CONST && !checkedBlocks[d] {
@@ -243,6 +247,24 @@ func declByteRange(fset *token.FileSet, decl ast.Node, doc *ast.CommentGroup, fi
 	}
 
 	return startOff, endOff
+}
+
+// specSharesLine reports whether spec starts or ends on a line that
+// holds another spec of gd or one of its parentheses. specByteRange
+// takes whole lines, so it would take the neighbours along.
+func specSharesLine(fset *token.FileSet, gd *ast.GenDecl, spec ast.Spec) bool {
+	line := func(p token.Pos) int { return fset.Position(p).Line }
+	first, last := line(spec.Pos()), line(spec.End())
+	on := func(p token.Pos) bool { l := line(p); return l == first || l == last }
+	if on(gd.Lparen) || on(gd.Rparen) {
+		return true
+	}
+	for _, other := range gd.Specs {
+		if other != spec && (on(other.Pos()) || on(other.End())) {
+			return true
+		}
+	}
+	return false
 }
 
 // specByteRange returns byte offsets for a single spec in a grouped block.
