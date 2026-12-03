@@ -24,7 +24,8 @@ gorelo <command> [flags] [rule-or-file ...]
 | `check` | Print the plan without writing (dry-run of `apply`)    |
 
 Each positional argument is either a path to a `.rules` file or an
-inline rule string. Arguments containing rule syntax (`->`, `<-`, `=`,
+inline rule string. An argument naming an existing file is loaded as a
+file. Otherwise, arguments containing rule syntax (`->`, `<-`, `=`,
 `#`) or starting with `@` are treated as inline rules; everything else
 is loaded as a file. With no arguments, `gorelo.rules` is loaded by
 default.

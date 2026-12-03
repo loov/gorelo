@@ -1,0 +1,25 @@
+# A rules file whose name looks like rule syntax is still loaded as a
+# file when it exists.
+exec gorelo check 'v=2.rules'
+stdout 'rename.*Other -> Renamed'
+
+exec gorelo check 'a#b.rules'
+stdout 'rename.*Other -> Renamed'
+
+exec gorelo check '@x.rules'
+stdout 'rename.*Other -> Renamed'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- a.go --
+package a
+
+func Other() {}
+-- v=2.rules --
+Other=Renamed
+-- a#b.rules --
+Other=Renamed
+-- @x.rules --
+Other=Renamed

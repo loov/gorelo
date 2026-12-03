@@ -55,9 +55,14 @@ func (c *cmdApply) Execute(ctx context.Context) error {
 	})
 }
 
+// classifyArgs splits args into rule files and inline rules. An argument
+// naming an existing regular file is a file even when it looks like a
+// rule, so that "v=2.rules" can be loaded.
 func classifyArgs(args []string) (files, rules []string) {
 	for _, arg := range args {
-		if isRuleSyntax(arg) {
+		if fi, err := os.Stat(arg); err == nil && fi.Mode().IsRegular() {
+			files = append(files, arg)
+		} else if isRuleSyntax(arg) {
 			rules = append(rules, arg)
 		} else {
 			files = append(files, arg)
