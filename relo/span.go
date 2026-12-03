@@ -55,7 +55,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 	ix, resolved, plan := cc.ix, cc.resolved, cc.plan
 
 	// First pass: cache enclosing decl on every resolvedRelo so that
-	// checkIotaBlock and downstream phases can use rr.Decl directly.
+	// checkConstBlock and downstream phases can use rr.Decl directly.
 	for _, rr := range resolved {
 		if rr.File == nil || rr.Group.Kind == mast.ObjectField {
 			continue
@@ -64,7 +64,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 	}
 
 	spans := make(map[*resolvedRelo]*span)
-	warnedBlocks := make(map[ast.Decl]bool)
+	checkedBlocks := make(map[ast.Decl]bool)
 
 	for _, rr := range resolved {
 		if rr.File == nil || rr.Group.Kind == mast.ObjectField {
@@ -102,11 +102,11 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 				s.Keyword = d.Tok.String()
 				s.Start, s.End = specByteRange(ix.Fset, spec, rr.File)
 
-				if d.Tok == token.CONST && !warnedBlocks[d] {
-					if err := checkIotaBlock(ix, d, rr, resolved, plan); err != nil {
+				if d.Tok == token.CONST && !checkedBlocks[d] {
+					if err := checkConstBlock(d, rr.File, resolved); err != nil {
 						return nil, err
 					}
-					warnedBlocks[d] = true
+					checkedBlocks[d] = true
 				}
 			} else {
 				s.Start, s.End = declByteRange(ix.Fset, d, d.Doc, rr.File)
@@ -230,96 +230,72 @@ func specComments(spec ast.Spec) (doc, comment *ast.CommentGroup) {
 	return nil, nil
 }
 
-// checkIotaBlock returns an error if a const block using iota is being
-// partially moved, because moving individual iota-dependent specs would
-// change their values or produce invalid Go.
-func checkIotaBlock(ix *mast.Index, gd *ast.GenDecl, rr *resolvedRelo, resolved []*resolvedRelo, plan *Plan) error {
-	if gd.Tok != token.CONST || len(gd.Specs) <= 1 {
-		return nil
+// checkConstBlock returns an error when moving specs out of a grouped
+// const block would change a constant's value or leave it without one.
+//
+// A spec without values repeats the type and values of the nearest
+// preceding spec that has them, and iota is the spec's index in its
+// block. The check simulates the blocks that remain after the move (one
+// per destination, specs in source order) and requires every spec to keep
+// the same value provider, and every iota-dependent spec to keep its index.
+func checkConstBlock(gd *ast.GenDecl, file *mast.File, resolved []*resolvedRelo) error {
+	specs := make([]*ast.ValueSpec, 0, len(gd.Specs))
+	for _, spec := range gd.Specs {
+		if vs, ok := spec.(*ast.ValueSpec); ok {
+			specs = append(specs, vs)
+		}
 	}
 
-	// Check if any spec in this block depends on iota.
-	hasIota := false
-	for _, spec := range gd.Specs {
-		vs, ok := spec.(*ast.ValueSpec)
-		if !ok {
+	dest := make(map[*ast.ValueSpec]string)
+	for _, r := range resolved {
+		if r.File != file || r.Decl != gd || !r.isCrossFileMove() {
 			continue
 		}
-		if constSpecDependsOnIota(gd, vs) {
-			hasIota = true
-			break
+		if vs, ok := findSpecForIdent(gd, r.DefIdent.Ident).(*ast.ValueSpec); ok {
+			dest[vs] = r.TargetFile
 		}
 	}
-	if !hasIota {
+	if len(dest) == 0 {
 		return nil
 	}
 
-	// Check if all specs in the block are being moved.
-	movedSpecs := make(map[ast.Spec]bool)
-	for _, r := range resolved {
-		if r.File == rr.File && r.Decl == gd {
-			spec := findSpecForIdent(gd, r.DefIdent.Ident)
-			if spec != nil {
-				movedSpecs[spec] = true
+	byDest := make(map[string][]int)
+	for i, vs := range specs {
+		byDest[dest[vs]] = append(byDest[dest[vs]], i)
+	}
+
+	provider := func(idx []int, k int) int {
+		for ; k >= 0; k-- {
+			if len(specs[idx[k]].Values) > 0 {
+				return idx[k]
+			}
+		}
+		return -1
+	}
+	all := make([]int, len(specs))
+	for i := range all {
+		all[i] = i
+	}
+
+	for _, d := range sortedKeys(byDest) {
+		idx := byDest[d]
+		for k, i := range idx {
+			orig := provider(all, i)
+			if orig < 0 {
+				continue
+			}
+			name := specs[i].Names[0].Name
+			if k != i && exprListUsesIota(specs[orig].Values) {
+				return fmt.Errorf("const %q depends on iota; moving part of its const block would change its value",
+					name)
+			}
+			if provider(idx, k) != orig {
+				return fmt.Errorf("const %q takes its value from %q in the same block; move them together",
+					name, specs[orig].Names[0].Name)
 			}
 		}
 	}
-
-	allMoved := true
-	for _, spec := range gd.Specs {
-		if !movedSpecs[spec] {
-			allMoved = false
-			break
-		}
-	}
-
-	if !allMoved {
-		plan.Warnings.AddAtf(rr, ix,
-			"const %q depends on iota — moving it without the full block will change its value",
-			rr.Group.Name)
-		return nil
-	}
-
-	// All specs are being moved — verify they all go to the same target file.
-	targets := make(map[string]bool)
-	for _, r := range resolved {
-		if r.File == rr.File && r.Decl == gd {
-			targets[r.TargetFile] = true
-		}
-	}
-	if len(targets) > 1 {
-		return fmt.Errorf(
-			"all specs in iota-dependent const block must move to the same target file")
-	}
-
 	return nil
-}
-
-// constSpecDependsOnIota checks whether a ValueSpec depends on iota.
-func constSpecDependsOnIota(gd *ast.GenDecl, vs *ast.ValueSpec) bool {
-	if len(vs.Values) > 0 {
-		return exprListUsesIota(vs.Values)
-	}
-	// No explicit values — inherits from a previous spec.
-	for i, v := range slices.Backward(gd.Specs) {
-		s, ok := v.(*ast.ValueSpec)
-		if !ok {
-			continue
-		}
-		if s == vs {
-			for j := i - 1; j >= 0; j-- {
-				prev, ok := gd.Specs[j].(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				if len(prev.Values) > 0 {
-					return exprListUsesIota(prev.Values)
-				}
-			}
-			break
-		}
-	}
-	return false
 }
 
 // exprListUsesIota reports whether any expression references iota.

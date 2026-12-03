@@ -1,0 +1,18 @@
+# Error: moving A takes away the value that B repeats.
+
+A -> other.go
+
+@error const "B" takes its value from "A"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+const (
+	A = 1
+	B
+	C = 3
+)

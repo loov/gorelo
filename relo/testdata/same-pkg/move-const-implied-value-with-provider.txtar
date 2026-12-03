@@ -1,0 +1,30 @@
+# Moving a const together with the spec it takes its implied value from
+# keeps both valid.
+
+A B -> b.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+const (
+	A = 1
+	B
+	C = 3
+)
+-- golden/a.go --
+package pkg
+
+const (
+	C = 3
+)
+-- golden/b.go --
+package pkg
+
+const (
+	A = 1
+	B
+)

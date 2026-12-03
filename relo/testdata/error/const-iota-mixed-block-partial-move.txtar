@@ -1,0 +1,25 @@
+# Error: the iota consts sit at indexes 2-4 of a mixed block; extracting
+# them into their own block would renumber them from 0.
+
+Monday Tuesday Wednesday -> days.go
+
+@error const "Monday" depends on iota
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/consts.go --
+package pkg
+
+const (
+	Alpha = "a"
+	Beta  = "b"
+
+	// These are days of the week
+	Monday = iota
+	Tuesday // Tuesday is the second day of the week
+	Wednesday
+
+	ErrorCode = 123
+)

@@ -1,0 +1,28 @@
+# Moving an explicit const that follows every iota spec does not change
+# any value, so it is allowed.
+
+Max -> max.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+const (
+	Zero = iota
+	One
+	Max = 10
+)
+-- golden/a.go --
+package pkg
+
+const (
+	Zero = iota
+	One
+)
+-- golden/max.go --
+package pkg
+
+const Max = 10

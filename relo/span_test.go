@@ -140,58 +140,6 @@ func TestExprListUsesIota(t *testing.T) {
 	}
 }
 
-func TestConstSpecDependsOnIota(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-const (
-	A = iota
-	B
-	C = 100
-	D
-)
-`
-	file, _ := parseSource(t, src)
-	gd := file.Decls[0].(*ast.GenDecl)
-
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"A", true},  // has iota directly
-		{"B", true},  // inherits from A which uses iota
-		{"C", false}, // explicit 100
-		{"D", false}, // inherits from C which is 100
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			vs := findValueSpec(t, gd, tt.name)
-			got := constSpecDependsOnIota(gd, vs)
-			if got != tt.want {
-				t.Errorf("constSpecDependsOnIota(%s) = %v, want %v", tt.name, got, tt.want)
-			}
-		})
-	}
-}
-
-// findValueSpec returns the *ast.ValueSpec in gd whose first name is
-// name, failing the test if there is none.
-func findValueSpec(t *testing.T, gd *ast.GenDecl, name string) *ast.ValueSpec {
-	t.Helper()
-	for _, spec := range gd.Specs {
-		vs := spec.(*ast.ValueSpec)
-		if vs.Names[0].Name == name {
-			return vs
-		}
-	}
-	t.Fatalf("spec %q not found", name)
-	return nil
-}
-
 func TestComputeSpans_MultiNameValueSpecWarning(t *testing.T) {
 	t.Parallel()
 
@@ -283,8 +231,8 @@ const (
 	if err == nil {
 		t.Fatal("expected error for iota block with different targets, got nil")
 	}
-	if !errContains(err, "same target file") {
-		t.Errorf("expected error about same target file, got: %v", err)
+	if !errContains(err, "depends on iota") {
+		t.Errorf("expected iota error, got: %v", err)
 	}
 }
 

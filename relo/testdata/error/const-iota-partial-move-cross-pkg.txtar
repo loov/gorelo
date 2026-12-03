@@ -1,0 +1,28 @@
+# Error: moving one iota const of a block cross-package, together with a
+# function that references it, would leave the const without a value.
+
+Green -> dst/colors.go
+UseGreen -> dst/use.go
+
+@error depends on iota
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/src/colors.go --
+package src
+
+type Color int
+
+const (
+	Red   Color = iota
+	Green
+	Blue
+)
+-- input/src/use.go --
+package src
+
+func UseGreen() Color {
+	return Green
+}

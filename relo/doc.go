@@ -27,7 +27,9 @@
 //
 //   - Phases 2–3 (spans): compute the byte ranges of declarations and
 //     specs to extract, respecting const/var/import block semantics.
-//     Partially moving an iota-dependent const block is rejected.
+//     Moving part of a const block is rejected when it would change a
+//     constant's iota value or separate a spec from the one whose implied
+//     value it repeats.
 //
 //   - Phase 4 (constraints): warn about mixed build constraints when
 //     declarations from different constraint groups target the same file.

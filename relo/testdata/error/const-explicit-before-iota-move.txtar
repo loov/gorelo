@@ -1,0 +1,22 @@
+# Error: moving the explicit consts that precede the iota consts would
+# shift IotaX from 2 to 0.
+
+ExplicitA ExplicitB -> explicit_out.go
+
+@error const "IotaX" depends on iota
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/explicit.go --
+package mypkg
+
+const (
+	ExplicitA = 0
+	ExplicitB = 1
+
+	IotaX = iota
+	IotaY
+	IotaZ
+)

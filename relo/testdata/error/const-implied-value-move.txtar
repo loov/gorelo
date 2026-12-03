@@ -1,0 +1,18 @@
+# Error: B has no value of its own; it repeats "= 1" from A. Moving it
+# alone would produce "const B", which does not compile.
+
+B -> b.go
+
+@error const "B" takes its value from "A"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+const (
+	A = 1
+	B
+)
