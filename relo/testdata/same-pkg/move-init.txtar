@@ -1,0 +1,29 @@
+# A package may declare several init functions, so another init in
+# the package is not a name collision.
+
+b.go:init -> x.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+var X int
+
+func init() { X = 1 }
+-- input/b.go --
+package pkg
+
+func init() { X++ }
+-- golden/a.go --
+package pkg
+
+var X int
+
+func init() { X = 1 }
+-- golden/x.go --
+package pkg
+
+func init() { X++ }

@@ -409,7 +409,8 @@ func declDefinesGroup(ix *mast.Index, decl ast.Decl, grp *mast.Group) bool {
 func nameConflicts(decl ast.Decl, name string) bool {
 	switch d := decl.(type) {
 	case *ast.FuncDecl:
-		if d.Recv == nil && d.Name.Name == name {
+		// A package may declare any number of init functions.
+		if d.Recv == nil && d.Name.Name == name && name != "init" {
 			return true
 		}
 	case *ast.GenDecl:
