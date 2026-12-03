@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"go/token"
 	"slices"
 	"strings"
 )
@@ -150,9 +151,40 @@ func parseItems(tokens []string) ([]Item, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := validateNames(item, tok); err != nil {
+			return nil, err
+		}
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+// validateNames checks that every name in item is a Go identifier.
+// ParseItem does not do this itself because command-line specifiers
+// passed to it may contain glob patterns.
+func validateNames(item Item, tok string) error {
+	if item.IsFileMove {
+		return nil
+	}
+	names := []struct{ what, s string }{
+		{"name", item.Name},
+		{"rename", item.Rename},
+		{"type", item.MethodOf},
+		{"field rename", item.FieldRename},
+	}
+	for _, n := range names {
+		if n.s != "" && !token.IsIdentifier(n.s) {
+			return fmt.Errorf("invalid %s %q in %q", n.what, n.s, tok)
+		}
+	}
+	if item.Field != "" {
+		for seg := range strings.SplitSeq(item.Field, ".") {
+			if !token.IsIdentifier(seg) {
+				return fmt.Errorf("invalid field path %q in %q", item.Field, tok)
+			}
+		}
+	}
+	return nil
 }
 
 // ParseItem parses a single item token.

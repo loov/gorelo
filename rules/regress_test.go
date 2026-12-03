@@ -106,6 +106,14 @@ func TestParseRegressionErrors(t *testing.T) {
 		{"continuation after file move", "a.go -> b.go\n    X"},
 		{"continuation after rename", "Foo=Bar\n    Baz"},
 		{"continuation after forward rule", "A -> x.go\n\tB"},
+		{"rename with extra equals", "Foo=Bar=Baz"},
+		{"field with extra hash", "T#F#G=H"},
+		{"package path without name", "./util -> x.go"},
+		{"keyword name", "func -> x.go"},
+		{"empty field path segment", "T#A..b=C"},
+		{"invalid attach type", "fn=a.b#M"},
+		{"invalid detach name", "T#M=!a.b"},
+		{"invalid continuation item", "x.go <-\n\tFoo=Bar=Baz"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
