@@ -1,0 +1,23 @@
+# Error: renaming T.Foo to Bar gives T its own Bar, which shadows the Bar
+# promoted from the embedded E, so t.Bar() silently calls something else.
+
+T.Foo=Bar
+
+@error name collision: "Bar" on type "T" would shadow the "Bar" promoted from "E"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type E struct{}
+
+func (E) Bar() int { return 1 }
+
+type T struct{ E }
+
+func (T) Foo() int { return 2 }
+
+func Use(t T) int { return t.Bar() }

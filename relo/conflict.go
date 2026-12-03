@@ -515,9 +515,10 @@ func hasDirective(decl ast.Decl, file *ast.File, fset *token.FileSet, directive 
 }
 
 // checkMemberCollisions returns an error when a method or field rename
-// would clash with another direct method or field of the same type.
-// Clashes with promoted members are not checked.
+// would clash with another method or field of the same type, directly or
+// through embedding.
 func checkMemberCollisions(cc *compileCtx) error {
+	var embeds embedIndex
 	for _, rr := range cc.resolved {
 		if rr.File == nil || (rr.TargetName == rr.Group.Name && rr.Relo.MethodOf == "") {
 			continue
@@ -576,8 +577,203 @@ func checkMemberCollisions(cc *compileCtx) error {
 					label, rr.TargetName)
 			}
 		}
+		if typeName != "" {
+			if err := checkPromotedCollisions(cc, &embeds, rr, typeName); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// checkPromotedCollisions returns an error when renaming a member of
+// typeName to rr.TargetName changes which member a selector picks
+// through embedding. Within the renamed type, the new name would shadow
+// a member promoted from an embedded type. In a type that embeds it, the
+// promoted member would shadow, or be ambiguous with, a member of the
+// same name the embedder already reaches. Both apply to embedded
+// interfaces too.
+func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, typeName string) error {
+	owner := findTypeGroup(cc, rr.Group.Pkg, typeName)
+	if owner == nil {
+		return nil
+	}
+	ei.init(cc)
+
+	// clash returns the first type reachable from start through
+	// embedding, skipping start's own members when skipStart is set and
+	// never entering skip, that has a member called rr.TargetName.
+	clash := func(start, skip *mast.Group, skipStart bool) *mast.Group {
+		seen := map[*mast.Group]bool{skip: true}
+		queue := []*mast.Group{start}
+		for len(queue) > 0 {
+			t := queue[0]
+			queue = queue[1:]
+			if seen[t] {
+				continue
+			}
+			seen[t] = true
+			info := ei.types[t]
+			if info == nil {
+				continue
+			}
+			if !(skipStart && t == start) {
+				for _, id := range info.members {
+					if cc.ix.Group(id) != rr.Group && memberName(cc, id) == rr.TargetName &&
+						(token.IsExported(rr.TargetName) || t.Pkg == rr.Group.Pkg) {
+						return t
+					}
+				}
+			}
+			queue = append(queue, info.embeds...)
+		}
+		return nil
+	}
+
+	if from := clash(owner, nil, true); from != nil {
+		return fmt.Errorf("name collision: %q on type %q would shadow the %q promoted from %q",
+			rr.TargetName, typeName, rr.TargetName, from.Name)
+	}
+
+	seen := map[*mast.Group]bool{owner: true}
+	queue := slices.Clone(ei.embedders[owner])
+	for len(queue) > 0 {
+		outer := queue[0]
+		queue = queue[1:]
+		if seen[outer] {
+			continue
+		}
+		seen[outer] = true
+		if from := clash(outer, owner, false); from != nil {
+			return fmt.Errorf("name collision: %q promoted from %q would clash with %q in embedding type %q",
+				rr.TargetName, typeName, from.Name+"."+rr.TargetName, outer.Name)
+		}
+		queue = append(queue, ei.embedders[outer]...)
+	}
+	return nil
+}
+
+// memberName returns the name a member ident has after the run.
+func memberName(cc *compileCtx, id *ast.Ident) string {
+	if other := cc.reloByGroup[cc.ix.Group(id)]; other != nil {
+		return other.TargetName
+	}
+	return id.Name
+}
+
+// findTypeGroup returns the group of the type named name declared in pkg.
+func findTypeGroup(cc *compileCtx, pkg, name string) *mast.Group {
+	for _, p := range cc.ix.Pkgs {
+		if p.Path != pkg {
+			continue
+		}
+		for _, f := range p.Files {
+			for _, decl := range f.Syntax.Decls {
+				gd, ok := decl.(*ast.GenDecl)
+				if !ok || gd.Tok != token.TYPE {
+					continue
+				}
+				for _, spec := range gd.Specs {
+					if ts := spec.(*ast.TypeSpec); ts.Name.Name == name {
+						return cc.ix.Group(ts.Name)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// embedIndex records, for every loaded struct and interface type, its
+// members and the types it embeds, and the reverse embedding relation.
+type embedIndex struct {
+	types     map[*mast.Group]*typeMembers
+	embedders map[*mast.Group][]*mast.Group
+}
+
+type typeMembers struct {
+	members []*ast.Ident // fields, embedded field names, methods
+	embeds  []*mast.Group
+}
+
+func (ei *embedIndex) init(cc *compileCtx) {
+	if ei.types != nil {
+		return
+	}
+	ei.types = make(map[*mast.Group]*typeMembers)
+	ei.embedders = make(map[*mast.Group][]*mast.Group)
+	get := func(grp *mast.Group) *typeMembers {
+		tm := ei.types[grp]
+		if tm == nil {
+			tm = &typeMembers{}
+			ei.types[grp] = tm
+		}
+		return tm
+	}
+	byPkgType := make(map[string]*mast.Group) // "pkg.Type" -> group
+	var methods []*ast.FuncDecl
+	var methodPkgs []string
+	for _, path := range sortedKeys(cc.ix.FilesByPath) {
+		file := cc.ix.FilesByPath[path]
+		pkg := ""
+		if file.Pkg != nil {
+			pkg = file.Pkg.Path
+		}
+		for _, decl := range file.Syntax.Decls {
+			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil {
+				methods = append(methods, fd)
+				methodPkgs = append(methodPkgs, pkg)
+				continue
+			}
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts := spec.(*ast.TypeSpec)
+				grp := cc.ix.Group(ts.Name)
+				if grp == nil || ts.Assign.IsValid() {
+					continue
+				}
+				byPkgType[pkg+"."+ts.Name.Name] = grp
+				var list *ast.FieldList
+				isStruct := false
+				switch t := ts.Type.(type) {
+				case *ast.StructType:
+					list, isStruct = t.Fields, true
+				case *ast.InterfaceType:
+					list = t.Methods
+				}
+				if list == nil {
+					continue
+				}
+				tm := get(grp)
+				for _, f := range list.List {
+					if len(f.Names) > 0 {
+						tm.members = append(tm.members, f.Names...)
+						continue
+					}
+					id := embeddedTypeIdent(f.Type)
+					if id == nil {
+						continue
+					}
+					if isStruct {
+						tm.members = append(tm.members, id)
+					}
+					if eg := cc.ix.Group(id); eg != nil && eg.Kind == mast.ObjectTypeName && !slices.Contains(tm.embeds, eg) {
+						tm.embeds = append(tm.embeds, eg)
+						ei.embedders[eg] = append(ei.embedders[eg], grp)
+					}
+				}
+			}
+		}
+	}
+	for i, fd := range methods {
+		if grp := byPkgType[methodPkgs[i]+"."+mast.ReceiverTypeName(fd.Recv)]; grp != nil {
+			tm := get(grp)
+			tm.members = append(tm.members, fd.Name)
+		}
+	}
 }
 
 // enclosingMemberList returns the field list of the innermost struct or

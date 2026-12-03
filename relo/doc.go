@@ -40,9 +40,9 @@
 //
 //   - Phase 5 (conflicts): detect movement conflicts (same group sent to
 //     different targets), naming conflicts (duplicate names in the target
-//     package or among a type's fields and methods), references to
-//     unexported or main-package symbols, and build-constraint
-//     propagation issues.
+//     package or among a type's fields and methods, promoted ones
+//     included), references to unexported or main-package symbols, and
+//     build-constraint propagation issues.
 //
 //   - Phase 6 (renames): walk mast groups to find every occurrence of each
 //     renamed identifier and produce text edits. When stubs are enabled,

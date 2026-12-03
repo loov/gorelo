@@ -1,0 +1,24 @@
+# Error: renaming A.X to Y gives T both A.Y and B.Y at the same depth,
+# which makes t.Y ambiguous.
+
+A.X=Y
+
+@error name collision: "Y" promoted from "A" would clash with "B.Y" in embedding type "T"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type A struct{ X int }
+
+type B struct{ Y int }
+
+type T struct {
+	A
+	B
+}
+
+func Use(t T) int { return t.X + t.Y }
