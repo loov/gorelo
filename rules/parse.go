@@ -183,16 +183,22 @@ func ParseItem(tok string) (Item, error) {
 		// Explicit file source: "path:Name".
 		item.Source = before
 		rest = after
-	} else if strings.Contains(tok, "/") {
-		// Package reference (relative or absolute): split on last "."
-		// after last "/" to separate package path from declaration name.
+	} else {
+		// Package reference (relative or absolute): split on the last "."
+		// after the last "/" to separate package path from declaration
+		// name. Only the part before any "#" or "=" is considered, so
+		// that dotted field paths such as "./pkg.T#A.b" stay intact.
 		// Handles both "./pkg.Name" and "github.com/pkg.Name".
-		lastSlash := strings.LastIndex(tok, "/")
-		dotOff := strings.LastIndex(tok[lastSlash+1:], ".")
-		if dotOff >= 0 {
-			dot := lastSlash + 1 + dotOff
-			item.Source = tok[:dot]
-			rest = tok[dot+1:]
+		head := tok
+		if i := strings.IndexAny(tok, "#="); i >= 0 {
+			head = tok[:i]
+		}
+		if lastSlash := strings.LastIndex(head, "/"); lastSlash >= 0 {
+			if dotOff := strings.LastIndex(head[lastSlash+1:], "."); dotOff >= 0 {
+				dot := lastSlash + 1 + dotOff
+				item.Source = tok[:dot]
+				rest = tok[dot+1:]
+			}
 		}
 	}
 
