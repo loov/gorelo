@@ -1,0 +1,24 @@
+# A path glob with a leading ./ matches the same files as one without.
+exec gorelo grep helperA 'a/*.go'
+stdout '2 declarations'
+
+exec gorelo grep helperA './a/*.go'
+stdout '2 declarations'
+
+exec gorelo coverage -for ./a.Server './a/*.go:Run'
+stdout 'Run.*Start'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+type Server struct{}
+
+func (s *Server) Start() { helperA() }
+
+func helperA() {}
+
+func Run() { var s Server; s.Start() }

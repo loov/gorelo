@@ -450,7 +450,8 @@ func matchSource(file *mast.File, pkg *mast.Package, pattern, absDir string) boo
 			rel = file.Path
 		}
 		rel = filepath.ToSlash(rel)
-		ok, _ := path.Match(pattern, rel) // pattern validated at parse time by validateGlob
+		// Clean so that "./pkg/*.go" matches like "pkg/*.go".
+		ok, _ := path.Match(path.Clean(pattern), rel) // pattern validated at parse time by validateGlob
 		return ok
 	}
 	base := filepath.Base(file.Path)
