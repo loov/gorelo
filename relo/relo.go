@@ -130,6 +130,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	if err := checkUnexportedCrossPkg(cc.resolved, cc.fmInfos); err != nil {
 		return nil, err
 	}
+	if err := checkUnexportedDetach(cc.resolved, ix); err != nil {
+		return nil, err
+	}
 
 	// Phase 2-3: compute spans with block semantics.
 	spans, err := computeSpans(cc)

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"go/token"
 	"path/filepath"
+
+	"github.com/loov/gorelo/mast"
 )
 
 // validate.go holds POST-RESOLUTION validators. Every function here
@@ -55,6 +57,32 @@ func checkUnexportedCrossPkg(resolved []*resolvedRelo, fmInfos []*fileMoveInfo) 
 			continue
 		}
 		return fmt.Errorf("unexported name %q cannot be moved cross-package without a rename to an exported name", rr.Group.Name)
+	}
+	return nil
+}
+
+// checkUnexportedDetach rejects a detach or attach that gives the
+// declaration an unexported name while code in another package uses
+// it. A method is reached through its receiver from anywhere; the
+// function it becomes, or the method a function becomes, is not when
+// its name is unexported.
+func checkUnexportedDetach(resolved []*resolvedRelo, ix *mast.Index) error {
+	for _, rr := range resolved {
+		if (!rr.Relo.Detach && rr.Relo.MethodOf == "") || token.IsExported(rr.TargetName) {
+			continue
+		}
+		pkgPath := finalImportPath(rr)
+		for _, id := range rr.Group.Idents {
+			if id.Kind != mast.IdentUse || id.File == nil || id.File.Pkg == nil || id.File.Pkg.Path == pkgPath {
+				continue
+			}
+			verb := "detach"
+			if !rr.Relo.Detach {
+				verb = "attach"
+			}
+			return fmt.Errorf("cannot %s %q as unexported %q: it is used from another package at %v",
+				verb, rr.Group.Name, rr.TargetName, ix.Fset.Position(id.Ident.Pos()))
+		}
 	}
 	return nil
 }

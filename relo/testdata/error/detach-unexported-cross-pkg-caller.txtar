@@ -1,0 +1,24 @@
+# Detaching to an unexported name is refused while another package
+# calls the method: the function would not be visible there.
+
+@error cannot detach "Start" as unexported "start": it is used from another package
+Server#Start=!start
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/src/server.go --
+package src
+
+type Server struct{}
+
+func (s *Server) Start() int { return 1 }
+-- input/consumer/consumer.go --
+package consumer
+
+import "example.com/test/src"
+
+func Do(s *src.Server) int {
+	return s.Start()
+}
