@@ -1042,20 +1042,9 @@ func checkLocalCaptures(cc *compileCtx) error {
 		obsFile, moved := observer(id)
 		if groupDir != filepath.Dir(obsFile) ||
 			(!moved && strings.HasSuffix(id.File.Syntax.Name.Name, "_test")) {
-			// The reference ends up qualified. A new import gets a
-			// name no local shadows, but an existing import of the
-			// package in the observing file is reused as is.
-			if rr == nil && !moved {
-				return nil
-			}
-			q := existingImportName(cc, obsFile, cc.cachedImportPath(groupDir))
-			if q == "" || (id.Qualifier != nil && id.Qualifier.Name == q) {
-				return nil
-			}
-			if decl, ok := captured(id, q); ok {
-				return fmt.Errorf("qualifier %q for %q would be captured by a local declaration at %v",
-					q, name, ix.Fset.Position(decl))
-			}
+			// The reference ends up qualified. Import naming picks a
+			// name no local shadows at the use site, importing the
+			// path again when the file's existing name is shadowed.
 			return nil
 		}
 		if name == id.Ident.Name && id.Qualifier == nil {
@@ -1194,28 +1183,6 @@ func predeclaredUse(ix *mast.Index, file *ast.File, start, end token.Pos, name s
 		return true
 	})
 	return found
-}
-
-// existingImportName returns the name under which the file at path
-// already imports impPath, or "" when it does not.
-func existingImportName(cc *compileCtx, path, impPath string) string {
-	f := cc.ix.FilesByPath[path]
-	if f == nil {
-		return ""
-	}
-	for _, imp := range f.Syntax.Imports {
-		if importPath(imp) != impPath {
-			continue
-		}
-		if imp.Name != nil {
-			if imp.Name.Name == "_" || imp.Name.Name == "." {
-				continue
-			}
-			return imp.Name.Name
-		}
-		return packageNameForImport(cc.ix, impPath)
-	}
-	return ""
 }
 
 type localScopeKey struct {
