@@ -56,6 +56,24 @@ func TestApply_MoveOptionsCRLF(t *testing.T) {
 	checkApply(t, &p, files, map[string]string{"a.go": "", "b.go": "foo\r\nbar\r\n"})
 }
 
+func TestApply_MoveTakesDestinationLineEndings(t *testing.T) {
+	t.Parallel()
+
+	files := map[string][]byte{
+		"a.go": []byte("foo\nbar\n"),
+		"b.go": []byte("x\r\n"),
+		"c.go": []byte("y\n"),
+	}
+	var p Plan
+	p.Move(Span{Path: "a.go", Start: 0, End: 8}, Anchor{Path: "b.go", Offset: -1}, MoveOptions{}, "m")
+	checkApply(t, &p, files, map[string]string{"a.go": "", "b.go": "x\r\nfoo\r\nbar\r\n", "c.go": "y\n"})
+
+	files["a.go"] = []byte("foo\r\nbar\r\n")
+	var q Plan
+	q.Move(Span{Path: "a.go", Start: 0, End: 10}, Anchor{Path: "c.go", Offset: -1}, MoveOptions{}, "m")
+	checkApply(t, &q, files, map[string]string{"a.go": "", "b.go": "x\r\n", "c.go": "y\nfoo\nbar\n"})
+}
+
 func TestDedent_CommonPrefix(t *testing.T) {
 	t.Parallel()
 

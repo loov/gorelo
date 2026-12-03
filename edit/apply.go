@@ -378,7 +378,7 @@ func lowerMoves(prims []Primitive, parent []int, realized map[int][]byte, files 
 		}
 	}
 
-	groupInserts, err := mergeMoveInserts(pending)
+	groupInserts, err := mergeMoveInserts(pending, files)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -392,7 +392,7 @@ func lowerMoves(prims []Primitive, parent []int, realized map[int][]byte, files 
 // transition between keywords) emit their content directly. This lets
 // callers append multiple Moves to the same destination — including
 // interleaved const/var/type sections — without an artificial conflict.
-func mergeMoveInserts(pending []pendingInsert) ([]Primitive, error) {
+func mergeMoveInserts(pending []pendingInsert, files map[string][]byte) ([]Primitive, error) {
 	type anchorKey struct {
 		path   string
 		offset int
@@ -469,9 +469,12 @@ func mergeMoveInserts(pending []pendingInsert) ([]Primitive, error) {
 				side = SideAfter
 			}
 		}
+		// Moved text takes the destination's line endings. A file with
+		// no line yet follows the first item's source.
+		eol := lineEnding(files[ak.path], files[items[0].sourceSpan.Path])
 		out = append(out, Insert{
 			Anchor: Anchor{Path: ak.path, Offset: ak.offset},
-			Text:   string(content),
+			Text:   convertLineEndings(string(content), eol),
 			Side:   side,
 			origin: items[0].origin,
 		})
@@ -528,6 +531,15 @@ func lineEnding(files ...[]byte) string {
 		}
 	}
 	return "\n"
+}
+
+// convertLineEndings rewrites every line ending in s to eol.
+func convertLineEndings(s, eol string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if eol != "\n" {
+		s = strings.ReplaceAll(s, "\n", eol)
+	}
+	return s
 }
 
 // dedent strips the common leading run of spaces-and-tabs from each
