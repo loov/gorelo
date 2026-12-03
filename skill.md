@@ -78,6 +78,8 @@ OldName=NewName                      # rename in place
 OldName=NewName -> target.go         # rename and move
 Type.Field=NewField                  # rename a struct field
 Type.Method=NewMethod                # rename a method
+Func.w=writer                        # rename a parameter or local
+Type.Method.s=srv                    # rename a receiver, param or local
 Type.Outer.Inner=NewInner            # rename a nested anonymous field
 ```
 

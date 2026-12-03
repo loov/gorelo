@@ -1,6 +1,7 @@
 package mast
 
 import (
+	"fmt"
 	"go/ast"
 	"path/filepath"
 	"strings"
@@ -268,4 +269,49 @@ func valueSpecHasName(s *ast.ValueSpec, target string) bool {
 		}
 	}
 	return false
+}
+
+// FindLocalDefs returns the defining idents of the parameters, results,
+// receivers and local declarations named local in function fn, or in
+// method fn of type recv when recv is not empty. Each build-tag copy of
+// the function contributes its own ident. It returns an error when one
+// function declares local more than once, in different scopes.
+func (ix *Index) FindLocalDefs(recv, fn, local, source string) ([]*ast.Ident, error) {
+	var defs []*ast.Ident
+	for _, pkg := range ix.Pkgs {
+		pkgMatch := source == "" || pkg.Path == source
+		for _, file := range pkg.Files {
+			if !pkgMatch && !fileMatchesSource(file.Path, source) {
+				continue
+			}
+			for _, decl := range file.Syntax.Decls {
+				fd, ok := decl.(*ast.FuncDecl)
+				if !ok || fd.Name.Name != fn || ReceiverTypeName(fd.Recv) != recv {
+					continue
+				}
+				var found []*ast.Ident
+				ast.Inspect(fd, func(n ast.Node) bool {
+					id, ok := n.(*ast.Ident)
+					if !ok || id.Name != local || id == fd.Name {
+						return true
+					}
+					grp := ix.Group(id)
+					if grp == nil || grp.FindIdent(id, IdentDef) == nil || grp.IsPackageScope() {
+						return true
+					}
+					switch grp.Kind {
+					case ObjectVar, ObjectConst, ObjectTypeName:
+						found = append(found, id)
+					}
+					return true
+				})
+				if len(found) > 1 {
+					return nil, fmt.Errorf("%s declares %q more than once, at %v and %v",
+						fn, local, ix.Fset.Position(found[0].Pos()), ix.Fset.Position(found[1].Pos()))
+				}
+				defs = append(defs, found...)
+			}
+		}
+	}
+	return defs, nil
 }

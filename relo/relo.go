@@ -96,8 +96,10 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	// whole-file assembly pass. userRelos gets mutated so that explicit
 	// renames or attaches targeting idents inside a moved file inherit the
 	// file-move destination.
-	userRelos := make([]Relo, len(relos))
-	copy(userRelos, relos)
+	userRelos, locals, err := splitLocalRelos(ix, relos)
+	if err != nil {
+		return nil, err
+	}
 	expanded, fmInfos, err := expandFileMoves(ix, fileMoves, userRelos)
 	if err != nil {
 		return nil, err
@@ -111,7 +113,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 		return nil, err
 	}
 	tagFileMoves(resolved, fmInfos)
-	if len(resolved) == 0 {
+	if len(resolved) == 0 && len(locals) == 0 {
 		return cc.plan, nil
 	}
 	cc.resolved = resolved
@@ -140,6 +142,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	cc.edits = &ed.Plan{}
 	cc.movedSpans = buildMovedSpanIndex(cc.resolved, cc.spans)
 	computeRenames(cc)
+	if err := computeLocalRenames(cc, locals); err != nil {
+		return nil, err
+	}
 
 	// Phase 7: import changes accumulate into cc.imports.
 	cc.imports = &importSet{byFile: make(map[string]*importChange)}

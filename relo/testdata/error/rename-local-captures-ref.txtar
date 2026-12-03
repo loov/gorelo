@@ -1,0 +1,19 @@
+# Error: renaming w to Limit would make the reference to the package
+# constant Limit refer to the parameter.
+
+F.w=Limit
+
+@error the reference to "Limit"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+const Limit = 10
+
+func F(w int) int {
+	return w + Limit
+}

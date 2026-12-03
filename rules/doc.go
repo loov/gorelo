@@ -79,6 +79,15 @@
 //	server/core.go <-
 //	    ServerOptions.Listen
 //
+// # Renaming parameters and locals
+//
+// Write Func.name or Type.Method.name to rename a parameter, result,
+// receiver or local variable of a function or method. A field or
+// method of that name takes precedence.
+//
+//	Serve.w=writer
+//	Server.Start.s=srv
+//
 // "#" may be written in place of the first "." (ServerOptions#Listen).
 // It is only needed after some package sources; see below.
 //

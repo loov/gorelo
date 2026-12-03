@@ -2,6 +2,7 @@ package relo
 
 import (
 	"fmt"
+	"go/ast"
 	"path/filepath"
 	"strings"
 
@@ -63,7 +64,20 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 			case item.Field != "":
 				id := ix.FindFieldDef(item.Name, item.Field, source)
 				if id == nil {
-					return nil, nil, fmt.Errorf("could not find field %q in struct %q", item.Field, item.Name)
+					locals, err := findLocalDefs(ix, item, source)
+					if err != nil {
+						return nil, nil, err
+					}
+					if len(locals) == 0 {
+						return nil, nil, fmt.Errorf("could not find field %q in struct %q", item.Field, item.Name)
+					}
+					if rule.Dest != "" && item.FieldRename == "" {
+						return nil, nil, fmt.Errorf("local %q in %q cannot be moved, only renamed", locals[0].Name, item.Name)
+					}
+					for _, id := range locals {
+						relos = append(relos, Relo{Ident: id, Rename: item.FieldRename})
+					}
+					continue
 				}
 				r.Ident = id
 				r.Rename = item.FieldRename
@@ -175,4 +189,18 @@ func lookupPackage(ix *mast.Index, source, dir string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// findLocalDefs looks up item as a local of a function or method:
+// F.w names local w of function F, and T.M.t names local t of method
+// T.M. It returns nil when item has neither shape or nothing matches.
+func findLocalDefs(ix *mast.Index, item rules.Item, source string) ([]*ast.Ident, error) {
+	parts := strings.Split(item.Field, ".")
+	switch len(parts) {
+	case 1:
+		return ix.FindLocalDefs("", item.Name, parts[0], source)
+	case 2:
+		return ix.FindLocalDefs(item.Name, parts[0], parts[1], source)
+	}
+	return nil, nil
 }

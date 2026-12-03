@@ -1,0 +1,152 @@
+package relo
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+
+	"github.com/loov/gorelo/mast"
+)
+
+// isLocalGroup reports whether grp is a function-local declaration:
+// a parameter, result, receiver, local variable, constant or type.
+func isLocalGroup(grp *mast.Group) bool {
+	switch grp.Kind {
+	case mast.ObjectVar, mast.ObjectConst, mast.ObjectTypeName:
+	default:
+		return false
+	}
+	return grp.DefIdent() != nil && !grp.IsPackageScope()
+}
+
+// splitLocalRelos separates renames of function-local declarations from
+// the relos that go through the declaration pipeline. Locals never move,
+// get no stubs and cannot collide with package-scope names, so they take
+// a path of their own.
+func splitLocalRelos(ix *mast.Index, relos []Relo) (rest, locals []Relo, err error) {
+	for _, r := range relos {
+		grp := ix.Group(r.Ident)
+		if grp == nil || !isLocalGroup(grp) {
+			rest = append(rest, r)
+			continue
+		}
+		if r.MoveTo != "" || r.Detach || r.MethodOf != "" {
+			return nil, nil, fmt.Errorf("local %q cannot be moved, only renamed", grp.Name)
+		}
+		if grp.Kind != mast.ObjectVar {
+			return nil, nil, fmt.Errorf("renaming local %v %q is not supported", grp.Kind, grp.Name)
+		}
+		if r.Rename != "" && r.Rename != grp.Name {
+			locals = append(locals, r)
+		}
+	}
+	return rest, locals, nil
+}
+
+// computeLocalRenames checks and emits the edits for renames of locals.
+// It refuses a rename when the new name is already declared in the same
+// scope, when a declaration of the new name in an inner scope would
+// capture a use of the local, or when the local would capture a
+// reference to another declaration of the new name.
+func computeLocalRenames(cc *compileCtx, locals []Relo) error {
+	ix := cc.ix
+	for _, r := range locals {
+		grp := ix.Group(r.Ident)
+		def := grp.DefIdent()
+		newName := r.Rename
+		if !token.IsIdentifier(newName) || newName == "_" {
+			return fmt.Errorf("rename target %q is not a valid Go identifier", newName)
+		}
+		file := def.File.Syntax
+		pos := func(p token.Pos) token.Position { return ix.Fset.Position(p) }
+
+		var scope posRange
+		for _, s := range localScopes(file, grp.Name) {
+			if s.decl == def.Ident.Pos() {
+				scope = s
+			}
+		}
+		if !scope.start.IsValid() {
+			return fmt.Errorf("cannot determine the scope of local %q at %v", grp.Name, pos(def.Ident.Pos()))
+		}
+
+		for _, other := range localScopes(file, newName) {
+			// Scope ends identify the block; params share the body's block.
+			if other.end == scope.end {
+				return fmt.Errorf("cannot rename local %q to %q: %q is already declared in that scope at %v",
+					grp.Name, newName, newName, pos(other.decl))
+			}
+			if other.start <= scope.start && scope.end <= other.end {
+				continue // outer declaration; checked below as a capture
+			}
+			for _, id := range grp.Idents {
+				p := id.Ident.Pos()
+				if id.Kind == mast.IdentUse && other.start <= p && p < other.end {
+					return fmt.Errorf("cannot rename local %q to %q: the use at %v would refer to the declaration at %v",
+						grp.Name, newName, pos(p), pos(other.decl))
+				}
+			}
+		}
+
+		if id := capturedRef(ix, file, grp, newName, scope); id != nil {
+			return fmt.Errorf("cannot rename local %q to %q: the reference to %q at %v would refer to the local",
+				grp.Name, newName, newName, pos(id.Pos()))
+		}
+
+		for _, id := range grp.Idents {
+			off := ix.Fset.Position(id.Ident.Pos()).Offset
+			if cc.movedSpans.Contains(id.File.Path, off, off+len(id.Ident.Name)) {
+				return fmt.Errorf("cannot rename local %q in code that is also being moved; run the two rules separately", grp.Name)
+			}
+			emitEdit(cc.edits, id.File.Path, off, off+len(id.Ident.Name), newName, "rename-local")
+		}
+	}
+	return nil
+}
+
+// capturedRef returns a bare reference to name inside scope that does
+// not belong to grp, which renaming grp to name would capture. Selector
+// names, field and method idents, labels and declarations are not
+// references in this sense.
+func capturedRef(ix *mast.Index, file *ast.File, grp *mast.Group, name string, scope posRange) *ast.Ident {
+	selectors := map[*ast.Ident]bool{}
+	var found *ast.Ident
+	ast.Inspect(file, func(n ast.Node) bool {
+		if found != nil || n == nil {
+			return false
+		}
+		if n.End() < scope.start || n.Pos() >= scope.end {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			selectors[n.Sel] = true
+		case *ast.BranchStmt:
+			if n.Label != nil {
+				selectors[n.Label] = true
+			}
+		case *ast.LabeledStmt:
+			selectors[n.Label] = true
+		case *ast.Ident:
+			if n.Name != name || selectors[n] || n.Pos() < scope.start {
+				return true
+			}
+			g := ix.Group(n)
+			if g == grp {
+				return true
+			}
+			if g != nil {
+				if g.FindIdent(n, mast.IdentDef) != nil {
+					return true
+				}
+				switch g.Kind {
+				case mast.ObjectField, mast.ObjectMethod, mast.ObjectLabel:
+					return true
+				}
+			}
+			found = n
+		}
+		return true
+	})
+	return found
+}

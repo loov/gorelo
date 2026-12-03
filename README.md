@@ -95,6 +95,20 @@ Rename a nested anonymous struct field with a dotted path:
 ServerOptions.Limits.Min=MinValue
 ```
 
+Rename a parameter, result, receiver or local variable with
+`Func.name` or `Type.Method.name`, when the function has no field or
+method of that name:
+
+```
+Serve.w=writer
+Server.Start.s=srv
+```
+
+Gorelo refuses the rename when the new name is already declared in
+that scope, or when either name would shadow the other at a use. A
+local cannot be moved, and a function that declares the name twice
+(for example in two loops) cannot be targeted.
+
 ### Attaching and detaching methods
 
 Turn a standalone function into a method by writing the target

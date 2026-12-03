@@ -1,0 +1,17 @@
+# Error: n is already declared in the same scope as w.
+
+F.w=n
+
+@error "n" is already declared in that scope
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func F(w int) int {
+	n := 2
+	return w + n
+}

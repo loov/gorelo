@@ -1,0 +1,20 @@
+# Error: the inner n would shadow the renamed parameter at its use.
+
+F.w=n
+
+@error the use at
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func F(w int) int {
+	if true {
+		n := 2
+		return w + n
+	}
+	return 0
+}

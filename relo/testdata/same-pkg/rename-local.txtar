@@ -1,0 +1,46 @@
+# F.w names parameter w of function F, T.M.t names receiver t of method
+# T.M, and F.n names a local variable. Uses inside closures follow, and
+# selectors and fields with the same name stay.
+
+F.w=writer
+T.M.t=rcvr
+F.n=count
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+import "io"
+
+type T struct{ w int }
+
+func (t T) M() int { return t.w }
+
+func F(w io.Writer, t T) int {
+	n := t.w
+	f := func() { w.Write(nil) }
+	f()
+	return n
+}
+
+func G(w io.Writer) {}
+-- golden/a.go --
+package pkg
+
+import "io"
+
+type T struct{ w int }
+
+func (rcvr T) M() int { return rcvr.w }
+
+func F(writer io.Writer, t T) int {
+	count := t.w
+	f := func() { writer.Write(nil) }
+	f()
+	return count
+}
+
+func G(w io.Writer) {}
