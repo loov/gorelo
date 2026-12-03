@@ -42,6 +42,22 @@ func TestModularity_EmptyGraph(t *testing.T) {
 	}
 }
 
+func TestCommunityStats_SortedByID(t *testing.T) {
+	const n = 16
+	g := NewGraph(n)
+	communities := make([]int, n)
+	for i := range communities {
+		communities[i] = n - 1 - i
+	}
+
+	stats := CommunityStats(g, communities)
+	for i, st := range stats {
+		if st.ID != i {
+			t.Fatalf("stats[%d].ID = %d, want %d", i, st.ID, i)
+		}
+	}
+}
+
 func TestCommunityStats(t *testing.T) {
 	g := NewGraph(4)
 	g.AddEdge(0, 1, 3)

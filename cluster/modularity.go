@@ -1,5 +1,10 @@
 package cluster
 
+import (
+	"maps"
+	"slices"
+)
+
 // Modularity computes the Newman-Girvan modularity Q for the given partition.
 //
 // Uses the per-community form:
@@ -56,7 +61,8 @@ type CommunityStat struct {
 	Nodes    []int   // node IDs
 }
 
-// CommunityStats computes per-community statistics for a partition.
+// CommunityStats computes per-community statistics for a partition,
+// sorted by community ID.
 func CommunityStats(g *Graph, communities []int) []CommunityStat {
 	members := map[int][]int{}
 	for node, comm := range communities {
@@ -64,7 +70,8 @@ func CommunityStats(g *Graph, communities []int) []CommunityStat {
 	}
 
 	var stats []CommunityStat
-	for commID, nodes := range members {
+	for _, commID := range slices.Sorted(maps.Keys(members)) {
+		nodes := members[commID]
 		nodeSet := make(map[int]bool, len(nodes))
 		for _, n := range nodes {
 			nodeSet[n] = true
