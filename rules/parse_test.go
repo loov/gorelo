@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -1139,6 +1140,10 @@ func FuzzParse(f *testing.F) {
 		"Server#Start=! -> util.go",
 		"Start=Server#Start -> server.go",
 		"util.go <-\n\tServer#Start=!\n\tServer#Stop=!",
+		"\xEF\xBB\xBF@stubs=true # c",
+		"A=B\t->\tfoo.go",
+		"./util.Server#Limits.min=Min -> x.go",
+		"x.go <-\n# note\n\tA",
 	}
 	for _, s := range seeds {
 		f.Add(s)
@@ -1152,7 +1157,13 @@ func FuzzParse(f *testing.F) {
 
 		// Validate invariants on successfully parsed output.
 		for ri, r := range file.Rules {
+			if strings.ContainsAny(r.Dest, " \t") || hasArrow(r.Dest) {
+				t.Fatalf("rule %d: malformed destination %q", ri, r.Dest)
+			}
 			for ii, item := range r.Items {
+				if err := validateNames(item, ""); err != nil {
+					t.Fatalf("rule %d item %d: %v", ri, ii, err)
+				}
 				if item.IsFileMove {
 					if item.Source == "" {
 						t.Fatalf("rule %d item %d: file-move with empty source", ri, ii)
@@ -1179,6 +1190,9 @@ func FuzzParse(f *testing.F) {
 		for di, d := range file.Directives {
 			if d.Key == "" {
 				t.Fatalf("directive %d: empty key", di)
+			}
+			if strings.Contains(d.Value, " #") || strings.Contains(d.Value, "\t#") {
+				t.Fatalf("directive %d: value %q contains a comment", di, d.Value)
 			}
 		}
 	})
