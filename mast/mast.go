@@ -27,6 +27,10 @@ type Index struct {
 	// not resolve, typically because the imported package was type-checked
 	// for the host platform only.
 	unresolvedQualified []qualifiedRef
+	// passes holds each loaded package's checked passes by path, and
+	// rechecks the passes to repeat against them; both are load-time only.
+	passes   map[string][]checkedPass
+	rechecks []recheck
 }
 
 // Group returns all idents that must be renamed together with id,

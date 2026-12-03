@@ -66,6 +66,12 @@
 // defined in a shared file and used in two platform files) are
 // automatically merged into the same group.
 //
+// Imported packages come from go/packages, type-checked for the host
+// platform only. A pass that leaves selectors unresolved (a field or
+// method declared only in an imported package's windows files) is
+// type-checked again with its direct module imports replaced by mast's
+// own passes of those packages, matched by build tag.
+//
 // Same-package test files (package foo in _test.go files) are
 // type-checked together with the main package files. External test
 // files (package foo_test) are type-checked in a separate pass after

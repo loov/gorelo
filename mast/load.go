@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -41,6 +42,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		groups:       map[*ast.Ident]*Group{},
 		groupsByKey:  map[objectKey]*Group{},
 		universeUses: map[*ast.Ident]bool{},
+		passes:       map[string][]checkedPass{},
 	}
 
 	// Step 1: Load packages via go/packages to get dependency type info.
@@ -139,6 +141,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	// cross-partition references (e.g. a const defined in one build tag
 	// and used in another) are unresolved. Link them to matching
 	// package-level groups by name.
+	recheckPasses(ix, depPkgs)
 	resolveUntracked(ix)
 
 	ix.FilesByPath = make(map[string]*File, len(ix.Pkgs)*4)
@@ -297,30 +300,154 @@ func typeCheckFiles(ix *Index, files []parsedFile, fileMap map[*ast.File]*File, 
 		for i, pf := range set {
 			astFiles[i] = pf.syntax
 		}
-
-		info := &types.Info{
-			Defs:       map[*ast.Ident]types.Object{},
-			Uses:       map[*ast.Ident]types.Object{},
-			Selections: map[*ast.SelectorExpr]*types.Selection{},
-			Implicits:  map[ast.Node]types.Object{},
+		// Separate passes each end with their own tag group.
+		tag := ""
+		if len(sets) > 1 {
+			tag = set[len(set)-1].buildTag
 		}
 
-		tpkg := types.NewPackage(pkgPath, pkgName)
-		tcfg := &types.Config{
-			Importer: importerFunc(func(path string) (*types.Package, error) {
-				if tp, ok := depPkgs[path]; ok {
-					return tp, nil
-				}
-				return nil, fmt.Errorf("package %q not found in dependencies", path)
-			}),
-			Error: func(error) {}, // swallow errors
+		tpkg, info := checkPass(ix, astFiles, fileMap, pkgPath, pkgName, func(path string) *types.Package {
+			return depPkgs[path]
+		})
+		ix.passes[pkgPath] = append(ix.passes[pkgPath], checkedPass{tag: tag, pkg: tpkg})
+		if hasUnresolvedSelectors(astFiles, info) {
+			ix.rechecks = append(ix.rechecks, recheck{
+				files: astFiles, fileMap: fileMap,
+				pkgPath: pkgPath, pkgName: pkgName, tag: tag,
+			})
 		}
+	}
+}
 
-		_ = types.NewChecker(tcfg, ix.Fset, tpkg, info).Files(astFiles)
-
-		resolveInfo(ix, info, fileMap)
+// checkPass type-checks one set of files and links its identifiers.
+func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkgPath, pkgName string, imp func(path string) *types.Package) (*types.Package, *types.Info) {
+	info := &types.Info{
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Implicits:  map[ast.Node]types.Object{},
 	}
 
+	tpkg := types.NewPackage(pkgPath, pkgName)
+	tcfg := &types.Config{
+		Importer: importerFunc(func(path string) (*types.Package, error) {
+			if tp := imp(path); tp != nil {
+				return tp, nil
+			}
+			return nil, fmt.Errorf("package %q not found in dependencies", path)
+		}),
+		Error: func(error) {}, // swallow errors
+	}
+
+	_ = types.NewChecker(tcfg, ix.Fset, tpkg, info).Files(astFiles)
+
+	resolveInfo(ix, info, fileMap)
+	return tpkg, info
+}
+
+// checkedPass is the package one build-tag pass produced.
+type checkedPass struct {
+	tag string // the pass's tag group, or "" for a single pass of all files
+	pkg *types.Package
+}
+
+// recheck is a pass that left selectors unresolved.
+type recheck struct {
+	files            []*ast.File
+	fileMap          map[*ast.File]*File
+	pkgPath, pkgName string
+	tag              string
+}
+
+// hasUnresolvedSelectors reports whether a pass left a selector or a
+// composite literal key unresolved.
+func hasUnresolvedSelectors(files []*ast.File, info *types.Info) bool {
+	found := false
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if found {
+				return false
+			}
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				_, used := info.Uses[n.Sel]
+				_, selected := info.Selections[n]
+				found = !used && !selected
+			case *ast.KeyValueExpr:
+				if id, ok := n.Key.(*ast.Ident); ok {
+					_, used := info.Uses[id]
+					found = !used
+				}
+			}
+			return !found
+		})
+	}
+	return found
+}
+
+// recheckPasses repeats passes that left selectors unresolved, importing
+// mast's own checked module packages instead of the host-platform ones.
+// The importer serves module packages as packages.Load type-checked them,
+// for the host platform only, so a field or method declared only in an
+// imported package's windows files cannot be resolved against it.
+//
+// Only direct imports are replaced: a type reached through a further
+// module package still has its host-platform method set.
+func recheckPasses(ix *Index, depPkgs map[string]*types.Package) {
+	for _, r := range ix.rechecks {
+		var imported []string
+		for _, f := range r.files {
+			for _, spec := range f.Imports {
+				path := strings.Trim(spec.Path.Value, `"`)
+				if len(ix.passes[path]) > 0 && path != r.pkgPath && !slices.Contains(imported, path) {
+					imported = append(imported, path)
+				}
+			}
+		}
+		if len(imported) == 0 {
+			continue
+		}
+
+		// A tagged pass uses the imports' passes for the same tag. A pass
+		// of all files runs once per tag of the imports' passes, so each
+		// file sees its own platform's declarations.
+		variants := []string{r.tag}
+		if r.tag == "" {
+			for _, path := range imported {
+				if passes := ix.passes[path]; len(passes) > 1 {
+					for _, p := range passes {
+						if !slices.Contains(variants, p.tag) {
+							variants = append(variants, p.tag)
+						}
+					}
+				}
+			}
+			if len(variants) > 1 {
+				variants = variants[1:]
+			}
+		}
+
+		for _, tag := range variants {
+			checkPass(ix, r.files, r.fileMap, r.pkgPath, r.pkgName, func(path string) *types.Package {
+				if slices.Contains(imported, path) {
+					return passForTag(ix.passes[path], tag)
+				}
+				return depPkgs[path]
+			})
+		}
+	}
+	ix.rechecks = nil
+	ix.passes = nil
+}
+
+// passForTag returns the pass matching tag, or the first pass.
+func passForTag(passes []checkedPass, tag string) *types.Package {
+	for _, p := range passes {
+		if p.tag == tag {
+			return p.pkg
+		}
+	}
+	return passes[0].pkg
 }
 
 // importerFunc adapts a function to the types.Importer interface.

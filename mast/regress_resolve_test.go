@@ -122,3 +122,33 @@ func TestAnonymousInterfaceVarMethodAcrossPackages(t *testing.T) {
 		t.Error("X.M and Y.M share a group")
 	}
 }
+
+// TestCrossPackageConstrainedSelectors verifies that field and method
+// selectors through types or methods that exist only on another platform
+// join their definitions' groups.
+func TestCrossPackageConstrainedSelectors(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":         "package a\n\ntype H struct{}\n",
+		"a/a_plan9.go":   "package a\n\ntype T struct{ PlanField int }\n\nfunc (T) PlanM() {}\n\nfunc (H) HM() {}\n",
+		"a/a_windows.go": "package a\n\ntype T struct{ WinField int }\n\nfunc (T) WinM() {}\n",
+		"b/b_plan9.go":   "package b\n\nimport \"m/a\"\n\nvar V = a.T{}.PlanField\n\nfunc F(x a.T, h a.H) { x.PlanM(); h.HM() }\n",
+		"b/b_windows.go": "package b\n\nimport \"m/a\"\n\nvar V = a.T{}.WinField\n\nfunc F(x a.T) { x.WinM() }\n",
+		"d/d_plan9.go":   "package d\n\nimport \"m/a\"\n\nfunc P(x a.T) { x.PlanM() }\n",
+		"d/d_windows.go": "package d\n\nimport \"m/a\"\n\nfunc W(x a.T) { x.WinM() }\n",
+	})
+	for _, tc := range []struct{ def, use, name string }{
+		{"a/a_plan9.go", "b/b_plan9.go", "PlanField"},
+		{"a/a_plan9.go", "b/b_plan9.go", "PlanM"},
+		{"a/a_plan9.go", "b/b_plan9.go", "HM"},
+		{"a/a_windows.go", "b/b_windows.go", "WinField"},
+		{"a/a_windows.go", "b/b_windows.go", "WinM"},
+		{"a/a_plan9.go", "d/d_plan9.go", "PlanM"},
+		{"a/a_windows.go", "d/d_windows.go", "WinM"},
+	} {
+		def := groupAt(t, ix, tc.def, tc.name, 0)
+		if def != groupAt(t, ix, tc.use, tc.name, 0) {
+			t.Errorf("%s in %s is not in its definition's group", tc.name, tc.use)
+		}
+	}
+}
