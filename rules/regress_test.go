@@ -33,6 +33,14 @@ func TestParseRegressions(t *testing.T) {
 			input: "@fmt gofmt -r a#b",
 			want:  &File{Directives: []Directive{{Key: "fmt", Value: "gofmt -r a#b"}}},
 		},
+		{
+			name:  "comment line inside multiline block",
+			input: "server.go <-\n\tServer\n# note\n\tConfig",
+			want: &File{Rules: []Rule{{
+				Dest:  "server.go",
+				Items: []Item{{Name: "Server"}, {Name: "Config"}},
+			}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -17,9 +17,10 @@ func Parse(filename string, data []byte) (*File, error) {
 	for i, line := range lines {
 		lineno := i + 1
 
-		// Check indentation before stripping comments, so that
-		// indented comment-only lines do not break multiline blocks.
+		// Check indentation and blankness before stripping comments, so
+		// that comment-only lines do not break multiline blocks.
 		indented := len(line) > 0 && (line[0] == ' ' || line[0] == '\t')
+		blank := strings.TrimSpace(line) == ""
 
 		line = stripComment(line)
 		trimmed := strings.TrimSpace(line)
@@ -40,7 +41,7 @@ func Parse(filename string, data []byte) (*File, error) {
 		}
 
 		if trimmed == "" {
-			if !indented {
+			if blank && !indented {
 				current = nil
 			}
 			continue
