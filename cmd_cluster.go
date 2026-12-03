@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,8 +63,13 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 		modularity := cluster.Modularity(g, communities, c.gamma)
 		stats := cluster.CommunityStats(g, communities)
 
+		// Largest first; communities are disjoint, so the smallest node ID
+		// breaks ties and makes the order total.
 		sort.Slice(stats, func(i, j int) bool {
-			return stats[i].Size > stats[j].Size
+			if stats[i].Size != stats[j].Size {
+				return stats[i].Size > stats[j].Size
+			}
+			return slices.Min(stats[i].Nodes) < slices.Min(stats[j].Nodes)
 		})
 
 		// Check if there's a meaningful split (at least 2 clusters with 2+ nodes).
