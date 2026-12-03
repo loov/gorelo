@@ -124,13 +124,46 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 
 // ResolveSource rewrites a user-supplied source qualifier into a form the
 // mast.Index lookups accept. A source like "./pkg" or an absolute directory
-// is translated to the matching package's import path; a file-like source
-// (ending in .go) or an import-path-like source passes through unchanged.
+// is translated to the matching package's import path. A file source
+// written relative to dir ("./a.go", "../x/a.go") or as an absolute path
+// names one file and is translated to that file's path in the index, with
+// symlinks resolved on both sides. Other file sources match any file with
+// that path suffix; an import-path-like source passes through unchanged.
 func ResolveSource(ix *mast.Index, source, dir string) string {
 	if pkgPath, ok := lookupPackage(ix, source, dir); ok {
 		return pkgPath
 	}
+	if strings.HasSuffix(source, ".go") && (filepath.IsAbs(filepath.FromSlash(source)) ||
+		strings.HasPrefix(source, "./") || strings.HasPrefix(source, "../")) {
+		want := rulePath(dir, source)
+		real := realPath(want)
+		for _, pkg := range ix.Pkgs {
+			for _, f := range pkg.Files {
+				if f.Path == want || f.Path == real {
+					return f.Path
+				}
+			}
+		}
+		// The index may hold the path through a different symlink;
+		// resolving every file is slow, so it comes last.
+		for _, pkg := range ix.Pkgs {
+			for _, f := range pkg.Files {
+				if filepath.Base(f.Path) == filepath.Base(real) && realPath(f.Path) == real {
+					return f.Path
+				}
+			}
+		}
+		return want
+	}
 	return source
+}
+
+// realPath returns p with symlinks resolved, or p when that fails.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }
 
 // ResolveItem resolves item's source like ResolveSource and returns the
@@ -316,6 +349,16 @@ func lookupPackage(ix *mast.Index, source, dir string) (string, bool) {
 			continue
 		}
 		if filepath.Dir(pkg.Files[0].Path) == abs {
+			return pkg.Path, true
+		}
+	}
+	// Compare with symlinks resolved, for /tmp and /private/tmp.
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", false
+	}
+	for _, pkg := range ix.Pkgs {
+		if len(pkg.Files) > 0 && realPath(filepath.Dir(pkg.Files[0].Path)) == real {
 			return pkg.Path, true
 		}
 	}

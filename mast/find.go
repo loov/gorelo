@@ -335,7 +335,7 @@ func embeddedFieldIdent(expr ast.Expr) *ast.Ident {
 // forward-slash source like "sub/file.go" matches a Windows path like
 // "C:\proj\sub\file.go", but "bar.go" does not match "foobar.go".
 func fileMatchesSource(filePath, source string) bool {
-	suffix := filepath.FromSlash(source)
+	suffix := filepath.Clean(filepath.FromSlash(source))
 	if filePath == suffix {
 		return true
 	}

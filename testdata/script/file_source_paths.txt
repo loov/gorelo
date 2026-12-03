@@ -1,0 +1,40 @@
+# File sources written as ./path, as a path into a subdirectory, or as
+# an absolute path through a symlink all name the file.
+exec gorelo check './a.go:Helper=H'
+stdout 'rename.*Helper -> H'
+
+exec gorelo check './sub/s.go:Sub=S'
+stdout 'rename.*Sub -> S'
+
+exec gorelo check 'sub/./s.go:Sub=S'
+stdout 'rename.*Sub -> S'
+
+# ./a.go names the file in this directory, not sub/a.go.
+exec gorelo check './sub/a.go:Other=O'
+stdout 'rename.*Other -> O'
+! exec gorelo check './a.go:Other=O'
+stderr 'could not find'
+
+[windows] skip 'symlinks need privileges on windows'
+symlink link -> .
+exec gorelo check $WORK/link/sub/s.go:Sub=S
+stdout 'rename.*Sub -> S'
+exec gorelo check $WORK/link/sub.Sub=S
+stdout 'rename.*Sub -> S'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+func Helper() {}
+-- sub/s.go --
+package sub
+
+func Sub() {}
+-- sub/a.go --
+package sub
+
+func Other() {}
