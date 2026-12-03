@@ -23,7 +23,11 @@
 //     and synthesize related moves. For example, when a type is moved
 //     cross-package its methods are automatically added. Unexported methods
 //     with no external callers stay unexported; those called from outside
-//     the type's own methods are auto-exported.
+//     the type's own methods are auto-exported. Methods declared in
+//     _test.go files stay put on same-package moves. On cross-package
+//     moves they go to <target>_test.go when only the type's own methods
+//     call them, and otherwise to the target file with a warning, since
+//     tests left in the source package can only reach production code.
 //
 //   - Phases 2–3 (spans): compute the byte ranges of declarations and
 //     specs to extract, respecting const/var/import block semantics.

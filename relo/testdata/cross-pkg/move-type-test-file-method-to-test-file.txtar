@@ -1,0 +1,55 @@
+# Moving a type cross-package carries methods declared in _test.go files.
+# When no test left in the source package calls them, they go to a
+# _test.go file next to the target, so production code never imports
+# "testing".
+
+T -> b/t.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a/a.go --
+package a
+
+type T struct{}
+
+func (T) Name() string { return "t" }
+-- input/a/a_test.go --
+package a
+
+import "testing"
+
+func (x T) check(t *testing.T) {
+	t.Helper()
+	if x.Name() != "t" {
+		t.Fatal("bad name")
+	}
+}
+
+func TestA(t *testing.T) {}
+-- golden/b/t.go --
+package b
+
+type T struct{}
+
+func (T) Name() string { return "t" }
+-- golden/b/t_test.go --
+package b
+
+import (
+	"testing"
+)
+
+func (x T) check(t *testing.T) {
+	t.Helper()
+	if x.Name() != "t" {
+		t.Fatal("bad name")
+	}
+}
+-- golden/a/a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}

@@ -273,15 +273,23 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				// Methods declared in a _test.go file stay there when the
 				// type remains in the same package. A cross-package move
 				// has to take them along, since methods must live in the
-				// type's package, and tests elsewhere may still call them,
+				// type's package. With no caller outside the type's own
+				// methods they go to a _test.go file beside the target.
+				// Otherwise tests left in the source package still call
+				// them, which only works if they are in production code,
 				// so they go to the target file with a warning.
-				if isTestFile(file.Path) && !isTestFile(typeRelo.TargetFile) && !isRemoval(typeRelo) {
+				targetFile := typeRelo.TargetFile
+				if isTestFile(file.Path) && !isTestFile(targetFile) && !isRemoval(typeRelo) {
 					if filepath.Dir(file.Path) == typeRelo.TargetDir {
 						continue
 					}
-					plan.Warnings.AddAtf(typeRelo, ix,
-						"method %q is declared in test file %q and moves into non-test file %q",
-						recvType+"."+grp.Name, filepath.Base(file.Path), filepath.Base(typeRelo.TargetFile))
+					if methodHasExternalUses(grp, recvType) {
+						plan.Warnings.AddAtf(typeRelo, ix,
+							"method %q is declared in test file %q and moves into non-test file %q",
+							recvType+"."+grp.Name, filepath.Base(file.Path), filepath.Base(targetFile))
+					} else {
+						targetFile = strings.TrimSuffix(targetFile, ".go") + "_test.go"
+					}
 				}
 
 				// Auto-export unexported methods that have external callers
@@ -290,7 +298,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				targetName := grp.Name
 				var rename string
 				if defIdent.File != nil && defIdent.File.Pkg != nil &&
-					!isSamePackageDir(defIdent.File.Pkg, typeRelo.TargetFile) {
+					!isSamePackageDir(defIdent.File.Pkg, targetFile) {
 					if !token.IsExported(grp.Name) &&
 						methodHasExternalUses(grp, recvType) {
 						runes := []rune(grp.Name)
@@ -303,13 +311,13 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				rr := &resolvedRelo{
 					Relo: Relo{
 						Ident:  fd.Name,
-						MoveTo: typeRelo.TargetFile,
+						MoveTo: targetFile,
 						Rename: rename,
 					},
 					Group:       grp,
 					DefIdent:    defIdent,
 					File:        defIdent.File,
-					TargetFile:  typeRelo.TargetFile,
+					TargetFile:  targetFile,
 					TargetName:  targetName,
 					Synthesized: true,
 				}
