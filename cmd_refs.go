@@ -37,6 +37,7 @@ func (c *cmdRefs) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	warnLoadErrors(ctx, ix)
 
 	results := []refsResult{} // emit [] rather than null in --json output
 	for _, arg := range c.args {

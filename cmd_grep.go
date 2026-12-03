@@ -68,6 +68,7 @@ func (c *cmdGrep) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	warnLoadErrors(ctx, ix)
 
 	specs, err := parseGrepSpecs(ix, absDir, c.args)
 	if err != nil {

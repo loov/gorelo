@@ -58,6 +58,7 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	warnLoadErrors(ctx, ix)
 
 	typeGrp, methods, filter, err := resolveTargetMethods(ix, absDir, c.forType)
 	if err != nil {

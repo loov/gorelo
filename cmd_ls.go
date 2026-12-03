@@ -49,6 +49,7 @@ func (c *cmdLs) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	warnLoadErrors(ctx, ix)
 
 	var files []lsFile
 	if len(c.args) == 0 {
@@ -336,6 +337,15 @@ func collectDeclDeps(ix *mast.Index, node ast.Node, self *mast.Group) []string {
 
 	sort.Strings(names)
 	return names
+}
+
+// warnLoadErrors prints the errors met while loading packages, such as
+// syntax errors, so results drawn from broken code are not taken at face
+// value.
+func warnLoadErrors(ctx context.Context, ix *mast.Index) {
+	for _, err := range ix.Errors {
+		fmt.Fprintf(clingy.Stderr(ctx), "warning: %v\n", err)
+	}
 }
 
 func declLines(fset *token.FileSet, node ast.Node, doc *ast.CommentGroup) (start, end int) {

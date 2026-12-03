@@ -4,6 +4,13 @@ stdout 'func +Good +3:3\s+1 line$'
 stdout 'func +Broken +5:5\s+1 line$'
 ! stdout '-\d+ lines'
 
+# Load errors are reported as warnings by the read-only commands.
+stderr '^warning: .*b\.go:5:\d+: expected'
+exec gorelo refs Good
+stderr '^warning: .*b\.go:5'
+exec gorelo grep Good
+stderr '^warning: .*b\.go:5'
+
 -- go.mod --
 module example.com/b
 

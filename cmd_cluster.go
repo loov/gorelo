@@ -44,6 +44,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	warnLoadErrors(ctx, ix)
 
 	// Determine which packages to analyze.
 	pkgs := filterPackages(ix, absDir, c.args)
