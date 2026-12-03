@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/token"
+	"path"
 	"slices"
 	"strings"
 )
@@ -67,6 +68,9 @@ func Parse(filename string, data []byte) (*File, error) {
 
 		dest, items, err := parseLine(trimmed)
 		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", filename, lineno, err)
+		}
+		if err := validateDest(dest); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", filename, lineno, err)
 		}
 		if err := validateFileMove(items, dest); err != nil {
@@ -356,6 +360,23 @@ func ParseItem(tok string) (Item, error) {
 	}
 
 	return item, nil
+}
+
+// validateDest checks that a rule destination names a .go file. An empty
+// dest (a rename-only rule) is valid.
+func validateDest(dest string) error {
+	if dest == "" {
+		return nil
+	}
+	rest := dest
+	if len(rest) >= 2 && rest[1] == ':' {
+		rest = rest[2:] // Windows drive letter
+	}
+	base := path.Base(strings.ReplaceAll(rest, `\`, "/"))
+	if !strings.HasSuffix(rest, ".go") || base == ".go" || strings.ContainsAny(rest, ":#=") {
+		return fmt.Errorf("destination %q must be a .go file path", dest)
+	}
+	return nil
 }
 
 // validateFileMove enforces that file-move items appear alone and with a

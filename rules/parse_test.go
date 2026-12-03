@@ -384,6 +384,12 @@ func TestParseErrors(t *testing.T) {
 		{"empty rename", "server.go <- Server="},
 		{"empty field rename", "server.go <- Server#Field="},
 		{"empty field name in rename", "server.go <- Server#=New"},
+		{"dest is a directory", "Helper -> sub/"},
+		{"dest without .go", "Helper -> sub"},
+		{"dest with field", "Helper -> server.go#c"},
+		{"dest with name", "Helper -> server.go:Foo"},
+		{"dest only extension", "Helper -> sub/.go"},
+		{"reverse dest without .go", "sub <- Helper"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
