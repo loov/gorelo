@@ -180,6 +180,9 @@ func validateNames(item Item, tok string) error {
 		if n.s != "" && !token.IsIdentifier(n.s) {
 			return fmt.Errorf("invalid %s %q in %q", n.what, n.s, tok)
 		}
+		if n.s == "_" {
+			return fmt.Errorf("%s %q in %q cannot be the blank identifier", n.what, n.s, tok)
+		}
 	}
 	if item.Field != "" {
 		for seg := range strings.SplitSeq(item.Field, ".") {
