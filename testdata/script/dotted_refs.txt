@@ -1,0 +1,29 @@
+# Type.Name works like Type#Name in specifiers, also behind a package
+# source whose directory name contains a dot.
+exec gorelo refs 'Server.Start'
+stdout '^Server#Start  \(method, server\.go:9\)'
+
+exec gorelo refs './yaml.v3.Node.Kind'
+stdout 'Node#Kind  \(field, yaml\.v3/node\.go:3\)'
+
+exec gorelo check 'Server.Name=Title'
+stdout 'Title'
+
+-- go.mod --
+module example.com/test
+
+go 1.21
+-- server.go --
+package main
+
+import "example.com/test/yaml.v3"
+
+type Server struct {
+	Name string
+}
+
+func (s *Server) Start() { _ = s.Name; _ = yaml.Node{} }
+-- yaml.v3/node.go --
+package yaml
+
+type Node struct{ Kind int }

@@ -266,6 +266,9 @@ func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, er
 			return nil, fmt.Errorf("grep specifier %q must not contain '=' or a rename/attach", arg)
 		}
 
+		if item.Source != "" && !hasGlob(item.Source) && !hasGlob(item.Name) && !hasGlob(item.Field) {
+			item, _ = relo.ResolveItem(ix, item, absDir)
+		}
 		spec := grepSpec{
 			source: item.Source,
 			name:   item.Name,

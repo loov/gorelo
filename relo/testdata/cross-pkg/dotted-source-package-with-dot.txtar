@@ -1,0 +1,43 @@
+# A package source whose directory name contains a dot parses with part
+# of the path in the name; resolution moves the split right until a
+# package matches.
+
+./yaml.v3.Node.kind=Kind
+./util.Config.Host=Hostname
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/yaml.v3/node.go --
+package yaml
+
+type Node struct{ kind int }
+
+func (n Node) IsScalar() bool { return n.kind == 1 }
+-- input/util/config.go --
+package util
+
+type Config struct{ Host string }
+-- input/main.go --
+package main
+
+import "example.com/test/util"
+
+func main() { _ = util.Config{Host: "x"} }
+-- golden/yaml.v3/node.go --
+package yaml
+
+type Node struct{ Kind int }
+
+func (n Node) IsScalar() bool { return n.Kind == 1 }
+-- golden/util/config.go --
+package util
+
+type Config struct{ Hostname string }
+-- golden/main.go --
+package main
+
+import "example.com/test/util"
+
+func main() { _ = util.Config{Hostname: "x"} }

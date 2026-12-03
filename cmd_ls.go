@@ -129,7 +129,7 @@ func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error
 		if err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", arg, err)
 		}
-		source := relo.ResolveSource(ix, item.Source, absDir)
+		item, source := relo.ResolveItem(ix, item, absDir)
 		id, err := findItem(ix, item, source)
 		if err != nil {
 			return nil, err

@@ -77,6 +77,11 @@
 //	server/core.go <-
 //	    ServerOptions#Listen
 //
+// A "." may be used in place of "#": ServerOptions.Listen=Address and
+// ServerOptions.Limits.min=Min mean the same as the forms above. The
+// same holds for methods (Server.Start=!) and attach targets
+// (start=Server.Start).
+//
 // # Attaching and detaching methods
 //
 // A top-level function can be turned into a method on a type by
@@ -105,13 +110,21 @@
 //	    server_linux.go:File
 //	    ./util/file_linux.go:File
 //
-// Any path containing / is treated as a package path. The last dot
-// after the last / separates the package from the declaration name.
-// This works for both relative and absolute package paths:
+// Any path containing / is treated as a package path. The first dot
+// after the last / separates the package from the declaration name, so
+// further dots name a field or method. This works for both relative and
+// absolute package paths:
 //
 //	server/core_linux.go <-
 //	    ./util.File
+//	    ./util.Server.Listen=Address
 //	    github.com/loov/gorelo.Server
+//
+// A package whose last path element contains a dot, such as
+// gopkg.in/yaml.v3, still works: when no package matches the first
+// split, the next dot is tried. With an explicit #, the last dot before
+// it separates the package from the name instead
+// (gopkg.in/yaml.v3.Node#Kind).
 //
 // Source specifiers can be combined with renames and field renames:
 //
@@ -141,12 +154,13 @@
 //
 // The full grammar for a single item token is:
 //
-//	item     = [source] name ["#" fieldpath] ["=" rhs]
+//	item     = [source] name [sep fieldpath] ["=" rhs]
 //	source   = path ":"                      # file source
 //	         | pkg "."                       # package source (any path with "/")
 //	name     = identifier
+//	sep      = "#" | "."
 //	rhs      = identifier                    # plain rename
-//	         | "!" [identifier]              # detach (requires '#' on the left)
-//	         | identifier "#" identifier     # attach (requires no '#' on the left)
+//	         | "!" [identifier]              # detach (requires a field on the left)
+//	         | identifier sep identifier     # attach (requires no field on the left)
 //	fieldpath = identifier {"." identifier}
 package rules

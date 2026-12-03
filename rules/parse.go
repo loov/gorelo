@@ -216,17 +216,30 @@ func ParseItem(tok string) (Item, error) {
 		item.Source = before
 		rest = after
 	} else {
-		// Package reference (relative or absolute): split on the last "."
-		// after the last "/" to separate package path from declaration
-		// name. Only the part before any "#" or "=" is considered, so
-		// that dotted field paths such as "./pkg.T#A.b" stay intact.
-		// Handles both "./pkg.Name" and "github.com/pkg.Name".
+		// Package reference (relative or absolute). Only the part before
+		// any "#" or "=" is considered, so that dotted field paths such
+		// as "./pkg.T#A.b" stay intact.
+		//
+		// With an explicit "#", the name is a single identifier, so the
+		// last "." after the last "/" ends the package path; this keeps
+		// "gopkg.in/yaml.v3.Node#Kind" intact. Otherwise the first "."
+		// ends it, so "./pkg.T.field" names a field. A package whose last
+		// element contains "." then parses with part of its path in the
+		// name; relo.ResolveItem moves the split right when no package
+		// matches.
 		head := tok
+		explicitField := false
 		if i := strings.IndexAny(tok, "#="); i >= 0 {
 			head = tok[:i]
+			explicitField = tok[i] == '#'
 		}
 		if lastSlash := strings.LastIndex(head, "/"); lastSlash >= 0 {
-			if dotOff := strings.LastIndex(head[lastSlash+1:], "."); dotOff >= 0 {
+			last := head[lastSlash+1:]
+			dotOff := strings.Index(last, ".")
+			if explicitField {
+				dotOff = strings.LastIndex(last, ".")
+			}
+			if dotOff >= 0 {
 				dot := lastSlash + 1 + dotOff
 				item.Source = tok[:dot]
 				rest = tok[dot+1:]
@@ -236,6 +249,19 @@ func ParseItem(tok string) (Item, error) {
 
 	if rest == "" {
 		return Item{}, fmt.Errorf("missing name in %q", tok)
+	}
+
+	// "Type.field" is shorthand for "Type#field", on the left of "="
+	// and in an attach target on the right ("fn=Type.Method").
+	if lhs, rhs, hasEq := strings.Cut(rest, "="); !strings.Contains(lhs, "#") {
+		lhs = strings.Replace(lhs, ".", "#", 1)
+		if hasEq && !strings.Contains(lhs, "#") && !strings.Contains(rhs, "#") {
+			rhs = strings.Replace(rhs, ".", "#", 1)
+		}
+		rest = lhs
+		if hasEq {
+			rest += "=" + rhs
+		}
 	}
 
 	// Route on the relative position of the first '#' and first '='.

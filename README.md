@@ -82,10 +82,11 @@ Rename a declaration at the destination with `=`:
 OldName=NewName -> target.go
 ```
 
-Rename a struct field with `#`:
+Rename a struct field with `#` or `.`:
 
 ```
 ServerOptions#Listen=Address
+ServerOptions.Listen=Address
 ```
 
 Rename a nested anonymous struct field with a dotted path:
@@ -93,6 +94,9 @@ Rename a nested anonymous struct field with a dotted path:
 ```
 ServerOptions#Limits.Min=MinValue
 ```
+
+`.` and `#` are interchangeable for fields and methods, also after a
+package source (`./util.Server.Listen=Address`).
 
 ### Attaching and detaching methods
 

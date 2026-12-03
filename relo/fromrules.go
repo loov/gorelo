@@ -31,7 +31,7 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				continue
 			}
 
-			source := ResolveSource(ix, item.Source, dir)
+			item, source := ResolveItem(ix, item, dir)
 
 			var r Relo
 
@@ -105,22 +105,61 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 // is translated to the matching package's import path; a file-like source
 // (ending in .go) or an import-path-like source passes through unchanged.
 func ResolveSource(ix *mast.Index, source, dir string) string {
-	if source == "" {
-		return ""
+	if pkgPath, ok := lookupPackage(ix, source, dir); ok {
+		return pkgPath
 	}
-	if strings.HasSuffix(source, ".go") {
-		return source
+	return source
+}
+
+// ResolveItem resolves item's source like ResolveSource and returns the
+// item to look up. rules.ParseItem ends a package path at the first "."
+// after the last "/", so "gopkg.in/yaml.v3.Node" parses as package
+// "gopkg.in/yaml" with name "v3" and field "Node". When that package does
+// not exist, ResolveItem moves the split right one "." at a time until a
+// package matches. Without a match the item is returned unchanged.
+func ResolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, string) {
+	if !strings.Contains(item.Source, "/") || strings.HasSuffix(item.Source, ".go") {
+		return item, ResolveSource(ix, item.Source, dir)
 	}
-	// Leave an exact import-path match alone.
-	for _, pkg := range ix.Pkgs {
-		if pkg.Path == source {
-			return source
+	for cand, ok := item, true; ok; cand, ok = shiftSource(cand) {
+		if pkgPath, found := lookupPackage(ix, cand.Source, dir); found {
+			return cand, pkgPath
 		}
 	}
-	// Directory-like source: resolve against dir and compare with the
-	// directory of each package's first file.
+	return item, item.Source
+}
+
+// shiftSource moves the first name segment of it into its package path:
+// "pkg" + "v3" + "Node.Kind" becomes "pkg.v3" + "Node" + "Kind".
+func shiftSource(it rules.Item) (rules.Item, bool) {
+	if it.Field == "" || it.MethodOf != "" {
+		return it, false
+	}
+	name, field, _ := strings.Cut(it.Field, ".")
+	it.Source += "." + it.Name
+	it.Name, it.Field = name, field
+	if field == "" {
+		if it.Detach {
+			return it, false
+		}
+		it.Rename, it.FieldRename = it.FieldRename, ""
+	}
+	return it, true
+}
+
+// lookupPackage finds the import path of the package source refers to,
+// either by import path or by directory relative to dir.
+func lookupPackage(ix *mast.Index, source, dir string) (string, bool) {
+	if source == "" || strings.HasSuffix(source, ".go") {
+		return "", false
+	}
+	for _, pkg := range ix.Pkgs {
+		if pkg.Path == source {
+			return source, true
+		}
+	}
 	if !strings.Contains(source, "/") && !strings.HasPrefix(source, ".") {
-		return source
+		return "", false
 	}
 	abs := source
 	if !filepath.IsAbs(abs) {
@@ -132,8 +171,8 @@ func ResolveSource(ix *mast.Index, source, dir string) string {
 			continue
 		}
 		if filepath.Dir(pkg.Files[0].Path) == abs {
-			return pkg.Path
+			return pkg.Path, true
 		}
 	}
-	return source
+	return "", false
 }

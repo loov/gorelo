@@ -45,8 +45,10 @@ contains `->`, `<-`, `=`, `#`, or starts with `@`.
 - `./pkg.Name` — qualified by relative package directory.
 - `github.com/x/y.Name` — qualified by full import path.
 - `file.go:Name` — qualified by source file (suffix match).
-- `Type#Method` — a method or field on a type.
-- `Type#Outer.Inner` — a nested anonymous struct field.
+- `Type#Method` or `Type.Method` — a method or field on a type.
+- `Type#Outer.Inner` or `Type.Outer.Inner` — a nested anonymous struct field.
+- `./pkg.Type.Method` — the same behind a package source. A package
+  directory with a dot in its name (`yaml.v3`) still resolves.
 
 Globs (`*`, `?`) are accepted in `coverage` entry specifiers, in the
 method part of `--for Type#Glob*`, and in `grep` patterns and specifiers.
