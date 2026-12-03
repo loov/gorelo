@@ -120,9 +120,21 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 	return src, warnings
 }
 
-// removeUnusedImportsText re-parses src and removes any imports whose
-// local name is not referenced.
-func removeUnusedImportsText(src string) string {
+// importPruning tells removeUnusedImportsText which imports it may
+// remove and what they are called.
+type importPruning struct {
+	// prunable holds the import paths that may be removed once they are
+	// no longer referenced. Imports outside the set are kept, so an
+	// import whose local name is unknown is never removed by mistake.
+	prunable map[string]bool
+	// name returns the local name of an unaliased import. Nil means
+	// guessImportLocalName.
+	name func(impPath string) string
+}
+
+// removeUnusedImportsText re-parses src and removes the prunable
+// imports whose local name is not referenced.
+func removeUnusedImportsText(src string, p importPruning) string {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "", src, parser.ParseComments)
 	if err != nil {
@@ -147,7 +159,18 @@ func removeUnusedImportsText(src string) string {
 	var unusedPaths []string
 	for _, imp := range file.Imports {
 		impPath := importPath(imp)
-		localName := importLocalName(imp, impPath)
+		if !p.prunable[impPath] {
+			continue
+		}
+		var localName string
+		switch {
+		case imp.Name != nil:
+			localName = imp.Name.Name
+		case p.name != nil:
+			localName = p.name(impPath)
+		default:
+			localName = guessImportLocalName(impPath)
+		}
 		if localName == "_" || localName == "." {
 			continue
 		}

@@ -134,7 +134,7 @@ import (
 
 func Foo() { fmt.Println() }
 `
-	got := removeUnusedImportsText(src)
+	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"embed": true, "fmt": true, "strings": true}})
 	if strings.Contains(got, "strings") {
 		t.Errorf("expected strings import to be removed, got:\n%s", got)
 	}
@@ -155,7 +155,7 @@ import (
 
 func Foo() { fmt.Println() }
 `
-	got := removeUnusedImportsText(src)
+	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"embed": true, "fmt": true, "strings": true}})
 	if !strings.Contains(got, `_ "embed"`) {
 		t.Errorf("expected blank import to be kept, got:\n%s", got)
 	}
@@ -173,7 +173,7 @@ import (
 
 func Foo() { fmt.Println(); strings.Contains("a", "b") }
 `
-	got := removeUnusedImportsText(src)
+	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"embed": true, "fmt": true, "strings": true}})
 	if !strings.Contains(got, "fmt") || !strings.Contains(got, "strings") {
 		t.Errorf("expected all imports kept, got:\n%s", got)
 	}

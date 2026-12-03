@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"go/ast"
 	"os"
 	"path/filepath"
 	"sort"
@@ -168,12 +169,63 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 		if fe.IsDelete {
 			continue
 		}
-		fe.Content = removeUnusedImportsText(fe.Content)
+		fe.Content = removeUnusedImportsText(fe.Content, a.importPruning(path))
 		a.out[path] = fe
 	}
 	a.plan.Edits = make([]FileEdit, 0, len(a.out))
 	for _, path := range sortedKeys(a.out) {
 		a.plan.Edits = append(a.plan.Edits, a.out[path])
+	}
+}
+
+// importPruning returns which imports of the output file at path may
+// be pruned: those relo added, and those the file's original content
+// (the move source, for a file-move target) referenced. An import the
+// original did not reference was either unused already or is used
+// under a name relo cannot tell, and is left alone.
+func (a *assembler) importPruning(path string) importPruning {
+	prunable := make(map[string]bool)
+	names := make(map[string]string)
+	if ic := a.imports.byFile[path]; ic != nil {
+		for _, e := range ic.Add {
+			prunable[e.Path] = true
+		}
+	}
+	orig := a.ix.FilesByPath[path]
+	for _, info := range a.fmInfos {
+		if info.move.To == path {
+			orig = a.ix.FilesByPath[info.move.From]
+		}
+	}
+	if orig != nil {
+		// A selector whose X is a package name references the package
+		// of its Sel; X is the name the import is known by.
+		ast.Inspect(orig.Syntax, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			x, ok := sel.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			xg, g := a.ix.Group(x), a.ix.Group(sel.Sel)
+			if xg == nil || xg.Kind != mast.ObjectPackageName || g == nil || g.Pkg == "" {
+				return true
+			}
+			prunable[g.Pkg] = true
+			names[g.Pkg] = x.Name
+			return true
+		})
+	}
+	return importPruning{
+		prunable: prunable,
+		name: func(impPath string) string {
+			if n, ok := names[impPath]; ok {
+				return n
+			}
+			return packageNameForImport(a.ix, impPath)
+		},
 	}
 }
 

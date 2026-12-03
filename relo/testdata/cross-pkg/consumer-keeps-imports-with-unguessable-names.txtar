@@ -1,0 +1,66 @@
+# The consumer imports packages whose names differ from their import
+# path base: one in the module, one from another module. Rewriting the
+# consumer must not prune those imports as unused.
+
+X -> b/x.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/dep v0.0.0
+
+replace example.com/dep => ./dep
+-- input/dep/go.mod --
+module example.com/dep
+
+go 1.21
+-- input/dep/yaml.v3/yaml.go --
+package yaml
+
+func Y() int { return 3 }
+-- input/lru-cache/lru.go --
+package lru
+
+func L() int { return 2 }
+-- input/a/a.go --
+package a
+
+func X() int { return 1 }
+-- input/c/c.go --
+package c
+
+import (
+	"example.com/dep/yaml.v3"
+	"example.com/m/a"
+	"example.com/m/lru-cache"
+)
+
+func F() int { return a.X() + lru.L() + yaml.Y() }
+-- golden/dep/go.mod --
+module example.com/dep
+
+go 1.21
+-- golden/dep/yaml.v3/yaml.go --
+package yaml
+
+func Y() int { return 3 }
+-- golden/lru-cache/lru.go --
+package lru
+
+func L() int { return 2 }
+-- golden/b/x.go --
+package b
+
+func X() int { return 1 }
+-- golden/c/c.go --
+package c
+
+import (
+	"example.com/dep/yaml.v3"
+	"example.com/m/lru-cache"
+	"example.com/m/b"
+)
+
+func F() int { return b.X() + lru.L() + yaml.Y() }
