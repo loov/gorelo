@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"path"
@@ -49,28 +50,61 @@ type importSet struct {
 // warnNontransferableImports emits a warning for every dot or blank
 // import in any source file with a moved declaration. These imports
 // cannot be auto-transferred to the destination — the user must
-// reproduce them manually if the moved code relies on them.
-func warnNontransferableImports(cc *compileCtx) {
+// reproduce them manually if the moved code relies on them. The
+// exceptions are the blank imports of embed and unsafe that a moved
+// //go:embed or //go:linkname directive requires; those are added to
+// the destination. It returns an error for a //go:embed declaration
+// moving to another directory, since its patterns are relative to the
+// source directory.
+func warnNontransferableImports(cc *compileCtx) error {
 	ix, resolved, plan := cc.ix, cc.resolved, cc.plan
 	for _, rr := range resolved {
 		if rr.File == nil {
 			continue
 		}
+		needs := make(map[string]bool)
+		if rr.isCrossFileMove() && !isRemoval(rr) && rr.enclosingDecl() != nil {
+			if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:embed") {
+				if rr.isCrossPackageMove() {
+					return fmt.Errorf("cannot move %q to another directory: its //go:embed patterns are relative to %q",
+						rr.Group.Name, rr.SourceDir)
+				}
+				needs["embed"] = true
+			}
+			if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:linkname") {
+				needs["unsafe"] = true
+			}
+		}
+		for _, p := range sortedKeys(needs) {
+			addBlankImport(cc.imports, ix, rr.TargetFile, p)
+		}
 		for _, imp := range rr.File.Syntax.Imports {
 			impPath := importPath(imp)
 			localName := importLocalName(imp, impPath)
-			switch localName {
-			case ".":
+			switch {
+			case localName == ".":
 				plan.Warnings.AddAtf(rr, ix,
 					"moved decl %q uses dot import %s which cannot be automatically transferred",
 					rr.Group.Name, imp.Path.Value)
-			case "_":
+			case localName == "_" && !needs[impPath]:
 				plan.Warnings.AddAtf(rr, ix,
 					"moved decl %q has blank import %s for side effects which cannot be automatically transferred",
 					rr.Group.Name, imp.Path.Value)
 			}
 		}
 	}
+	return nil
+}
+
+// addBlankImport queues `import _ "impPath"` for filePath unless the
+// file already imports impPath under any name.
+func addBlankImport(is *importSet, ix *mast.Index, filePath, impPath string) {
+	ic := is.ensureFile(filePath)
+	loadExistingImports(ic, ix, filePath)
+	if ic.hasPath(impPath) {
+		return
+	}
+	ic.Add = append(ic.Add, importEntry{Path: impPath, Alias: "_"})
 }
 
 // addImportEntry registers entry as an import to add to filePath. On the

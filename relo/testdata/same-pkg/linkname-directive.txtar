@@ -1,0 +1,33 @@
+# A //go:linkname directive needs the file to import unsafe. The target
+# gets the blank import.
+
+Nanotime -> clock.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/source.go --
+package mypkg
+
+import _ "unsafe"
+
+//go:linkname Nanotime runtime.nanotime
+func Nanotime() int64
+
+func Other() {}
+-- golden/source.go --
+package mypkg
+
+import _ "unsafe"
+
+func Other() {}
+-- golden/clock.go --
+package mypkg
+
+import (
+	_ "unsafe"
+)
+
+//go:linkname Nanotime runtime.nanotime
+func Nanotime() int64

@@ -1,0 +1,20 @@
+# //go:embed patterns are relative to the file's directory, so a
+# declaration carrying one cannot move to another directory.
+
+Content -> sub/embedded.go
+
+@error cannot move "Content" to another directory: its //go:embed patterns
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/source.go --
+package mypkg
+
+import _ "embed"
+
+//go:embed data.txt
+var Content string
+-- input/data.txt --
+hello

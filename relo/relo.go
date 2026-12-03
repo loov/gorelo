@@ -165,7 +165,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	// Phase 7: import changes accumulate into cc.imports.
 	cc.imports = &importSet{byFile: make(map[string]*importChange)}
 	reserveMovedNames(cc)
-	warnNontransferableImports(cc)
+	if err := warnNontransferableImports(cc); err != nil {
+		return nil, err
+	}
 
 	// Phase 7a: compute detach/attach structural edits.
 	if err := computeDetachEdits(cc); err != nil {

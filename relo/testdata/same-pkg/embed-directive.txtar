@@ -1,9 +1,9 @@
 # Move a variable with a //go:embed directive.
-# The embed directive follows but the blank import stays in the source.
+# The embed directive follows and the target gets the blank import of
+# embed it requires.
 
 Content -> embedded.go
 
-@warn moved decl "Content" has blank import "embed" for side effects
 @warn moved decl "Content" has a //go:embed directive
 
 -- input/go.mod --
@@ -19,6 +19,8 @@ import _ "embed"
 var Content string
 
 func Other() {}
+-- input/data.txt --
+hello
 -- golden/source.go --
 package mypkg
 
@@ -28,5 +30,11 @@ func Other() {}
 -- golden/embedded.go --
 package mypkg
 
+import (
+	_ "embed"
+)
+
 //go:embed data.txt
 var Content string
+-- golden/data.txt --
+hello
