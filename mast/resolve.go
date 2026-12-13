@@ -401,8 +401,11 @@ func embeddedTypeName(t types.Type) *types.TypeName {
 	if ptr, ok := t.(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
-	if named, ok := t.(*types.Named); ok {
-		return named.Obj()
+	switch t := t.(type) {
+	case *types.Named:
+		return t.Obj()
+	case *types.Alias:
+		return t.Obj()
 	}
 	return nil
 }

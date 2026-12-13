@@ -1,0 +1,19 @@
+exec gorelo apply 'Alias=Other'
+grep 'T\{Other: 2\}\.Other' a.go
+grep 'P\{Other: nil\}\.Other' a.go
+grep 'type Other = Orig' a.go
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+type Orig int
+type Alias = Orig
+type T struct{ Alias }
+type P struct{ *Alias }
+
+var _ = T{Alias: 2}.Alias
+var _ = P{Alias: nil}.Alias
