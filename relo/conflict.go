@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -1087,7 +1088,7 @@ func checkLocalCaptures(cc *compileCtx) error {
 		key := localScopeKey{file: id.File.Syntax, name: name}
 		ranges, ok := scopes[key]
 		if !ok {
-			ranges = localScopes(id.File.Syntax, name)
+			ranges = localScopes(id.File.Syntax, name, cc.localNames)
 			scopes[key] = ranges
 		}
 		pos := id.Ident.Pos()
@@ -1381,7 +1382,7 @@ type posRange struct {
 // parameters, results, receivers, type parameters, short variable
 // declarations, var/const/type declarations, range variables and
 // type-switch bindings.
-func localScopes(file *ast.File, name string) []posRange {
+func localScopes(file *ast.File, name string, renamed map[*ast.Ident]string) []posRange {
 	var out []posRange
 	var stack []ast.Node
 
@@ -1398,7 +1399,7 @@ func localScopes(file *ast.File, name string) []posRange {
 		return token.NoPos
 	}
 	add := func(id *ast.Ident, start, end token.Pos) {
-		if id != nil && id.Name == name && end.IsValid() {
+		if id != nil && cmp.Or(renamed[id], id.Name) == name && end.IsValid() {
 			out = append(out, posRange{decl: id.Pos(), start: start, end: end})
 		}
 	}
@@ -1417,7 +1418,6 @@ func localScopes(file *ast.File, name string) []posRange {
 			return
 		}
 		addFields(recv, body.Pos(), body.End())
-		addFields(ft.TypeParams, ft.Pos(), body.End())
 		addFields(ft.Params, body.Pos(), body.End())
 		addFields(ft.Results, body.Pos(), body.End())
 	}
@@ -1428,7 +1428,16 @@ func localScopes(file *ast.File, name string) []posRange {
 			return true
 		}
 		switch n := n.(type) {
+		case *ast.TypeSpec:
+			addFields(n.TypeParams, n.Name.End(), n.End())
 		case *ast.FuncDecl:
+			addFields(n.Type.TypeParams, n.Name.End(), n.End())
+			if n.Recv != nil && len(n.Recv.List) > 0 {
+				for _, arg := range typeArgExprs(n.Recv.List[0].Type) {
+					id, _ := arg.(*ast.Ident)
+					add(id, n.Recv.End(), n.End())
+				}
+			}
 			addFunc(n.Recv, n.Type, n.Body)
 		case *ast.FuncLit:
 			addFunc(nil, n.Type, n.Body)

@@ -1,0 +1,24 @@
+! exec gorelo check F.x=z F.y=z
+stderr 'cannot rename local'
+! exec gorelo check A=val F.x=val
+stderr 'captured by a local'
+exec gorelo check F.x=z G.y=z
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+var A = 10
+
+func F(x int) int {
+	if x > 0 {
+		y := 10
+		return x + y
+	}
+	return A + x
+}
+
+func G(y int) int { return y }

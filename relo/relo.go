@@ -67,6 +67,7 @@ type compileCtx struct {
 	spans          map[*resolvedRelo]*span
 	edits          *ed.Plan
 	imports        *importSet
+	localNames     map[*ast.Ident]string
 	resolvedGroups map[*mast.Group]bool
 	movedSpans     movedSpanIndex
 	reloByGroup    map[*mast.Group]*resolvedRelo
@@ -125,6 +126,12 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	userRelos, locals, err := splitLocalRelos(ix, relos)
 	if err != nil {
 		return nil, err
+	}
+	cc.localNames = make(map[*ast.Ident]string)
+	for _, r := range locals {
+		for _, id := range ix.Group(r.Ident).Idents {
+			cc.localNames[id.Ident] = r.Rename
+		}
 	}
 	if err := prepareRemovals(ix, userRelos); err != nil {
 		return nil, err

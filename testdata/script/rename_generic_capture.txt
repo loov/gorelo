@@ -1,0 +1,18 @@
+! exec gorelo check A=T
+stderr 'captured by a local'
+! exec gorelo check Other=U
+stderr 'captured by a local'
+exec gorelo check A=NewType Other=NewOther
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+type A int
+type Other int
+type Box[T any] struct{ V A }
+
+func (b *Box[U]) F(v Other) Other { return v }

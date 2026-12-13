@@ -150,7 +150,7 @@ func dotImports(file *ast.File, impPath string) bool {
 // inLocalScope reports whether a function-local declaration of name is
 // in scope at pos.
 func inLocalScope(file *ast.File, name string, pos token.Pos) bool {
-	for _, r := range localScopes(file, name) {
+	for _, r := range localScopes(file, name, nil) {
 		if pos >= r.start && pos < r.end {
 			return true
 		}

@@ -61,7 +61,7 @@ func computeLocalRenames(cc *compileCtx, locals []Relo) error {
 		pos := func(p token.Pos) token.Position { return ix.Fset.Position(p) }
 
 		var scope posRange
-		for _, s := range localScopes(file, grp.Name) {
+		for _, s := range localScopes(file, grp.Name, nil) {
 			if s.decl == def.Ident.Pos() {
 				scope = s
 			}
@@ -70,7 +70,10 @@ func computeLocalRenames(cc *compileCtx, locals []Relo) error {
 			return fmt.Errorf("cannot determine the scope of local %q at %v", grp.Name, pos(def.Ident.Pos()))
 		}
 
-		for _, other := range localScopes(file, newName) {
+		for _, other := range localScopes(file, newName, cc.localNames) {
+			if other.decl == scope.decl {
+				continue
+			}
 			// Scope ends identify the block; params share the body's block.
 			if other.end == scope.end {
 				return fmt.Errorf("cannot rename local %q to %q: %q is already declared in that scope at %v",
@@ -88,7 +91,7 @@ func computeLocalRenames(cc *compileCtx, locals []Relo) error {
 			}
 		}
 
-		if id := capturedRef(ix, file, grp, newName, scope); id != nil {
+		if id := capturedRef(cc, file, grp, newName, scope); id != nil {
 			return fmt.Errorf("cannot rename local %q to %q: the reference to %q at %v would refer to the local",
 				grp.Name, newName, newName, pos(id.Pos()))
 		}
@@ -108,7 +111,7 @@ func computeLocalRenames(cc *compileCtx, locals []Relo) error {
 // not belong to grp, which renaming grp to name would capture. Selector
 // names, field and method idents, labels and declarations are not
 // references in this sense.
-func capturedRef(ix *mast.Index, file *ast.File, grp *mast.Group, name string, scope posRange) *ast.Ident {
+func capturedRef(cc *compileCtx, file *ast.File, grp *mast.Group, name string, scope posRange) *ast.Ident {
 	selectors := map[*ast.Ident]bool{}
 	var found *ast.Ident
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -128,10 +131,10 @@ func capturedRef(ix *mast.Index, file *ast.File, grp *mast.Group, name string, s
 		case *ast.LabeledStmt:
 			selectors[n.Label] = true
 		case *ast.Ident:
-			if n.Name != name || selectors[n] || n.Pos() < scope.start {
+			if n.Name != name || cc.localNames[n] != "" || selectors[n] || n.Pos() < scope.start {
 				return true
 			}
-			g := ix.Group(n)
+			g := cc.ix.Group(n)
 			if g == grp {
 				return true
 			}

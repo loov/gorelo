@@ -487,7 +487,7 @@ func F(a int) {
 func G(x int) { _ = x /* IN */ }
 `
 	file, fset := parseSource(t, src)
-	ranges := localScopes(file, "x")
+	ranges := localScopes(file, "x", nil)
 	inScope := func(pos token.Pos) bool {
 		for _, r := range ranges {
 			if pos >= r.start && pos < r.end {
