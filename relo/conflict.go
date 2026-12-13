@@ -22,7 +22,7 @@ func checkConstraints(cc *compileCtx) error {
 	for _, fm := range cc.fmInfos {
 		target := fm.move.To
 		tags[target] = mast.BuildTag(target, fm.srcFile.Src)
-		if err := compatibleTarget(filepath.Base(fm.move.From), fm.srcFile, target, tags[target], false); err != nil {
+		if err := compatibleTarget(filepath.Base(fm.move.From), fm.srcFile, target, tags[target]); err != nil {
 			return err
 		}
 	}
@@ -41,7 +41,7 @@ func checkConstraints(cc *compileCtx) error {
 				}
 				tags[target] = tag
 			}
-			if err := compatibleTarget(rr.Group.Name, rr.File, target, tag, rr.Synthesized); err != nil {
+			if err := compatibleTarget(rr.Group.Name, rr.File, target, tag); err != nil {
 				return err
 			}
 		}
@@ -49,9 +49,9 @@ func checkConstraints(cc *compileCtx) error {
 	return nil
 }
 
-func compatibleTarget(name string, src *mast.File, target, tag string, synthesized bool) error {
-	if !synthesized && isTestFile(src.Path) != isTestFile(target) {
-		return fmt.Errorf("cannot move between a test file and a non-test file: %q to %q", src.Path, target)
+func compatibleTarget(name string, src *mast.File, target, tag string) error {
+	if !isTestFile(src.Path) && isTestFile(target) {
+		return fmt.Errorf("cannot move %q from %q into test file %q", name, src.Path, target)
 	}
 	if src.BuildTag != tag {
 		return fmt.Errorf("cannot move %q from %q (build constraint %q) into %q (build constraint %q)",
