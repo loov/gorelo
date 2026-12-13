@@ -162,7 +162,7 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 		}
 		text = removeEmptyDeclBlocks(text)
 		text = cleanBlankLines(text)
-		if _, isSource := a.bySource[path]; isSource {
+		if _, isSource := a.bySource[path]; isSource || a.fileMoveSourcePaths[path] {
 			if sourceFileIsEmpty(text) {
 				a.out[path] = FileEdit{Path: path, IsDelete: true}
 				continue

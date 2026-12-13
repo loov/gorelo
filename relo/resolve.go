@@ -200,6 +200,7 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 	}
 
 	// Phase 1: synthesize additional relos.
+	tagFileMoves(resolved, fmInfos)
 	resolved = synthesize(ix, resolved, seen, plan)
 
 	return resolved, nil
@@ -252,7 +253,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				}
 				typeKey := pkg.Path + "." + recvType
 				typeRelo, ok := movedTypes[typeKey]
-				if !ok {
+				if !ok || !typeRelo.isCrossFileMove() || (typeRelo.FromFileMove != nil && !typeRelo.isCrossPackageMove()) {
 					continue
 				}
 

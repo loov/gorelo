@@ -120,8 +120,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	if err != nil {
 		return nil, err
 	}
-	tagFileMoves(resolved, fmInfos)
-	if len(resolved) == 0 && len(locals) == 0 {
+	if len(resolved) == 0 && len(locals) == 0 && len(fmInfos) == 0 {
 		return cc.plan, nil
 	}
 	cc.resolved = resolved

@@ -1,0 +1,36 @@
+exec gorelo apply 'doc.go -> docs.go'
+! exists doc.go
+grep 'Package p' docs.go
+
+exec gorelo apply 'M -> new.go'
+grep 'Package p' a.go
+grep '//go:generate echo hello' a.go
+! grep 'func M' a.go
+
+exec gorelo apply 'Register -> new.go'
+grep 'import _ "example.com/m/plugin"' register.go
+
+-- register.go --
+package p
+
+import _ "example.com/m/plugin"
+
+func Register() {}
+-- plugin/plugin.go --
+package plugin
+
+func init() {}
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- doc.go --
+// Package p here.
+package p
+-- a.go --
+// Package p does things.
+package p
+
+//go:generate echo hello
+
+func M() {}

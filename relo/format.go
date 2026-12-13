@@ -2,6 +2,7 @@ package relo
 
 import (
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/scanner"
 	"go/token"
@@ -335,7 +336,7 @@ func literalLines(src string) []bool {
 }
 
 // sourceFileIsEmpty reports whether src is empty or parses as a Go
-// file with no non-import declarations.
+// file with only build constraints and removable imports.
 func sourceFileIsEmpty(src string) bool {
 	if strings.TrimSpace(src) == "" {
 		return true
@@ -344,6 +345,18 @@ func sourceFileIsEmpty(src string) bool {
 	file, err := parser.ParseFile(fset, "", src, parser.ParseComments)
 	if err != nil {
 		return false
+	}
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			if !constraint.IsGoBuild(c.Text) && !constraint.IsPlusBuild(c.Text) {
+				return false
+			}
+		}
+	}
+	for _, imp := range file.Imports {
+		if imp.Name != nil && imp.Name.Name == "_" && importPath(imp) != "embed" && importPath(imp) != "unsafe" {
+			return false
+		}
 	}
 	for _, decl := range file.Decls {
 		if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.IMPORT {

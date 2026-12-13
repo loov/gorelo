@@ -1,0 +1,20 @@
+exec gorelo apply 'T=U'
+grep 'func \(t U\) M' methods.go
+! grep 'func' types.go
+
+exec gorelo apply 'types.go -> data.go'
+grep 'func \(t U\) M' methods.go
+! grep 'func' data.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- types.go --
+package p
+
+type T int
+-- methods.go --
+package p
+
+func (t T) M() {}
