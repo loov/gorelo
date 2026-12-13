@@ -1,0 +1,26 @@
+exec gorelo apply 'Get -> b.go'
+grep 'return ext\.Value' b.go
+grep 'other\.Value' b.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+import "example.com/m/ext"
+
+var A = ext.Value
+
+func Get(ext struct{ Value int }) int { return ext.Value }
+-- b.go --
+package p
+
+import other "example.com/m/ext"
+
+var B = other.Value
+-- ext/ext.go --
+package ext
+
+var Value = 9

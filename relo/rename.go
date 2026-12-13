@@ -407,7 +407,7 @@ func rewriteSpanQualifiers(cc *compileCtx, rr *resolvedRelo, s *span, origin str
 			// Import-qualifier handling: strip self-imports, rewrite
 			// aliases, and register used external imports.
 			impPath, isImport := sw.importByLocal[qid.Name]
-			if !isImport {
+			if q := ix.Group(qid); !isImport || q == nil || q.Kind != mast.ObjectPackageName {
 				return true
 			}
 			if impPath != sw.targetImportPath {
