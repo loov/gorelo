@@ -1,6 +1,5 @@
 exec gorelo apply 'X -> x.go' 'Y Z -> yz.go'
 exec go run .
-stdout '^8 7$'
 
 -- go.mod --
 module example.com/m
@@ -8,8 +7,6 @@ module example.com/m
 go 1.21
 -- a.go --
 package main
-
-import "fmt"
 
 const (
 	X = `one
@@ -20,4 +17,8 @@ two`
 	Keep = 4
 )
 
-func main() { fmt.Println(len(X), len(Y)) }
+func main() {
+	if X != "one\n\ttwo" || Y != "one\ntwo" {
+		panic("raw string changed")
+	}
+}

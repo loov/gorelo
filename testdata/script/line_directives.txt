@@ -1,20 +1,29 @@
 exec gorelo grep 'start'
 stdout 'start'
 exec gorelo apply 'One=Two'
-grep '^var \($' a.go
-grep '^\)$' a.go
+exec go run .
 
 -- go.mod --
 module example.com/m
 
 go 1.21
 -- a.go --
-package p
+package main
 
 func One() {}
 
 //line generated_spec:500
+func High() string { return `start
+high` }
+
+//line generated_spec:1
 func Text() string { return `start
 var (
 )
 end` }
+
+func main() {
+	if Text() != "start\nvar (\n)\nend" {
+		panic("raw string changed")
+	}
+}
