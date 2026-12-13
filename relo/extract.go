@@ -65,7 +65,7 @@ func emitCrossFileExtraction(cc *compileCtx) {
 		}
 		emittedSpan[key] = true
 
-		opts := ed.MoveOptions{Dedent: s.IsGrouped}
+		var opts ed.MoveOptions
 		if s.IsGrouped {
 			opts.GroupKeyword = s.Keyword
 			if s.Keyword == "const" {
@@ -117,12 +117,9 @@ func goBlockRenderer(kw string) ed.GroupRenderer {
 		var b bytes.Buffer
 		b.WriteString("\n" + kw + " (\n")
 		for _, item := range items {
-			body := bytes.TrimRight(item, "\n")
-			for line := range bytes.SplitSeq(body, []byte{'\n'}) {
-				b.WriteByte('\t')
-				b.Write(line)
-				b.WriteByte('\n')
-			}
+			// Indentation on continuation lines can be part of a raw string.
+			b.Write(bytes.TrimRight(item, "\n"))
+			b.WriteByte('\n')
 		}
 		b.WriteString(")\n")
 		return b.Bytes()

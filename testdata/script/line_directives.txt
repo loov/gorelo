@@ -1,0 +1,20 @@
+exec gorelo grep 'start'
+stdout 'start'
+exec gorelo apply 'One=Two'
+grep '^var \($' a.go
+grep '^\)$' a.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+func One() {}
+
+//line generated_spec:500
+func Text() string { return `start
+var (
+)
+end` }

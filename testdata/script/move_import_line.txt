@@ -1,0 +1,18 @@
+exec gorelo apply 'Caller -> r/other.go'
+grep 'var Important = 123' a.go
+! grep 'import' a.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+import "example.com/m/sub"; var Important = 123
+func Caller() { sub.Start() }
+func Stays() {}
+-- sub/sub.go --
+package sub
+
+func Start() {}

@@ -201,7 +201,7 @@ func lineAt(file *mast.File, tf *token.File, offset int) (int, string) {
 	if offset < 0 {
 		offset = 0
 	}
-	line := tf.Line(tf.Pos(offset))
+	line := tf.PositionFor(tf.Pos(offset), false).Line
 	ls := tf.Offset(tf.LineStart(line))
 	le := ls
 	for le < len(file.Src) && file.Src[le] != '\n' {

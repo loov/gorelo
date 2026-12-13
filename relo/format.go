@@ -199,42 +199,45 @@ func removeUnusedImportsText(src string, p importPruning) string {
 		return src
 	}
 
-	removeLines := make(map[int]bool)
-	for _, imp := range file.Imports {
-		if unused[imp] {
-			removeLines[fset.Position(imp.Pos()).Line] = true
-			if imp.Doc != nil {
-				startLine := fset.Position(imp.Doc.Pos()).Line
-				endLine := fset.Position(imp.Doc.End()).Line
-				for l := startLine; l <= endLine; l++ {
-					removeLines[l] = true
-				}
-			}
-		}
-	}
-
-	lines := strings.Split(src, "\n")
-	var out []string
-	for i := 0; i < len(lines); i++ {
-		if !removeLines[i+1] {
-			out = append(out, lines[i])
+	// An import may share a line with another spec or declaration.
+	tf := fset.File(file.Pos())
+	var out strings.Builder
+	prev := 0
+	for _, decl := range file.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.IMPORT {
 			continue
 		}
-		for i+1 < len(lines) && removeLines[i+2] {
-			i++
-		}
-		// A removed import declaration between two blank lines would
-		// leave both behind; keep one. Neither neighbor of an import
-		// line can be inside a raw string.
-		prevBlank := len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == ""
-		if prevBlank && i+1 < len(lines) && strings.TrimSpace(lines[i+1]) == "" {
-			i++
+		for _, spec := range gd.Specs {
+			imp := spec.(*ast.ImportSpec)
+			if !unused[imp] {
+				continue
+			}
+			start, end := imp.Pos(), imp.End()
+			if !gd.Lparen.IsValid() {
+				start = gd.Pos()
+			} else if imp.Doc != nil {
+				start = imp.Doc.Pos()
+			}
+			if imp.Comment != nil {
+				end = imp.Comment.End()
+			}
+			i, j := tf.Offset(start), tf.Offset(end)
+			for i > prev && (src[i-1] == ' ' || src[i-1] == '\t') {
+				i--
+			}
+			for j < len(src) && strings.ContainsRune(" \t;\r", rune(src[j])) {
+				j++
+			}
+			if j < len(src) && src[j] == '\n' {
+				j++
+			}
+			out.WriteString(src[prev:i])
+			prev = j
 		}
 	}
-
-	result := strings.Join(out, "\n")
-	result = removeEmptyDeclBlocks(result)
-	return result
+	out.WriteString(src[prev:])
+	return removeEmptyDeclBlocks(out.String())
 }
 
 // removeEmptyDeclBlocks removes empty declaration blocks like
@@ -323,7 +326,7 @@ func literalLines(src string) []bool {
 			continue
 		}
 		// file.Line is 1-based, so index start is the token's second line.
-		start := file.Line(pos)
+		start := file.PositionFor(pos, false).Line
 		for l := start; l < start+strings.Count(lit, "\n"); l++ {
 			inside[l] = true
 		}

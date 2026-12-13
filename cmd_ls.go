@@ -349,13 +349,13 @@ func warnLoadErrors(ctx context.Context, ix *mast.Index) {
 }
 
 func declLines(fset *token.FileSet, node ast.Node, doc *ast.CommentGroup) (start, end int) {
-	start = fset.Position(node.Pos()).Line
+	start = fset.PositionFor(node.Pos(), false).Line
 	if doc != nil {
-		if docLine := fset.Position(doc.Pos()).Line; docLine < start {
+		if docLine := fset.PositionFor(doc.Pos(), false).Line; docLine < start {
 			start = docLine
 		}
 	}
-	end = fset.Position(node.End()).Line
+	end = fset.PositionFor(node.End(), false).Line
 	// A declaration cut short by a syntax error may have no end position.
 	end = max(end, start)
 	return start, end

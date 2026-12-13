@@ -253,7 +253,7 @@ func declByteRange(fset *token.FileSet, decl ast.Node, doc *ast.CommentGroup, fi
 // holds another spec of gd or one of its parentheses. specByteRange
 // takes whole lines, so it would take the neighbours along.
 func specSharesLine(fset *token.FileSet, gd *ast.GenDecl, spec ast.Spec) bool {
-	line := func(p token.Pos) int { return fset.Position(p).Line }
+	line := func(p token.Pos) int { return fset.PositionFor(p, false).Line }
 	first, last := line(spec.Pos()), line(spec.End())
 	on := func(p token.Pos) bool { l := line(p); return l == first || l == last }
 	if on(gd.Lparen) || on(gd.Rparen) {
@@ -406,7 +406,7 @@ func prependKeyword(text, keyword string) string {
 		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
 			continue
 		}
-		lines[i] = keyword + " " + line
+		lines[i] = keyword + " " + strings.TrimLeft(line, " \t")
 		return strings.Join(lines, "\n")
 	}
 	return keyword + " " + text
