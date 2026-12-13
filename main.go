@@ -111,7 +111,7 @@ func loadRoot(dir string) (string, []string, error) {
 		return "", nil, err
 	}
 	var patterns []string
-	for _, modDir := range strings.Fields(out) {
+	for modDir := range strings.SplitSeq(out, "\n") {
 		if d, err := filepath.EvalSymlinks(modDir); err == nil {
 			modDir = d
 		}
@@ -124,7 +124,7 @@ func loadRoot(dir string) (string, []string, error) {
 	return root, patterns, nil
 }
 
-// goCmd runs the go command in dir and returns its trimmed output.
+// goCmd runs the go command in dir and preserves empty output lines.
 func goCmd(dir string, args ...string) (string, error) {
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
@@ -134,7 +134,7 @@ func goCmd(dir string, args ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("go %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), nil
 }
 
 type cmdHelp struct{}

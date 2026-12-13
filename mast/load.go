@@ -100,6 +100,15 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		// The walk skips nested modules, so each loaded module that
 		// does not hold cfg.Dir (a go.work member) gets a walk of its own.
 		roots := []string{cfg.Dir}
+		// A workspace member with no host files has no initial package.
+		for _, pattern := range patterns {
+			if dir, ok := strings.CutSuffix(pattern, "/..."); ok && strings.HasPrefix(dir, "./") {
+				root := filepath.Join(cfg.Dir, filepath.FromSlash(dir))
+				if !slices.Contains(roots, root) && ReadModulePath(root) != "" {
+					roots = append(roots, root)
+				}
+			}
+		}
 		for _, pkg := range initial {
 			if m := pkg.Module; m != nil && m.Dir != "" && !slices.Contains(roots, m.Dir) && !isWithin(cfg.Dir, m.Dir) {
 				roots = append(roots, m.Dir)

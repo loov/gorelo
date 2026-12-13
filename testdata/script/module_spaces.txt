@@ -1,0 +1,25 @@
+cd 'stand alone'
+exec gorelo check 'X=Y'
+cd '../with work'
+exec gorelo check 'X=Y'
+
+-- stand alone/go.mod --
+module example.com/one
+
+go 1.21
+-- stand alone/a.go --
+package p
+
+func X() {}
+-- with work/go.work --
+go 1.21
+
+use "./some module"
+-- with work/some module/go.mod --
+module example.com/two
+
+go 1.21
+-- with work/some module/a.go --
+package p
+
+func X() {}

@@ -1,0 +1,28 @@
+exec gorelo apply 'M=N'
+grep 'a\.N\(\)' b/b.go
+
+-- go.work --
+go 1.21
+
+use ./a
+use ./b
+-- a/go.mod --
+module example.com/a
+
+go 1.21
+-- a/a.go --
+package a
+
+func M() {}
+-- b/go.mod --
+module example.com/b
+
+go 1.21
+-- b/b.go --
+//go:build special
+
+package b
+
+import "example.com/a"
+
+func Call() { a.M() }
