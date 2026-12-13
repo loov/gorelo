@@ -2,6 +2,9 @@
 
 ErrTimeout ErrCanceled -> sentinel.go
 
+@warn moving var "ErrTimeout" may change the initialization order
+@warn moving var "ErrCanceled" may change the initialization order
+
 -- input/go.mod --
 module example.com/pkg
 

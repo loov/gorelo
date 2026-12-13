@@ -1,0 +1,20 @@
+exec gorelo check 'A Plain -> z.go'
+stderr 'moving var "A".*initialization order'
+! stderr 'moving var "Plain"'
+exec gorelo check 'A=First'
+! stderr 'initialization order'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+var log string
+
+func add(s string) int { log += s; return 0 }
+
+var A = add("A")
+var B = add("B")
+var Plain = 42

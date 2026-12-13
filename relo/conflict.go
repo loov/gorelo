@@ -218,10 +218,13 @@ func detectConflicts(cc *compileCtx) error {
 		return err
 	}
 
-	// Warn about go:embed / go:generate directives.
+	// Warn about order-sensitive initializers and file directives.
 	for _, rr := range resolved {
 		if rr.File == nil || rr.enclosingDecl() == nil {
 			continue
+		}
+		if rr.Group.Kind == mast.ObjectVar && rr.isCrossFileMove() && !isRemoval(rr) && initializerCalls(rr) {
+			plan.Warnings.AddAtf(rr, ix, "moving var %q may change the initialization order of calls or receives", rr.Group.Name)
 		}
 		if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:embed") {
 			plan.Warnings.AddAtf(rr, ix,

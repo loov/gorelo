@@ -2,6 +2,8 @@
 
 MaxRetries DefaultTimeout ErrNotFound -> config_out.go
 
+@warn moving var "ErrNotFound" may change the initialization order
+
 -- input/go.mod --
 module example.com/pkg
 
