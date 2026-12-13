@@ -13,28 +13,48 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
-// checkConstraints rejects moving a declaration from a build-constrained
-// file into a file with a different constraint (phase 4). The
-// declaration would silently start or stop building on some platforms.
-// A new target file takes the constraint its declarations share, or
-// none when they differ.
+// checkConstraints compares the actual destination header and filename
+// with each source, including whole files without named declarations.
 func checkConstraints(cc *compileCtx) error {
 	cc.initGroupByTargetSource()
+	tags := make(map[string]string)
+	for _, fm := range cc.fmInfos {
+		target := fm.move.To
+		tags[target] = mast.BuildTag(target, fm.srcFile.Src)
+		if err := compatibleTarget(filepath.Base(fm.move.From), fm.srcFile, target, tags[target], false); err != nil {
+			return err
+		}
+	}
 	for _, target := range sortedKeys(cc.byTarget) {
 		rrs := cc.byTarget[target]
-		targetTag := collectBuildConstraint(rrs)
-		if f := cc.ix.FilesByPath[target]; f != nil {
-			targetTag = f.BuildTag
-		}
 		for _, rr := range rrs {
-			if !rr.isCrossFileMove() || rr.FromFileMove != nil || isRemoval(rr) || rr.File.BuildTag == "" {
+			if !rr.isCrossFileMove() || rr.FromFileMove != nil || isRemoval(rr) {
 				continue
 			}
-			if rr.File.BuildTag != targetTag {
-				return fmt.Errorf("cannot move %q from %q (build constraint %q) into %q (build constraint %q)",
-					rr.Group.Name, filepath.Base(rr.File.Path), rr.File.BuildTag, filepath.Base(target), targetTag)
+			tag, ok := tags[target]
+			if !ok {
+				if f := cc.ix.FilesByPath[target]; f != nil {
+					tag = f.BuildTag
+				} else {
+					tag = mast.BuildTag(target, []byte(buildTargetPreamble(cc, rrs)))
+				}
+				tags[target] = tag
+			}
+			if err := compatibleTarget(rr.Group.Name, rr.File, target, tag, rr.Synthesized); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+func compatibleTarget(name string, src *mast.File, target, tag string, synthesized bool) error {
+	if !synthesized && isTestFile(src.Path) != isTestFile(target) {
+		return fmt.Errorf("cannot move between a test file and a non-test file: %q to %q", src.Path, target)
+	}
+	if src.BuildTag != tag {
+		return fmt.Errorf("cannot move %q from %q (build constraint %q) into %q (build constraint %q)",
+			name, filepath.Base(src.Path), src.BuildTag, filepath.Base(target), tag)
 	}
 	return nil
 }

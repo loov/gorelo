@@ -1,0 +1,34 @@
+! exec gorelo apply 'A -> .gorelo-removed.go'
+stderr 'ignored'
+grep 'func A' a.go
+
+! exec gorelo check 'a.go -> _ignored.go'
+stderr 'ignored'
+! exec gorelo check 'Linux -> new_windows.go'
+stderr 'build constraint'
+! exec gorelo check 'a_linux.go -> new_windows.go'
+stderr 'build constraint'
+! exec gorelo check 'A -> a_linux.go'
+stderr 'build constraint'
+! exec gorelo check 'A -> new_windows.go'
+stderr 'build constraint'
+! exec gorelo check 'A -> a_test.go'
+stderr 'test file'
+
+exec gorelo check 'Linux -> new_linux.go'
+exec gorelo check 'Linux -> new.go'
+exec gorelo check 'A=-'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+func A() {}
+func B() {}
+-- a_linux.go --
+package p
+
+func Linux() {}

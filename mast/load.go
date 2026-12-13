@@ -184,7 +184,7 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 			continue
 		}
 
-		tag := extractBuildTag(path, src)
+		tag := BuildTag(path, src)
 
 		f, parseErr := parser.ParseFile(ix.Fset, path, src, parser.ParseComments)
 		if parseErr != nil {
@@ -620,11 +620,11 @@ func isGoFileName(name string) bool {
 		!strings.HasPrefix(name, "_") && !strings.HasPrefix(name, ".")
 }
 
-// extractBuildTag returns the build constraint of a file, or "". It
+// BuildTag returns the build constraint of a file, or "". It
 // combines the filename constraint (*_linux.go, *_windows_amd64.go) with
 // the header's //go:build line, or its legacy // +build lines when there
 // is no //go:build line, since the go tool requires both.
-func extractBuildTag(path string, src []byte) string {
+func BuildTag(path string, src []byte) string {
 	// Files often repeat their name's constraint in the header; keep
 	// each conjunct once.
 	var expr constraint.Expr

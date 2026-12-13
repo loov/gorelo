@@ -118,9 +118,9 @@ func TestExtractBuildTag(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := extractBuildTag(tt.path, []byte(tt.src))
+			got := BuildTag(tt.path, []byte(tt.src))
 			if got != tt.want {
-				t.Errorf("extractBuildTag(%q) = %q, want %q", tt.path, got, tt.want)
+				t.Errorf("BuildTag(%q) = %q, want %q", tt.path, got, tt.want)
 			}
 		})
 	}

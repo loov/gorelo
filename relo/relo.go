@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"fmt"
 	"go/ast"
 	"path/filepath"
 	"strings"
@@ -82,6 +83,14 @@ type compileCtx struct {
 	bySource        map[string][]*resolvedRelo // source file → relos
 }
 
+func checkDestination(path string) error {
+	base := filepath.Base(path)
+	if path != "" && (strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".")) {
+		return fmt.Errorf("destination %q is ignored by Go", path)
+	}
+	return nil
+}
+
 // Compile builds a Plan from a set of Relo and FileMove instructions against
 // a mast.Index.
 func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) (*Plan, error) {
@@ -95,6 +104,18 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 		plan:            &Plan{},
 		importPathCache: make(map[string]string),
 		pkgByDir:        buildPkgByDir(ix),
+	}
+
+	// Validate user destinations before removals acquire a private sink.
+	for _, r := range relos {
+		if err := checkDestination(r.MoveTo); err != nil {
+			return nil, err
+		}
+	}
+	for _, m := range fileMoves {
+		if err := checkDestination(m.To); err != nil {
+			return nil, err
+		}
 	}
 
 	// Expand file moves into per-decl relos and collect the moves for the
