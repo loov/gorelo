@@ -4,6 +4,11 @@ stderr 'moving var "A".*initialization order'
 exec gorelo check 'A=First'
 ! stderr 'initialization order'
 
+exec gorelo check 'Bytes -> bytes.go'
+! stderr 'initialization order'
+exec gorelo check 'Converted -> more.go'
+stderr 'moving var "Converted".*initialization order'
+
 -- go.mod --
 module example.com/m
 
@@ -18,3 +23,7 @@ func add(s string) int { log += s; return 0 }
 var A = add("A")
 var B = add("B")
 var Plain = 42
+var Bytes = []byte("abc")
+var Converted = []byte(text())
+
+func text() string { return "hello" }

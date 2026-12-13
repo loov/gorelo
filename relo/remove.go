@@ -91,8 +91,7 @@ func checkRemovals(cc *compileCtx) error {
 }
 
 // initializerCalls reports whether the value spec declaring rr's var
-// contains a call or receive. Conversions count as calls too; telling
-// them apart needs type information.
+// contains a call or receive. Named conversions look like calls here.
 func initializerCalls(rr *resolvedRelo) bool {
 	gd, ok := rr.enclosingDecl().(*ast.GenDecl)
 	if !ok {
@@ -110,6 +109,10 @@ func initializerCalls(rr *resolvedRelo) bool {
 				case *ast.FuncLit:
 					return false
 				case *ast.CallExpr:
+					switch ast.Unparen(n.Fun).(type) {
+					case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.StructType, *ast.InterfaceType, *ast.FuncType:
+						return true // Inspect the conversion argument for calls.
+					}
 					found = true
 				case *ast.UnaryExpr:
 					found = found || n.Op == token.ARROW
