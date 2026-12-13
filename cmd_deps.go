@@ -253,17 +253,11 @@ func findDeclNode(file *ast.File, ident *ast.Ident) ast.Node {
 				switch s := spec.(type) {
 				case *ast.TypeSpec:
 					if s.Name == ident {
-						if len(d.Specs) == 1 {
-							return d
-						}
 						return s
 					}
 				case *ast.ValueSpec:
 					for _, name := range s.Names {
 						if name == ident {
-							if len(d.Specs) == 1 {
-								return d
-							}
 							return s
 						}
 					}

@@ -1,0 +1,16 @@
+exec gorelo check 'a_windows.go:Foo -> new_windows.go'
+stdout 'move.*a_windows\.go -> new_windows\.go'
+! stdout 'a_linux\.go'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a_linux.go --
+package p
+
+func Foo() {}
+-- a_windows.go --
+package p
+
+func Foo() {}

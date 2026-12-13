@@ -317,95 +317,41 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 	groupToNode := make(map[*mast.Group]int)
 	var nodes []nodeInfo
 
-	// First pass: create nodes for types, funcs, vars, consts in this package.
+	// Keep one node per group but count references from every build variant.
+	add := func(file *mast.File, name *ast.Ident, kind string, decl ast.Node) {
+		grp := ix.Group(name)
+		if grp == nil || !grp.IsPackageScope() {
+			return
+		}
+		id, ok := groupToNode[grp]
+		if !ok {
+			id = len(nodes)
+			groupToNode[grp] = id
+			nodes = append(nodes, nodeInfo{
+				id: id, group: grp, label: name.Name, kind: kind,
+				file: relPath(absDir, file.Path), line: ix.Fset.Position(name.Pos()).Line,
+			})
+		}
+		nodes[id].declNodes = append(nodes[id].declNodes, decl)
+	}
 	for _, file := range pkg.Files {
 		if isTestFile(file.Path) {
 			continue
 		}
-
 		for _, decl := range file.Syntax.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
-				if d.Recv != nil {
-					continue // methods handled below
+				if d.Recv == nil && d.Name.Name != "init" {
+					add(file, d.Name, "func", d)
 				}
-				if d.Name.Name == "init" {
-					continue
-				}
-
-				grp := ix.Group(d.Name)
-				if grp == nil || !grp.IsPackageScope() {
-					continue
-				}
-				if _, ok := groupToNode[grp]; ok {
-					continue
-				}
-
-				id := len(nodes)
-				groupToNode[grp] = id
-				nodes = append(nodes, nodeInfo{
-					id:        id,
-					group:     grp,
-					label:     d.Name.Name,
-					kind:      "func",
-					file:      relPath(absDir, file.Path),
-					line:      ix.Fset.Position(d.Name.Pos()).Line,
-					declNodes: []ast.Node{d},
-				})
-
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
 					switch s := spec.(type) {
 					case *ast.TypeSpec:
-						grp := ix.Group(s.Name)
-						if grp == nil || !grp.IsPackageScope() {
-							continue
-						}
-						if _, ok := groupToNode[grp]; ok {
-							continue
-						}
-
-						declNode := findDeclNode(file.Syntax, s.Name)
-						if declNode == nil {
-							continue
-						}
-						id := len(nodes)
-						groupToNode[grp] = id
-						nodes = append(nodes, nodeInfo{
-							id:        id,
-							group:     grp,
-							label:     s.Name.Name,
-							kind:      "type",
-							file:      relPath(absDir, file.Path),
-							line:      ix.Fset.Position(s.Name.Pos()).Line,
-							declNodes: []ast.Node{declNode},
-						})
-
+						add(file, s.Name, "type", s)
 					case *ast.ValueSpec:
 						for _, name := range s.Names {
-							grp := ix.Group(name)
-							if grp == nil || !grp.IsPackageScope() {
-								continue
-							}
-							if _, ok := groupToNode[grp]; ok {
-								continue
-							}
-
-							declNode := findDeclNode(file.Syntax, name)
-							if declNode == nil {
-								continue
-							}
-							id := len(nodes)
-							groupToNode[grp] = id
-							nodes = append(nodes, nodeInfo{
-								id:        id,
-								group:     grp,
-								label:     name.Name,
-								kind:      genDeclKind(d.Tok),
-								file:      relPath(absDir, file.Path),
-								line:      ix.Fset.Position(name.Pos()).Line,
-								declNodes: []ast.Node{declNode},
-							})
+							add(file, name, genDeclKind(d.Tok), s)
 						}
 					}
 				}
@@ -435,6 +381,10 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 				continue
 			}
 
+			if id, ok := groupToNode[methodGrp]; ok {
+				nodes[id].declNodes = append(nodes[id].declNodes, fd)
+				continue
+			}
 			recvName := mast.ReceiverTypeName(fd.Recv)
 			for _, ni := range nodes {
 				if ni.kind != "type" || ni.label != recvName || ni.group.Pkg != methodGrp.Pkg {

@@ -1,0 +1,23 @@
+exec gorelo coverage --for API 'Call*'
+stdout '2 of 2 entries reach 2 of 2 methods'
+stdout 'CallRead.*Read'
+stdout 'CallWrite.*Write'
+exec gorelo coverage --for API.Write 'Call*'
+stdout 'CallWrite.*Write'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- api_linux.go --
+package p
+
+type API interface{ Read() }
+
+func CallRead(api API) { api.Read() }
+-- api_windows.go --
+package p
+
+type API interface{ Write() }
+
+func CallWrite(api API) { api.Write() }

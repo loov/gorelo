@@ -1,0 +1,27 @@
+exec gorelo cluster --json
+stdout '"total_declarations": 7,'
+stdout '"total_dependencies": 6,'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+func L() {}
+func W() {}
+type A int
+type C int
+-- f_linux.go --
+package p
+
+func F() { L() }
+type B struct{ X A }
+var V = L
+-- f_windows.go --
+package p
+
+func F() { W() }
+type B struct{ X C }
+var V = W

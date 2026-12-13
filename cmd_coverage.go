@@ -486,69 +486,41 @@ func fileHasSuffix(filePath, suffix string) bool {
 func collectTypeMethods(ix *mast.Index, typeGrp *mast.Group) []*mast.Group {
 	var methods []*mast.Group
 	seen := make(map[*mast.Group]bool)
-
+	add := func(id *ast.Ident) {
+		if g := ix.Group(id); g != nil && !seen[g] {
+			seen[g] = true
+			methods = append(methods, g)
+		}
+	}
 	for _, pkg := range ix.Pkgs {
 		if pkg.Path != typeGrp.Pkg {
 			continue
 		}
 		for _, file := range pkg.Files {
 			for _, decl := range file.Syntax.Decls {
-				fd, ok := decl.(*ast.FuncDecl)
-				if !ok || fd.Recv == nil {
-					continue
+				if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && mast.ReceiverTypeName(fd.Recv) == typeGrp.Name {
+					add(fd.Name)
 				}
-				if mast.ReceiverTypeName(fd.Recv) != typeGrp.Name {
-					continue
-				}
-				g := ix.Group(fd.Name)
-				if g == nil || seen[g] {
-					continue
-				}
-				seen[g] = true
-				methods = append(methods, g)
 			}
 		}
 	}
-
-	if it := findInterfaceType(typeGrp); it != nil && it.Methods != nil {
-		for _, field := range it.Methods.List {
-			for _, name := range field.Names {
-				g := ix.Group(name)
-				if g == nil || seen[g] {
-					continue
-				}
-				seen[g] = true
-				methods = append(methods, g)
-			}
-		}
-	}
-
-	sort.Slice(methods, func(i, j int) bool { return methods[i].Name < methods[j].Name })
-	return methods
-}
-
-// findInterfaceType returns the InterfaceType node for typeGrp if its
-// declaration is `type T interface { ... }`, or nil otherwise.
-func findInterfaceType(typeGrp *mast.Group) *ast.InterfaceType {
-	def := typeGrp.DefIdent()
-	if def == nil || def.File == nil {
-		return nil
-	}
-	for _, decl := range def.File.Syntax.Decls {
-		gd, ok := decl.(*ast.GenDecl)
+	for _, node := range declNodes(typeGrp) {
+		ts, ok := node.(*ast.TypeSpec)
 		if !ok {
 			continue
 		}
-		for _, spec := range gd.Specs {
-			ts, ok := spec.(*ast.TypeSpec)
-			if !ok || ts.Name != def.Ident {
-				continue
+		it, ok := ts.Type.(*ast.InterfaceType)
+		if !ok || it.Methods == nil {
+			continue
+		}
+		for _, field := range it.Methods.List {
+			for _, name := range field.Names {
+				add(name)
 			}
-			it, _ := ts.Type.(*ast.InterfaceType)
-			return it
 		}
 	}
-	return nil
+	sort.Slice(methods, func(i, j int) bool { return methods[i].Name < methods[j].Name })
+	return methods
 }
 
 // callGraph caches what each function references, so the walks for
