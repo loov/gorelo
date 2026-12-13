@@ -96,7 +96,10 @@ func Verify(ix *mast.Index, plan *Plan) error {
 	sort.Strings(existing)
 	moduleDir := findModuleDir(patterns[0])
 
-	configs := buildConfigs(patterns, overlay)
+	configs, err := buildConfigs(patterns, overlay)
+	if err != nil {
+		return err
+	}
 	reports := make([][]string, len(configs))
 	var g errgroup.Group
 	// Each load type-checks every checked package; a few at a time
@@ -314,19 +317,23 @@ func (c buildConfig) matches(dir, name string, overlay map[string][]byte) bool {
 // host's first, then one for each file the earlier ones leave out. A
 // configuration is added only for a file no earlier one builds, so
 // files that want the same platform share one load.
-func buildConfigs(dirs []string, overlay map[string][]byte) []buildConfig {
+func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, error) {
 	configs := []buildConfig{{}}
 	for _, dir := range dirs {
 		for _, name := range goFileNames(dir, overlay) {
 			if slices.ContainsFunc(configs, func(c buildConfig) bool { return c.matches(dir, name, overlay) }) {
 				continue
 			}
-			if c, ok := fileConfig(dir, name, overlay); ok {
+			c, err := fileConfig(dir, name, overlay)
+			if err != nil {
+				return nil, err
+			}
+			if c.goos != "" {
 				configs = append(configs, c)
 			}
 		}
 	}
-	return configs
+	return configs, nil
 }
 
 // goFileNames lists the .go files in dir once overlay is applied.
@@ -349,52 +356,66 @@ func goFileNames(dir string, overlay map[string][]byte) []string {
 
 // fileConfig picks a configuration that builds dir/name, trying the
 // platforms and tags the file names before common ones. It reports
-// false when no supported platform builds the file, such as one for
+// the zero value when no supported platform builds the file, such as one for
 // GOARCH=ppc or one marked ignore.
-func fileConfig(dir, name string, overlay map[string][]byte) (buildConfig, bool) {
+func fileConfig(dir, name string, overlay map[string][]byte) (buildConfig, error) {
 	src, ok := overlay[filepath.Join(dir, name)]
 	if !ok {
 		src, _ = os.ReadFile(filepath.Join(dir, name))
 	}
 
-	var oses, arches, tags []string
-	addTag := func(tag string) {
-		switch {
-		case knownGOOS[tag]:
-			oses = append(oses, tag)
-		case knownGOARCH[tag]:
-			arches = append(arches, tag)
-		case !implicitTags[tag] && !strings.HasPrefix(tag, "go1.") && !strings.HasPrefix(tag, "goexperiment.") && !slices.Contains(tags, tag):
+	var oses, arches, tags, mixed []string
+	// A tag used with only one polarity can always be set to satisfy
+	// that occurrence. Only tags used both ways need a search.
+	positive, negative := map[string]bool{}, map[string]bool{}
+	var collect func(constraint.Expr, bool)
+	collect = func(e constraint.Expr, neg bool) {
+		switch e := e.(type) {
+		case *constraint.NotExpr:
+			collect(e.X, !neg)
+		case *constraint.AndExpr:
+			collect(e.X, neg)
+			collect(e.Y, neg)
+		case *constraint.OrExpr:
+			collect(e.X, neg)
+			collect(e.Y, neg)
+		case *constraint.TagExpr:
+			tag := e.Tag
+			switch {
+			case knownGOOS[tag]:
+				oses = append(oses, tag)
+			case knownGOARCH[tag]:
+				arches = append(arches, tag)
+			case implicitTags[tag], strings.HasPrefix(tag, "go1."), strings.HasPrefix(tag, "goexperiment."):
+			case neg:
+				negative[tag] = true
+			default:
+				positive[tag] = true
+			}
+		}
+	}
+	if expr, err := constraint.Parse("//go:build " + mast.BuildTag(name, src)); err == nil {
+		collect(expr, false)
+	}
+	for _, tag := range sortedKeys(positive) {
+		if negative[tag] {
+			mixed = append(mixed, tag)
+		} else {
 			tags = append(tags, tag)
-		}
-	}
-	parts := strings.Split(strings.TrimSuffix(strings.TrimSuffix(name, ".go"), "_test"), "_")
-	for _, part := range parts[1:] {
-		if knownGOOS[part] || knownGOARCH[part] {
-			addTag(part)
-		}
-	}
-	for line := range strings.SplitSeq(string(src), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "package ") {
-			break
-		}
-		if !constraint.IsGoBuild(line) {
-			continue
-		}
-		if expr, err := constraint.Parse(line); err == nil {
-			expr.Eval(func(tag string) bool { addTag(tag); return false })
 		}
 	}
 	oses = append(oses, runtime.GOOS, "linux", "windows")
 	arches = append(arches, runtime.GOARCH, "amd64", "arm64", "386", "wasm", "ppc64", "s390x")
-	slices.Sort(tags)
 
-	tagSets := [][]string{nil}
-	if len(tags) > 0 {
-		tagSets = [][]string{tags, nil}
-	}
-	for _, ts := range tagSets {
+	// Bound the search just as mast does when partitioning files.
+	const maxMixed = 6
+	for mask := range 1 << min(len(mixed), maxMixed) {
+		ts := tags
+		for i, tag := range mixed {
+			if mask&(1<<i) != 0 {
+				ts = append(ts, tag)
+			}
+		}
 		for _, o := range oses {
 			for _, a := range arches {
 				if !validPlatform[o+"/"+a] {
@@ -402,12 +423,15 @@ func fileConfig(dir, name string, overlay map[string][]byte) (buildConfig, bool)
 				}
 				c := buildConfig{goos: o, goarch: a, tags: ts}
 				if c.matches(dir, name, overlay) {
-					return c, true
+					return c, nil
 				}
 			}
 		}
 	}
-	return buildConfig{}, false
+	if len(mixed) > maxMixed {
+		return buildConfig{}, fmt.Errorf("cannot verify %q: more than %d build tags occur both positively and negatively", filepath.Join(dir, name), maxMixed)
+	}
+	return buildConfig{}, nil
 }
 
 // Platform lists from go/build's syslist.go.

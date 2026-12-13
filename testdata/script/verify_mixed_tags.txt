@@ -1,0 +1,31 @@
+! exec gorelo check 'T.M=N'
+stderr 'missing method M'
+stderr '-tags=one'
+
+! exec gorelo check 'T.P=Q'
+stderr 'missing method P'
+stderr '-tags=alpha'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+type T struct{}
+
+func (T) M() {}
+func (T) P() {}
+-- special.go --
+//go:build one && !two
+
+package p
+
+var _ interface{ M() } = T{}
+-- mixed.go --
+//go:build (alpha || beta) && !beta && (alpha || !alpha)
+
+package p
+
+var _ interface{ P() } = T{}
