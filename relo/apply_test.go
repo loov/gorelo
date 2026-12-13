@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -301,5 +302,36 @@ func TestApplyPlan_WritesThroughSymlink(t *testing.T) {
 	}
 	if string(data) != "package new\n" {
 		t.Errorf("real.go = %q, want the new content", data)
+	}
+}
+
+func TestApplyNewFileAlreadyExists(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "target.go")
+	if err := os.WriteFile(path, []byte("package original\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err := Apply(&Plan{Edits: []FileEdit{{Path: path, IsNew: true, Content: "package replaced\n"}}})
+	if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("got %v, want existing file error", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "package original\n" {
+		t.Fatalf("destination changed: %q, %v", data, err)
+	}
+}
+
+func TestCompileUnreadableTarget(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{"a.go": "package p\nfunc G() {}\n"})
+	path := filepath.Join(dir, "private.go")
+	if err := os.WriteFile(path, []byte("package p\nfunc H() {}\n"), 0000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(path); !errors.Is(err, os.ErrPermission) {
+		t.Skip("cannot simulate unreadable file")
+	}
+	_, err := Compile(ix, []Relo{{Ident: ix.FindDef("G", ""), MoveTo: path}}, nil, nil)
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("got %v, want permission error", err)
 	}
 }

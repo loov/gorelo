@@ -11,7 +11,7 @@ import (
 //
 // Every new or modified file is first written to a temp file next to its
 // destination, so a write failure leaves the tree untouched. The temp
-// files are then renamed into place, and deletions run last so a moved
+// files are then installed, and deletions run last so a moved
 // declaration is never removed from its source before the target exists.
 // Replaced and deleted files are kept as backups until every step has
 // succeeded; when a step fails, the backups are restored and the files
@@ -24,7 +24,8 @@ func applyPlan(plan *Plan) (err error) {
 		tmp    string // staged content, renamed to path
 		path   string // file to replace, create or delete
 		backup string // original file, moved aside
-		done   bool   // path has been replaced or deleted
+		create bool
+		done   bool // path has been replaced or deleted
 	}
 	var steps []*step
 	var dirs []string // directories created, parents first
@@ -48,9 +49,6 @@ func applyPlan(plan *Plan) (err error) {
 					s.backup = ""
 				}
 			}
-			for i := len(dirs) - 1; i >= 0; i-- {
-				os.Remove(dirs[i])
-			}
 		}
 		for _, s := range steps {
 			if s.tmp != "" {
@@ -58,6 +56,11 @@ func applyPlan(plan *Plan) (err error) {
 			}
 			if s.backup != "" && (err == nil || !s.done) {
 				os.Remove(s.backup)
+			}
+		}
+		if err != nil {
+			for i := len(dirs) - 1; i >= 0; i-- {
+				os.Remove(dirs[i])
 			}
 		}
 	}()
@@ -76,14 +79,14 @@ func applyPlan(plan *Plan) (err error) {
 	var deletes []*step
 	for _, fe := range plan.Edits {
 		path := fe.Path
-		if real, err := filepath.EvalSymlinks(path); err == nil && !fe.IsDelete {
+		if real, err := filepath.EvalSymlinks(path); err == nil && !fe.IsDelete && !fe.IsNew {
 			path = real
 		}
 		fi, statErr := os.Stat(path)
 		if statErr == nil && fi.IsDir() {
 			return fmt.Errorf("writing %q: is a directory", fe.Path)
 		}
-		s := &step{path: path}
+		s := &step{path: path, create: fe.IsNew}
 		steps = append(steps, s)
 		if fe.IsDelete {
 			deletes = append(deletes, s)
@@ -129,6 +132,14 @@ func applyPlan(plan *Plan) (err error) {
 
 	for _, s := range steps {
 		if s.tmp == "" {
+			continue
+		}
+		if s.create {
+			// Link installs the staged file atomically without replacing a late arrival.
+			if err := os.Link(s.tmp, s.path); err != nil {
+				return fmt.Errorf("creating %q: %w", s.path, err)
+			}
+			s.done = true
 			continue
 		}
 		if _, err := os.Lstat(s.path); err == nil {

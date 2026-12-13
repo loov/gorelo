@@ -33,7 +33,10 @@ func assemble(cc *compileCtx) error {
 
 	a.fileMoveSourcePaths = collectFileMoveSourcePaths(cc.fmInfos)
 	a.fileMoveTargetPaths = collectFileMoveTargetPaths(cc.fmInfos)
-	inputs, existedBefore := a.gatherInputs()
+	inputs, existedBefore, err := a.gatherInputs()
+	if err != nil {
+		return err
+	}
 
 	outputs, err := a.edits.Apply(inputs)
 	if err != nil {
@@ -96,7 +99,7 @@ func (a *assembler) applyImportsPass() {
 // targets start empty (the whole-file Move populates them).
 // existedBefore tracks which paths had content before the run (used
 // to set FileEdit.IsNew in post-processing).
-func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[string]bool) {
+func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[string]bool, err error) {
 	inputPaths := make(map[string]bool)
 	for path := range a.bySource {
 		inputPaths[path] = true
@@ -122,6 +125,8 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 			inputs[path] = data
 			existedBefore[path] = true
 			continue
+		} else if !os.IsNotExist(err) {
+			return nil, nil, err
 		}
 		// New target file — pre-seed with preamble so Move at offset -1
 		// lands after it. File-move targets start empty because the
@@ -134,7 +139,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 			inputs[path] = []byte(buildTargetPreamble(a.compileCtx, rrs))
 		}
 	}
-	return inputs, existedBefore
+	return inputs, existedBefore, nil
 }
 
 // postProcess converts plan.Apply outputs into FileEdits. For each
