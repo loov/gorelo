@@ -1,0 +1,21 @@
+exec gorelo deps S
+stdout 'type +T '
+stdout -count=1 'method +Do '
+! stdout 'field +A '
+! stdout 'method +Use '
+exec gorelo deps S.Use
+stdout 'method +Do '
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package p
+
+type S struct{ A int }
+type T struct{}
+
+func (s S) Run() { s.Use() }
+func (S) Use() { T{}.Do() }
+func (T) Do() {}

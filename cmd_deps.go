@@ -121,6 +121,12 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 	// Walk the declarations of every build-tag variant and collect
 	// referenced groups.
 	seen := map[*mast.Group]bool{grp: true} // exclude self
+	if grp.Kind == mast.ObjectTypeName {
+		for _, method := range collectTypeMethods(ix, grp) {
+			seen[method] = true
+			nodes = append(nodes, declNodes(method)...)
+		}
+	}
 	var deps []depsEntry
 
 	inspect := func(n ast.Node) bool {
@@ -129,7 +135,7 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 			return true
 		}
 		ref := ix.Group(ident)
-		if ref == nil || seen[ref] || !ref.IsPackageScope() {
+		if ref == nil || seen[ref] || !ref.IsPackageScope() || ref.FindIdent(ident, mast.IdentUse) == nil {
 			return true
 		}
 		seen[ref] = true
@@ -151,11 +157,6 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		ast.Inspect(node, inspect)
 	}
 
-	// Also collect dependencies from methods if the specifier is a type.
-	if grp.Kind == mast.ObjectTypeName {
-		collectMethodDeps(ix, grp, absDir, seen, &deps)
-	}
-
 	sort.Slice(deps, func(i, j int) bool {
 		if deps[i].File != deps[j].File {
 			return deps[i].File < deps[j].File
@@ -175,53 +176,6 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		DefLine: ix.Fset.Position(defIdent.Ident.Pos()).Line,
 		Deps:    deps,
 	}, nil
-}
-
-// collectMethodDeps walks all methods of a type and adds their dependencies.
-func collectMethodDeps(ix *mast.Index, typeGrp *mast.Group, absDir string, seen map[*mast.Group]bool, deps *[]depsEntry) {
-	methods := make(map[*mast.Group]bool)
-	for _, m := range collectTypeMethods(ix, typeGrp) {
-		methods[m] = true
-	}
-	for _, pkg := range ix.Pkgs {
-		for _, file := range pkg.Files {
-			for _, decl := range file.Syntax.Decls {
-				fd, ok := decl.(*ast.FuncDecl)
-				if !ok || !methods[ix.Group(fd.Name)] {
-					continue
-				}
-
-				ast.Inspect(fd, func(n ast.Node) bool {
-					ident, ok := n.(*ast.Ident)
-					if !ok {
-						return true
-					}
-					ref := ix.Group(ident)
-					if ref == nil || seen[ref] || !ref.IsPackageScope() {
-						return true
-					}
-					// Skip the type itself and its methods.
-					if ref == typeGrp || ref.Kind == mast.ObjectMethod {
-						return true
-					}
-					seen[ref] = true
-
-					def := ref.DefIdent()
-					if def == nil || def.File == nil {
-						return true
-					}
-
-					*deps = append(*deps, depsEntry{
-						Name: ref.Name,
-						Kind: objectKindString(ref.Kind),
-						File: relPath(absDir, def.File.Path),
-						Line: ix.Fset.Position(def.Ident.Pos()).Line,
-					})
-					return true
-				})
-			}
-		}
-	}
 }
 
 // declNodes returns the top-level declaration node of every definition in
