@@ -110,7 +110,7 @@ func warnRuntimeVisibleRenames(cc *compileCtx) {
 		if rr.TargetName == rr.Group.Name || rr.File == nil || rr.DefIdent == nil {
 			continue
 		}
-		switch rr.Group.Kind {
+		switch rr.targetKind() {
 		case mast.ObjectMethod:
 			if iface, ok := wellKnownMethods[rr.Group.Name]; ok {
 				cc.plan.Warnings.AddAtf(rr, cc.ix,
@@ -226,7 +226,7 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 	// Build per-group action lookup.
 	for _, r := range resolved {
 		rDir := filepath.Dir(r.TargetFile)
-		if r.Group.Kind.TravelsWithType() {
+		if r.targetKind().TravelsWithType() {
 			sw.actions[r.Group] = &groupAction{targetName: r.TargetName, ref: qualifyEdit{LocalRef: true}}
 			continue
 		}

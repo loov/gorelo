@@ -29,6 +29,17 @@ type resolvedRelo struct {
 	Decl ast.Decl // enclosing declaration, populated by computeSpans
 }
 
+// targetKind accounts for attach and detach without changing the source index.
+func (rr *resolvedRelo) targetKind() mast.ObjectKind {
+	if rr.Relo.Detach {
+		return mast.ObjectFunc
+	}
+	if rr.Relo.MethodOf != "" {
+		return mast.ObjectMethod
+	}
+	return rr.Group.Kind
+}
+
 // initResolvedDirs computes and caches SourceDir and TargetDir.
 func initResolvedDirs(rr *resolvedRelo) {
 	if rr.File != nil {
@@ -110,36 +121,9 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 			return nil, fmt.Errorf("attaching with \"=Type.Method\" needs a function, but %q is a %v", grp.Name, grp.Kind)
 		}
 
-		// Update group Kind for detach/attach so the rest of the
-		// pipeline treats the declaration with its new kind.
-		if r.Detach {
-			grp.Kind = mast.ObjectFunc
-		}
-		if r.MethodOf != "" {
-			grp.Kind = mast.ObjectMethod
-		}
-
 		// Validate rename target is a valid Go identifier.
 		if r.Rename != "" && !token.IsIdentifier(r.Rename) {
 			return nil, fmt.Errorf("rename target %q is not a valid Go identifier", r.Rename)
-		}
-
-		// Warn about init/main rename semantics.
-		if r.Rename != "" && grp.Kind == mast.ObjectFunc {
-			if grp.Name == "init" && r.Rename != "init" {
-				plan.Warnings.Addf("renaming init function loses automatic execution semantics")
-			}
-			if grp.Name != "init" && r.Rename == "init" {
-				plan.Warnings.Addf("renaming %q to init gains automatic execution semantics", grp.Name)
-			}
-			if defIdent.File != nil && defIdent.File.Pkg != nil && defIdent.File.Pkg.Name == "main" {
-				if grp.Name == "main" && r.Rename != "main" {
-					plan.Warnings.Addf("renaming main function in main package loses entry-point semantics")
-				}
-				if grp.Name != "main" && r.Rename == "main" {
-					plan.Warnings.Addf("renaming %q to main in main package gains entry-point semantics", grp.Name)
-				}
-			}
 		}
 
 		// Compute the seen key. Normally we deduplicate by group alone,
@@ -192,6 +176,24 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 		if r.MoveTo != "" && rr.File != nil {
 			if err := checkSameModule(rr.File.Path, rr.TargetFile); err != nil {
 				return nil, err
+			}
+		}
+
+		// Warn about init/main rename semantics.
+		if r.Rename != "" && rr.targetKind() == mast.ObjectFunc {
+			if grp.Name == "init" && r.Rename != "init" {
+				plan.Warnings.Addf("renaming init function loses automatic execution semantics")
+			}
+			if grp.Name != "init" && r.Rename == "init" {
+				plan.Warnings.Addf("renaming %q to init gains automatic execution semantics", grp.Name)
+			}
+			if defIdent.File != nil && defIdent.File.Pkg != nil && defIdent.File.Pkg.Name == "main" {
+				if grp.Name == "main" && r.Rename != "main" {
+					plan.Warnings.Addf("renaming main function in main package loses entry-point semantics")
+				}
+				if grp.Name != "main" && r.Rename == "main" {
+					plan.Warnings.Addf("renaming %q to main in main package gains entry-point semantics", grp.Name)
+				}
 			}
 		}
 
@@ -365,7 +367,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 
 	// Warn about orphaned methods.
 	for _, rr := range resolved {
-		if rr.Group.Kind != mast.ObjectMethod || !rr.isCrossFileMove() || isRemoval(rr) {
+		if rr.targetKind() != mast.ObjectMethod || !rr.isCrossFileMove() || isRemoval(rr) {
 			continue
 		}
 		// Find the receiver type name from the method's function decl.

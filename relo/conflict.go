@@ -95,7 +95,7 @@ func detectConflicts(cc *compileCtx) error {
 	}
 	byTargetDir := make(map[string][]targetEntry)
 	for _, rr := range resolved {
-		if rr.Group.Kind.TravelsWithType() {
+		if rr.targetKind().TravelsWithType() {
 			continue
 		}
 		dir := rr.TargetDir
@@ -509,7 +509,7 @@ func checkMemberCollisions(cc *compileCtx) error {
 		}
 		var typeName string
 		var fields *ast.FieldList
-		switch rr.Group.Kind {
+		switch rr.targetKind() {
 		case mast.ObjectMethod:
 			typeName = rr.Relo.MethodOf
 			if typeName == "" {
@@ -604,7 +604,7 @@ func checkUnexportingRenames(cc *compileCtx) error {
 func checkInterfaceMethodRenames(cc *compileCtx) error {
 	var methods map[string][]*ast.Ident // "pkg.Type" -> method names
 	for _, rr := range cc.resolved {
-		if rr.Group.Kind != mast.ObjectMethod || rr.TargetName == rr.Group.Name ||
+		if rr.targetKind() != mast.ObjectMethod || rr.TargetName == rr.Group.Name ||
 			rr.File == nil || rr.Relo.MethodOf != "" || findMethodReceiverType(rr) != "" {
 			continue
 		}
@@ -1104,7 +1104,12 @@ func checkLocalCaptures(cc *compileCtx) error {
 		if id.Kind != mast.IdentUse || id.File == nil || !grp.IsPackageScope() {
 			return nil
 		}
-		switch grp.Kind {
+		rr := cc.reloByGroup[grp]
+		kind := grp.Kind
+		if rr != nil {
+			kind = rr.targetKind()
+		}
+		switch kind {
 		case mast.ObjectFunc, mast.ObjectConst, mast.ObjectVar, mast.ObjectTypeName:
 		default:
 			return nil
@@ -1113,7 +1118,6 @@ func checkLocalCaptures(cc *compileCtx) error {
 		if def == nil || def.File == nil {
 			return nil
 		}
-		rr := cc.reloByGroup[grp]
 		name, groupDir := grp.Name, filepath.Dir(def.File.Path)
 		if rr != nil {
 			name, groupDir = rr.TargetName, rr.TargetDir
@@ -1225,7 +1229,7 @@ func checkFileScopeClashes(cc *compileCtx) error {
 		if rr.File == nil || (rr.TargetName == rr.Group.Name && !rr.isCrossPackageMove()) {
 			continue
 		}
-		switch rr.Group.Kind {
+		switch rr.targetKind() {
 		case mast.ObjectFunc, mast.ObjectConst, mast.ObjectVar, mast.ObjectTypeName:
 		default:
 			continue

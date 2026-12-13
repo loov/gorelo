@@ -77,7 +77,7 @@ func computeConsumerEdits(cc *compileCtx) {
 			}
 
 			// External reference — stubs handle the rewrite for these groups.
-			if stubsHandled || grp.Kind.TravelsWithType() {
+			if stubsHandled || info.targetKind().TravelsWithType() {
 				continue
 			}
 

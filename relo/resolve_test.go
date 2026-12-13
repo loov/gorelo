@@ -709,3 +709,19 @@ func findDefIdentInIndex(ix *mast.Index, name string) *ast.Ident {
 	}
 	return nil
 }
+
+func TestCompileReusesIndex(t *testing.T) {
+	t.Parallel()
+	ix, _ := loadVerifyModule(t, map[string]string{
+		"a.go": "package p\ntype T int\nfunc (t T) F() {}\nfunc G(t T) {}\n",
+	})
+	relos := []Relo{
+		{Ident: ix.FindFieldDef("T", "F", ""), Detach: true},
+		{Ident: ix.FindDef("G", ""), MethodOf: "T", Rename: "H"},
+	}
+	for i := range 2 {
+		if _, err := Compile(ix, relos, nil, nil); err != nil {
+			t.Fatalf("compile %d: %v", i+1, err)
+		}
+	}
+}
