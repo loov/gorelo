@@ -19,7 +19,7 @@ import (
 // by their own passes on non-overlapping byte regions.
 func computeRenames(cc *compileCtx) {
 	ix, resolved := cc.ix, cc.resolved
-	movedSpans, opts, plan, edits := cc.movedSpans, cc.opts, cc.plan, cc.edits
+	movedSpans, plan, edits := cc.movedSpans, cc.plan, cc.edits
 	renamedGroups := make(map[*mast.Group]string)
 
 	// When stubs are enabled, track groups with cross-package moves.
@@ -32,7 +32,7 @@ func computeRenames(cc *compileCtx) {
 			renamedGroups[rr.Group] = rr.TargetName
 		}
 
-		if opts.stubsEnabled() && rr.isCrossPackageMove() && hasStub(rr.Group.Kind) {
+		if cc.hasStub(rr) {
 			stubGroups[rr.Group] = true
 		}
 	}

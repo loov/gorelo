@@ -19,7 +19,6 @@ type assembler struct {
 
 	out map[string]FileEdit
 
-	fileMoveSourcePaths map[string]bool
 	fileMoveTargetPaths map[string]bool
 }
 
@@ -31,7 +30,6 @@ func assemble(cc *compileCtx) error {
 		out:        make(map[string]FileEdit),
 	}
 
-	a.fileMoveSourcePaths = collectFileMoveSourcePaths(cc.fmInfos)
 	a.fileMoveTargetPaths = collectFileMoveTargetPaths(cc.fmInfos)
 	inputs, existedBefore, err := a.gatherInputs()
 	if err != nil {
@@ -334,19 +332,10 @@ func (a *assembler) generateAllStubs() map[string]string {
 	}
 	sortedSources := sortedKeys(a.bySource)
 	for _, sourcePath := range sortedSources {
-		if a.fileMoveSourcePaths[sourcePath] {
-			continue
-		}
 		rrs := a.bySource[sourcePath]
 		crossByDir := make(map[string][]*resolvedRelo)
 		for _, rr := range rrs {
-			if rr.TargetFile == sourcePath || rr.File == nil {
-				continue
-			}
-			if rr.Relo.Detach || rr.Relo.MethodOf != "" {
-				continue
-			}
-			if rr.isCrossPackageMove() {
+			if a.stubCandidate(rr) {
 				tgtDir := finalDir(rr)
 				crossByDir[tgtDir] = append(crossByDir[tgtDir], rr)
 			}
@@ -354,8 +343,7 @@ func (a *assembler) generateAllStubs() map[string]string {
 		var b strings.Builder
 		for _, tDir := range sortedKeys(crossByDir) {
 			group := crossByDir[tDir]
-			targetPkgName := guessPackageName(tDir)
-			ar := generateAliases(group, targetPkgName, a.ix.Fset)
+			ar := a.generateAliases(group, a.cachedImportPath(tDir))
 			a.plan.Warnings.Add(ar.Warnings...)
 			if len(ar.Stubs) == 0 {
 				continue
@@ -363,13 +351,6 @@ func (a *assembler) generateAllStubs() map[string]string {
 			b.WriteString("\n")
 			b.WriteString(strings.Join(ar.Stubs, "\n\n"))
 			b.WriteString("\n")
-			if targetImportPath := guessImportPath(tDir); targetImportPath != "" {
-				entry := importEntry{Path: targetImportPath}
-				if ar.ImportAlias != "" {
-					entry.Alias = ar.ImportAlias
-				}
-				addImportEntry(a.imports, a.ix, sourcePath, entry)
-			}
 		}
 		if b.Len() > 0 {
 			out[sourcePath] = b.String()

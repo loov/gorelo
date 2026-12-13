@@ -1,11 +1,17 @@
 package relo
 
 import (
+	"go/token"
 	"strings"
 	"testing"
 
 	"github.com/loov/gorelo/mast"
 )
+
+func generateAliases(rrs []*resolvedRelo, targetPath string, fset *token.FileSet) aliasResult {
+	cc := compileCtx{ix: &mast.Index{Fset: fset}, imports: &importSet{byFile: make(map[string]*importChange)}}
+	return cc.generateAliases(rrs, targetPath)
+}
 
 // makeRR builds a resolvedRelo from parsed source, locating the given ident name.
 func makeRR(t *testing.T, src, identName string, kind mast.ObjectKind) *resolvedRelo {
@@ -168,11 +174,6 @@ func Send(newpkg string) error { return nil }
 		t.Errorf("stub uses shadowed package name in forwarding call:\n%s", stub)
 	}
 
-	// Should have an import alias.
-	if ar.ImportAlias == "" {
-		t.Error("expected ImportAlias to be set when param shadows package name")
-	}
-
 	// Should have a warning.
 	if len(ar.Warnings) == 0 {
 		t.Error("expected warning about shadowed package name")
@@ -202,9 +203,6 @@ func Send(msg string) error { return nil }
 
 	ar := generateAliases([]*resolvedRelo{rr}, "newpkg", fset)
 
-	if ar.ImportAlias != "" {
-		t.Errorf("expected no import alias, got %q", ar.ImportAlias)
-	}
 	if len(ar.Warnings) != 0 {
 		t.Errorf("expected no warnings, got: %v", ar.Warnings)
 	}

@@ -12,19 +12,21 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
-// aliasResult holds generated stubs and any import alias needed.
+// aliasResult holds generated stubs and warnings.
 type aliasResult struct {
 	Stubs    []string
 	Warnings Warnings
-	// ImportAlias is non-empty when a parameter name shadows targetPkgName,
-	// requiring an aliased import (e.g., _newpkg).
-	ImportAlias string
 }
 
-// hasStub reports whether a group of kind k moved cross-package keeps
-// a stub under its old name. Vars are left out; see generateAliases.
-func hasStub(k mast.ObjectKind) bool {
-	return k.HasStub() && k != mast.ObjectVar
+// Only moves that leave a source file and keep the calling convention
+// can have stubs. Include vars here so generation can warn about them.
+func (cc *compileCtx) stubCandidate(rr *resolvedRelo) bool {
+	return cc.opts.stubsEnabled() && rr.isCrossPackageMove() && !cc.fileMoveSourcePaths[rr.File.Path] &&
+		!rr.Relo.Detach && rr.Relo.MethodOf == "" && rr.Group.Kind.HasStub()
+}
+
+func (cc *compileCtx) hasStub(rr *resolvedRelo) bool {
+	return cc.stubCandidate(rr) && rr.Group.Kind != mast.ObjectVar
 }
 
 // checkGenericStubs returns an error when @stubs would leave a generic
@@ -35,8 +37,7 @@ func checkGenericStubs(cc *compileCtx) error {
 		return nil
 	}
 	for _, rr := range cc.resolved {
-		if rr.Group.Kind != mast.ObjectTypeName || !rr.isCrossPackageMove() ||
-			rr.FromFileMove != nil || rr.File.Pkg == nil || rr.File.Pkg.GoVersion == "" {
+		if rr.Group.Kind != mast.ObjectTypeName || !cc.hasStub(rr) || rr.File.Pkg == nil || rr.File.Pkg.GoVersion == "" {
 			continue
 		}
 		v := rr.File.Pkg.GoVersion
@@ -58,16 +59,26 @@ func checkGenericStubs(cc *compileCtx) error {
 }
 
 // generateAliases generates //go:fix inline stubs for cross-package moves.
-func generateAliases(rrs []*resolvedRelo, targetPkgName string, fset *token.FileSet) aliasResult {
+func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) aliasResult {
 	var result aliasResult
-	pkgQualifier := targetPkgName
-
-	// Check whether any func parameter shadows targetPkgName.
-	if funcParamShadows(rrs, targetPkgName) {
-		pkgQualifier = "_" + targetPkgName
-		result.ImportAlias = pkgQualifier
-		result.Warnings.Addf("parameter name %q shadows target package; using import alias %q in stubs",
-			targetPkgName, pkgQualifier)
+	fset := cc.ix.Fset
+	pkgQualifier := packageNameForImport(cc.ix, targetPath)
+	for _, rr := range rrs {
+		if rr.Group.Kind == mast.ObjectVar {
+			continue
+		}
+		entry := importEntry{Path: targetPath}
+		shadowed := stubParams(rrs)
+		if shadowed[pkgQualifier] {
+			entry.Alias = "_" + pkgQualifier
+		}
+		name := addImportEntryAt(cc.imports, cc.ix, rr.File.Path, entry, shadowed)
+		if shadowed[pkgQualifier] {
+			result.Warnings.Addf("parameter name %q shadows target package; using import alias %q in stubs",
+				pkgQualifier, name)
+		}
+		pkgQualifier = name
+		break
 	}
 
 	for _, rr := range rrs {
@@ -93,26 +104,25 @@ func generateAliases(rrs []*resolvedRelo, targetPkgName string, fset *token.File
 	return result
 }
 
-// funcParamShadows reports whether any func relo in rrs has a parameter
-// whose name equals targetPkgName.
-func funcParamShadows(rrs []*resolvedRelo, targetPkgName string) bool {
+// stubParams lists names in scope at a stub's forwarding call.
+func stubParams(rrs []*resolvedRelo) map[string]bool {
+	names := make(map[string]bool)
 	for _, rr := range rrs {
-		if rr.Group.Kind != mast.ObjectFunc || rr.File == nil {
-			continue
-		}
 		fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
-		if !ok || fd.Type.Params == nil {
+		if !ok {
 			continue
 		}
-		for _, field := range fd.Type.Params.List {
-			for _, name := range field.Names {
-				if name.Name == targetPkgName {
-					return true
+		for _, fields := range []*ast.FieldList{fd.Type.TypeParams, fd.Type.Params, fd.Type.Results} {
+			if fields != nil {
+				for _, field := range fields.List {
+					for _, name := range field.Names {
+						names[name.Name] = true
+					}
 				}
 			}
 		}
 	}
-	return false
+	return names
 }
 
 func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet) string {

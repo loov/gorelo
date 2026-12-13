@@ -16,30 +16,13 @@ import (
 // packages — they are accessed via receivers, not package qualifiers.
 func computeConsumerEdits(cc *compileCtx) {
 	ix, resolved := cc.ix, cc.resolved
-	movedSpans, edits, imports, opts := cc.movedSpans, cc.edits, cc.imports, cc.opts
-
-	// Groups that cannot rely on stubs: file-move groups (source file
-	// is deleted) and detach/attach groups (calling convention changes,
-	// so stubs don't provide the old access pattern), and vars, which
-	// get no stub.
-	noStubGroups := make(map[*mast.Group]bool)
-	for _, rr := range resolved {
-		if rr.FromFileMove != nil || rr.Relo.Detach || rr.Relo.MethodOf != "" || rr.Group.Kind == mast.ObjectVar {
-			noStubGroups[rr.Group] = true
-		}
-	}
-
-	// Collect cross-package moved groups and their target directories.
-	type groupInfo struct {
-		targetDir string
-	}
-	movedGroups := make(map[*mast.Group]*groupInfo)
-
+	movedSpans, edits, imports := cc.movedSpans, cc.edits, cc.imports
+	movedGroups := make(map[*mast.Group]*resolvedRelo)
 	for _, rr := range resolved {
 		if !rr.isCrossPackageMove() {
 			continue
 		}
-		movedGroups[rr.Group] = &groupInfo{targetDir: finalDir(rr)}
+		movedGroups[rr.Group] = rr
 	}
 
 	if len(movedGroups) == 0 {
@@ -66,7 +49,7 @@ func computeConsumerEdits(cc *compileCtx) {
 		// When stubs are enabled and a source file exists to hold them,
 		// consumers keep using the source package's names. File-move
 		// groups always need rewriting because the source file is deleted.
-		stubsHandled := opts.stubsEnabled() && !noStubGroups[grp]
+		stubsHandled := cc.hasStub(info)
 
 		for _, id := range grp.Idents {
 			if id.Kind != mast.IdentUse || id.File == nil {
@@ -81,7 +64,7 @@ func computeConsumerEdits(cc *compileCtx) {
 				continue
 			}
 
-			qe := cc.classifyRefFrom(info.targetDir, id.File)
+			qe := cc.classifyRefFrom(finalDir(info), id.File)
 
 			if qe.LocalRef {
 				cc.consumerRefs[id.Ident] = true

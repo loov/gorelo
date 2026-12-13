@@ -1,0 +1,22 @@
+exec gorelo apply '@stubs' 'a/a.go -> b/new.go' './a.F=H'
+grep 'b\.H\(\)' main.go
+! exists a/a.go
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+func F() int { return 1 }
+-- b/b.go --
+package b
+
+func F() int { return 2 }
+-- main.go --
+package main
+
+import "example.com/m/a"
+
+func main() { println(a.F()) }

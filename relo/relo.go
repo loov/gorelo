@@ -58,10 +58,11 @@ func (o *Options) stubsEnabled() bool { return o != nil && o.Stubs }
 // phase of a Compile run. Each field is populated progressively as
 // phases execute.
 type compileCtx struct {
-	ix      *mast.Index
-	opts    *Options
-	plan    *Plan
-	fmInfos []*fileMoveInfo
+	ix                  *mast.Index
+	opts                *Options
+	plan                *Plan
+	fmInfos             []*fileMoveInfo
+	fileMoveSourcePaths map[string]bool
 
 	resolved       []*resolvedRelo
 	spans          map[*resolvedRelo]*span
@@ -141,6 +142,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 		return nil, err
 	}
 	cc.fmInfos = fmInfos
+	cc.fileMoveSourcePaths = collectFileMoveSourcePaths(fmInfos)
 	relos = append(userRelos, expanded...)
 
 	// Phase 0-1: validate, deduplicate, synthesize.

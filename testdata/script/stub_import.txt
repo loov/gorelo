@@ -1,0 +1,34 @@
+exec gorelo apply '@stubs' './a.F -> b/new.go' './a.G -> c/new.go'
+exec go run .
+stdout '^1 3$'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+import "example.com/m/other/b"
+
+var _ = b.K
+
+func F() int { return 1 }
+func G() int { return 3 }
+-- other/b/b.go --
+package b
+
+var K int
+
+func F() int { return 2 }
+-- c/c.go --
+package custom
+-- main.go --
+package main
+
+import (
+	"fmt"
+	"example.com/m/a"
+)
+
+func main() { fmt.Println(a.F(), a.G()) }
