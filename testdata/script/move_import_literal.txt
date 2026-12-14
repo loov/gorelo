@@ -3,6 +3,7 @@ exec gorelo apply 'A -> b.go' 'B -> sub/b.go'
 
 exec gorelo apply 'Use -> b.go'
 grep 'example.com/m/pkg' b.go
+grep '^package main // keep with package$' b.go
 exec go run .
 stderr 'code'
 ! stderr 'example.com/m/pkg'
@@ -27,7 +28,7 @@ package main
 func A() {}
 func B() {}
 -- b.go --
-package main
+package main // keep with package
 
 var Doc = `code
 import (

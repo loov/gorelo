@@ -99,6 +99,16 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 		return src[:i] + "import (\n\t" + old + "\n" + add + ")" + src[j:], warnings
 	}
 	at := tf.Offset(file.Name.End())
+	// An import comment belongs to the package clause.
+	for _, group := range file.Comments {
+		if group.Pos() < file.Name.End() {
+			continue
+		}
+		if strings.Trim(src[at:tf.Offset(group.Pos())], " \t") == "" {
+			at = tf.Offset(group.List[0].End())
+		}
+		break
+	}
 	return src[:at] + "\n\nimport (\n" + add + ")" + src[at:], warnings
 }
 
