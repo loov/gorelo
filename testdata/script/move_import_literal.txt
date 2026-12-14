@@ -1,0 +1,37 @@
+exec gorelo apply 'A -> b.go' 'B -> sub/b.go'
+! grep 'example.com/m/sub' b.go
+
+exec gorelo apply 'Use -> b.go'
+grep 'example.com/m/pkg' b.go
+exec go run .
+stderr 'code'
+! stderr 'example.com/m/pkg'
+
+-- pkg/p.go --
+package pkg
+
+const Value = 1
+-- use.go --
+package main
+
+import "example.com/m/pkg"
+
+func Use() int { return pkg.Value }
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package main
+
+func A() {}
+func B() {}
+-- b.go --
+package main
+
+var Doc = `code
+import (
+)
+`
+
+func main() { println(Doc) }

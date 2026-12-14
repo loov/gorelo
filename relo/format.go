@@ -16,23 +16,21 @@ import (
 // edit. Entries should be pre-sorted by path for deterministic output.
 func addImports(src string, entries []importEntry) (string, Warnings) {
 	fset := token.NewFileSet()
-	// Parsing only serves to detect already-present imports; on error
-	// file is nil, existing stays empty, and the textual insertion
-	// below still runs. At worst a duplicate import line is added.
-	file, _ := parser.ParseFile(fset, "", src, parser.ImportsOnly)
+	file, err := parser.ParseFile(fset, "", src, parser.ImportsOnly|parser.ParseComments)
+	if err != nil {
+		return src, nil
+	}
 
 	existing := make(map[string]string)
 	aliased := make(map[importEntry]bool)
-	if file != nil {
-		for _, imp := range file.Imports {
-			p := importPath(imp)
-			alias := ""
-			if imp.Name != nil {
-				alias = imp.Name.Name
-			}
-			existing[p] = alias
-			aliased[importEntry{Path: p, Alias: alias}] = true
+	for _, imp := range file.Imports {
+		p := importPath(imp)
+		alias := ""
+		if imp.Name != nil {
+			alias = imp.Name.Name
 		}
+		existing[p] = alias
+		aliased[importEntry{Path: p, Alias: alias}] = true
 	}
 
 	var newLines []string
@@ -69,62 +67,39 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 		return src, warnings
 	}
 
-	lines := strings.Split(src, "\n")
-
-	// Look for grouped import block — insert before closing ")".
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "import (" {
-			for j := i + 1; j < len(lines); j++ {
-				if strings.TrimSpace(lines[j]) == ")" {
-					out := make([]string, 0, len(lines)+len(newLines))
-					out = append(out, lines[:j]...)
-					out = append(out, newLines...)
-					out = append(out, lines[j:]...)
-					return strings.Join(out, "\n"), warnings
-				}
+	// Only syntax positions distinguish imports from examples in comments
+	// and raw strings. Keep the cgo preamble attached to import "C".
+	tf := fset.File(file.Pos())
+	add := strings.Join(newLines, "\n") + "\n"
+	var single *ast.GenDecl
+	for _, decl := range file.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.IMPORT {
+			continue
+		}
+		if gd.Rparen.IsValid() {
+			at := tf.Offset(gd.Rparen)
+			if src[at-1] != '\n' {
+				add = "\n" + add
 			}
-			out := make([]string, 0, len(lines)+len(newLines))
-			out = append(out, lines[:i+1]...)
-			out = append(out, newLines...)
-			out = append(out, lines[i+1:]...)
-			return strings.Join(out, "\n"), warnings
+			return src[:at] + add + src[at:], warnings
+		}
+		if single == nil && importPath(gd.Specs[0].(*ast.ImportSpec)) != "C" {
+			single = gd
 		}
 	}
-
-	// Look for single-line import — convert to grouped block. The cgo
-	// pseudo-import must stay a separate declaration right after its
-	// preamble comment, so it is never converted.
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "import ") && !strings.HasPrefix(trimmed, "import (") && trimmed != `import "C"` {
-			existingImport := "\t" + strings.TrimPrefix(trimmed, "import ")
-			out := make([]string, 0, len(lines)+len(newLines)+3)
-			out = append(out, lines[:i]...)
-			out = append(out, "import (")
-			out = append(out, existingImport)
-			out = append(out, newLines...)
-			out = append(out, ")")
-			out = append(out, lines[i+1:]...)
-			return strings.Join(out, "\n"), warnings
+	if single != nil {
+		imp := single.Specs[0].(*ast.ImportSpec)
+		end := imp.End()
+		if imp.Comment != nil {
+			end = imp.Comment.End()
 		}
+		i, j := tf.Offset(single.Pos()), tf.Offset(end)
+		old := strings.TrimSpace(src[i+len("import") : j])
+		return src[:i] + "import (\n\t" + old + "\n" + add + ")" + src[j:], warnings
 	}
-
-	// No import — add after package clause.
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "package ") {
-			out := make([]string, 0, len(lines)+len(newLines)+4)
-			out = append(out, lines[:i+1]...)
-			out = append(out, "")
-			out = append(out, "import (")
-			out = append(out, newLines...)
-			out = append(out, ")")
-			out = append(out, lines[i+1:]...)
-			return strings.Join(out, "\n"), warnings
-		}
-	}
-
-	return src, warnings
+	at := tf.Offset(file.Name.End())
+	return src[:at] + "\n\nimport (\n" + add + ")" + src[at:], warnings
 }
 
 // importPruning tells removeUnusedImportsText which imports it may
