@@ -24,7 +24,7 @@ func computeDetachEdits(cc *compileCtx) error {
 		var err error
 		switch {
 		case rr.Relo.Detach:
-			err = detachMethod(cc.ix, rr, cc.reloByGroup, cc.edits, cc.imports)
+			err = detachMethod(cc, rr)
 		case rr.Relo.MethodOf != "":
 			err = attachMethod(cc.ix, rr, cc.reloByGroup, cc.edits)
 		}
@@ -36,7 +36,8 @@ func computeDetachEdits(cc *compileCtx) error {
 }
 
 // detachMethod converts a method to a standalone function.
-func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]*resolvedRelo, edits *ed.Plan, imports *importSet) error {
+func detachMethod(cc *compileCtx, rr *resolvedRelo) error {
+	ix, reloByGroup, edits, imports := cc.ix, cc.reloByGroup, cc.edits, cc.imports
 	if rr.File == nil {
 		return nil
 	}
@@ -66,7 +67,7 @@ func detachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]
 		}
 	}
 
-	return detachCallSites(ix, rr, fd, edits, imports)
+	return detachCallSites(cc, rr, fd)
 }
 
 // detachedReceiverImportPath returns the import path the detached
@@ -283,7 +284,8 @@ func detachRecvParamForTarget(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl
 // cross-package detaches computeConsumerEdits does. The ident region
 // rename is handled by computeRenames. A method value has no call to
 // take the receiver argument, and is refused.
-func detachCallSites(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, edits *ed.Plan, imports *importSet) error {
+func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
+	ix, edits, imports := cc.ix, cc.edits, cc.imports
 	var srcImportPath string
 	if !rr.isCrossPackageMove() && rr.File != nil {
 		srcImportPath = guessImportPath(rr.SourceDir)
@@ -328,7 +330,7 @@ func detachCallSites(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, edits *
 		// For same-package detaches, add the source package qualifier
 		// at cross-package call sites.
 		if srcImportPath != "" && id.File.Pkg != rr.File.Pkg {
-			site := siteNames(ix, id.File.Syntax, id.Ident.Pos())
+			site := cc.siteNames(id.File.Syntax, id.Ident.Pos())
 			name := addImportEntryAt(imports, ix, filePath, importEntry{Path: srcImportPath}, site)
 			emitEdit(edits, filePath, selStart, selStart, name+".", "detach-callsite-pkg-qualifier")
 		}

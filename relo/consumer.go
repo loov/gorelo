@@ -85,7 +85,7 @@ func computeConsumerEdits(cc *compileCtx) {
 			// A file that dot-imports the destination refers to the
 			// moved declaration unqualified.
 			if qe.ImportPath != "" && dotImports(id.File.Syntax, qe.ImportPath) &&
-				!inLocalScope(id.File.Syntax, cc.reloByGroup[grp].TargetName, id.Ident.Pos()) {
+				!cc.inLocalScope(id.File.Syntax, cc.reloByGroup[grp].TargetName, id.Ident.Pos()) {
 				if qualified {
 					qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
 					emitEdit(edits, filePath, qualOff, identOff, "", "consumer-qualifier")
@@ -97,7 +97,7 @@ func computeConsumerEdits(cc *compileCtx) {
 			// qualifier comes from the registered import.
 			qualifier := qe.Qualifier
 			if qe.ImportPath != "" {
-				site := siteNames(ix, id.File.Syntax, id.Ident.Pos())
+				site := cc.siteNames(id.File.Syntax, id.Ident.Pos())
 				qualifier = addImportEntryAt(imports, ix, filePath, importEntry{Path: qe.ImportPath}, site)
 			}
 			if !qualified {
@@ -132,8 +132,8 @@ func dotImports(file *ast.File, impPath string) bool {
 
 // inLocalScope reports whether a function-local declaration of name is
 // in scope at pos.
-func inLocalScope(file *ast.File, name string, pos token.Pos) bool {
-	for _, r := range localScopes(file, name, nil) {
+func (cc *compileCtx) inLocalScope(file *ast.File, name string, pos token.Pos) bool {
+	for _, r := range localScopes(file, name, cc.localNames) {
 		if pos >= r.start && pos < r.end {
 			return true
 		}

@@ -1,0 +1,12 @@
+exec gorelo check X=Y F.x=X
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+var X = 2
+
+func F(x int) int { return X + x }

@@ -1,0 +1,22 @@
+exec go run .
+stderr '^11$'
+exec gorelo apply './a.V -> b/b.go' Read.x=b
+exec go run .
+stderr '^11$'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a/a.go --
+package a
+
+var V = 9
+-- main.go --
+package main
+
+import "example.com/m/a"
+
+func Read(x struct{ V int }) int { return x.V + a.V }
+func Keep() int                  { return a.V }
+func main()                      { println(Read(struct{ V int }{2})) }

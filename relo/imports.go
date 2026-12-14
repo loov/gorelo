@@ -205,11 +205,16 @@ func (ic *importChange) localNameOf(impPath string, shadowed map[string]bool) (s
 // siteNames returns the names declared or referenced in the top-level
 // declaration of file that contains pos. An import used at pos must
 // not be known by any of them.
-func siteNames(ix *mast.Index, file *ast.File, pos token.Pos) map[string]bool {
+func (cc *compileCtx) siteNames(file *ast.File, pos token.Pos) map[string]bool {
 	names := make(map[string]bool)
 	for _, decl := range file.Decls {
 		if decl.Pos() <= pos && pos < decl.End() {
-			reserveNamesInRange(names, ix, file, decl.Pos(), decl.End())
+			reserveNamesInRange(names, cc.ix, file, decl.Pos(), decl.End())
+			for id, name := range cc.localNames {
+				if decl.Pos() <= id.Pos() && id.Pos() < decl.End() {
+					names[name] = true
+				}
+			}
 			break
 		}
 	}
