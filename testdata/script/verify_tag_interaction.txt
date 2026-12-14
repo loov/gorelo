@@ -3,6 +3,11 @@ exec go test -tags=one,two .
 stderr 'missing method M'
 stderr '-tags=one,two'
 
+# Inherited tags must not hide the untagged configuration.
+env GOFLAGS=-tags=one,two
+! exec gorelo check U.Default=N
+stderr 'missing method Default'
+
 cp more.txt more.go
 ! exec gorelo check V.M=N
 stderr 'cannot verify all combinations of 7 custom build tags'
@@ -20,11 +25,18 @@ package p
 
 type U struct{}
 
-func (U) M() {}
+func (U) M()       {}
+func (U) Default() {}
 
 type V struct{}
 
 func (V) M() {}
+-- default.go --
+//go:build !one && !two
+
+package p
+
+var _ interface{ Default() } = U{}
 -- b.go --
 //go:build one
 

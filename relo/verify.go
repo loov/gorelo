@@ -278,8 +278,8 @@ func (c buildConfig) env() []string {
 	if !c.cgo {
 		env = append(env, "CGO_ENABLED=0")
 	}
-	if len(c.tags) > 0 {
-		env = append(env, "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags="+strings.Join(c.tags, ",")))
+	if flags := os.Getenv("GOFLAGS"); len(c.tags) > 0 || strings.Contains(flags, "-tags") {
+		env = append(env, "GOFLAGS="+strings.TrimSpace(flags+" -tags="+strings.Join(c.tags, ",")))
 	}
 	return env
 }
@@ -348,6 +348,10 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 		targets = append(targets, sortedKeys(validPlatform)...)
 	}
 	var configs []buildConfig
+	if strings.Contains(os.Getenv("GOFLAGS"), "-tags") {
+		// Check the user's build in addition to the explicit empty tag set.
+		configs = append(configs, buildConfig{})
+	}
 	selections := make(map[string]bool)
 	tags := sortedKeys(custom)
 	for _, target := range targets {
