@@ -63,28 +63,7 @@ func compatibleTarget(name string, src *mast.File, target, tag string) error {
 // detectConflicts checks for naming and movement conflicts (phase 5).
 func detectConflicts(cc *compileCtx) error {
 	ix, resolved, spans := cc.ix, cc.resolved, cc.spans
-	resolvedGroups, plan := cc.resolvedGroups, cc.plan
-	// Check movement conflicts: same group moved to two different targets.
-	// Use a composite key of (group, source file path) so that declarations
-	// from non-overlapping build constraints can target different files.
-	type moveKey struct {
-		group *mast.Group
-		file  string // source file path, non-empty for build-constrained files
-	}
-	targetsByKey := make(map[moveKey]string)
-	for _, rr := range resolved {
-		mk := moveKey{group: rr.Group}
-		if rr.File != nil && rr.File.BuildTag != "" {
-			mk.file = rr.File.Path
-		}
-		if existing, ok := targetsByKey[mk]; ok {
-			if existing != rr.TargetFile {
-				return fmt.Errorf("conflicting moves: %q targeted to both %q and %q",
-					rr.Group.Name, existing, rr.TargetFile)
-			}
-		}
-		targetsByKey[mk] = rr.TargetFile
-	}
+	plan := cc.plan
 
 	// Check naming conflicts in target packages.
 	// Build a map of names being placed into each target directory.
@@ -242,7 +221,7 @@ func detectConflicts(cc *compileCtx) error {
 
 	// Warn about cross-package moves referencing unexported symbols or
 	// symbols in package main that stay behind.
-	checkCrossPkgRefs(ix, resolved, spans, resolvedGroups, plan)
+	checkCrossPkgRefs(ix, resolved, spans, cc.targetNames, plan)
 
 	return nil
 }
@@ -250,7 +229,7 @@ func detectConflicts(cc *compileCtx) error {
 // checkCrossPkgRefs warns when a declaration being moved cross-package
 // references unexported package-scope symbols or symbols in package main
 // that are not part of the move set.
-func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*resolvedRelo]*span, resolvedGroups map[*mast.Group]bool, plan *Plan) {
+func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*resolvedRelo]*span, targetNames map[*mast.Group]string, plan *Plan) {
 	for _, rr := range resolved {
 		if !rr.isCrossPackageMove() {
 			continue
@@ -275,7 +254,7 @@ func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*reso
 				return
 			}
 			grp := ix.Group(ident)
-			if grp == nil || warned[grp] || resolvedGroups[grp] {
+			if grp == nil || warned[grp] || targetNames[grp] != "" {
 				return
 			}
 			// Only check package-scope symbols in the source package.
@@ -446,7 +425,7 @@ func reordersInit(cc *compileCtx, rr *resolvedRelo) bool {
 				continue
 			}
 			target := file.Path
-			if other := cc.reloByGroup[cc.ix.Group(fd.Name)]; other != nil {
+			if other := cc.byDef[definition{cc.ix.Group(fd.Name), file}]; other != nil {
 				if other.TargetName != "init" || other.isCrossPackageMove() || isRemoval(other) || other.TargetFile == rr.TargetFile {
 					continue
 				}
@@ -597,10 +576,7 @@ func checkMemberCollisions(cc *compileCtx) error {
 			if grp == rr.Group {
 				continue
 			}
-			name := id.Name
-			if other := cc.reloByGroup[grp]; grp != nil && other != nil {
-				name = other.TargetName
-			}
+			name := memberName(cc, id)
 			if name == rr.TargetName {
 				label := typeName
 				if label == "" {
@@ -705,7 +681,7 @@ func checkInterfaceMethodRenames(cc *compileCtx) error {
 			if found < len(need) || match == nil {
 				continue
 			}
-			if other := cc.reloByGroup[cc.ix.Group(match)]; other != nil && other.TargetName == rr.TargetName {
+			if memberName(cc, match) == rr.TargetName {
 				continue
 			}
 			impls = append(impls, key)
@@ -786,10 +762,7 @@ func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, o
 
 // memberName returns the name a member ident has after the run.
 func memberName(cc *compileCtx, id *ast.Ident) string {
-	if other := cc.reloByGroup[cc.ix.Group(id)]; other != nil {
-		return other.TargetName
-	}
-	return id.Name
+	return cmp.Or(cc.targetNames[cc.ix.Group(id)], id.Name)
 }
 
 // findTypeGroup returns the group of the type named name declared in pkg.
@@ -1152,7 +1125,7 @@ func checkLocalCaptures(cc *compileCtx) error {
 		if id.Kind != mast.IdentUse || id.File == nil || !grp.IsPackageScope() {
 			return nil
 		}
-		rr := cc.reloByGroup[grp]
+		rr := cc.relocationFor(grp, id.File)
 		kind := grp.Kind
 		if rr != nil {
 			kind = rr.targetKind()
@@ -1166,9 +1139,9 @@ func checkLocalCaptures(cc *compileCtx) error {
 		if def == nil || def.File == nil {
 			return nil
 		}
-		name, groupDir := grp.Name, filepath.Dir(def.File.Path)
+		name, groupDir := cmp.Or(cc.targetNames[grp], grp.Name), filepath.Dir(def.File.Path)
 		if rr != nil {
-			name, groupDir = rr.TargetName, rr.TargetDir
+			groupDir = rr.TargetDir
 		}
 		obsFile, moved := observer(id)
 		// An unqualified use from another package goes through a dot
@@ -1232,7 +1205,7 @@ func checkLocalCaptures(cc *compileCtx) error {
 				return
 			}
 			grp := ix.Group(ident)
-			if grp == nil || cc.reloByGroup[grp] != nil {
+			if grp == nil || cc.targetNames[grp] != "" {
 				return
 			}
 			if id := grp.FindIdent(ident, mast.IdentUse); id != nil {

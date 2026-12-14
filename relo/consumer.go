@@ -18,12 +18,12 @@ import (
 func computeConsumerEdits(cc *compileCtx) {
 	ix, resolved := cc.ix, cc.resolved
 	movedSpans, edits, imports := cc.movedSpans, cc.edits, cc.imports
-	movedGroups := make(map[*mast.Group]*resolvedRelo)
+	movedGroups := make(map[*mast.Group]bool)
 	for _, rr := range resolved {
 		if !rr.isCrossPackageMove() {
 			continue
 		}
-		movedGroups[rr.Group] = rr
+		movedGroups[rr.Group] = true
 	}
 
 	if len(movedGroups) == 0 {
@@ -46,12 +46,6 @@ func computeConsumerEdits(cc *compileCtx) {
 	})
 
 	for _, grp := range sortedGroups {
-		info := movedGroups[grp]
-		// When stubs are enabled and a source file exists to hold them,
-		// consumers keep using the source package's names. File-move
-		// groups always need rewriting because the source file is deleted.
-		stubsHandled := cc.hasStub(info)
-
 		for _, id := range grp.Idents {
 			if id.Kind != mast.IdentUse || id.File == nil {
 				continue
@@ -65,6 +59,10 @@ func computeConsumerEdits(cc *compileCtx) {
 				continue
 			}
 
+			info := cc.relocationFor(grp, id.File)
+			if info == nil || !info.isCrossPackageMove() {
+				continue
+			}
 			qe := cc.classifyRefFrom(finalDir(info), id.File)
 
 			if qe.LocalRef {
@@ -78,7 +76,7 @@ func computeConsumerEdits(cc *compileCtx) {
 			}
 
 			// External reference — stubs handle the rewrite for these groups.
-			if stubsHandled || info.targetKind().TravelsWithType() {
+			if cc.hasStub(info) || info.targetKind().TravelsWithType() {
 				continue
 			}
 
@@ -86,7 +84,7 @@ func computeConsumerEdits(cc *compileCtx) {
 			// A file that dot-imports the destination refers to the
 			// moved declaration unqualified.
 			if qe.ImportPath != "" && dotImports(id.File.Syntax, qe.ImportPath) &&
-				!cc.inLocalScope(id.File.Syntax, cc.reloByGroup[grp].TargetName, id.Ident.Pos()) {
+				!cc.inLocalScope(id.File.Syntax, info.TargetName, id.Ident.Pos()) {
 				if qualified {
 					qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
 					emitEdit(edits, filePath, qualOff, identOff, "", "consumer-qualifier")

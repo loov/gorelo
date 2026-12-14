@@ -306,7 +306,7 @@ func TestDetectConflicts_InterReloCollision(t *testing.T) {
 		testResolvedRelo(grpB, "/tmp/target/other.go", "Foo", fileB),
 	}
 
-	err := detectConflicts(&compileCtx{ix: ix, resolved: resolved, resolvedGroups: buildResolvedGroups(resolved), plan: plan})
+	err := detectConflicts(&compileCtx{ix: ix, resolved: resolved, plan: plan})
 	if !errContains(err, "name collision") {
 		t.Fatalf("expected 'name collision' error for inter-relo collision, got: %v", err)
 	}
@@ -332,7 +332,7 @@ func TestDetectConflicts_InterReloCollision_NonOverlappingConstraints(t *testing
 		testResolvedRelo(grpB, "/tmp/target/other.go", "Foo", fileB),
 	}
 
-	err := detectConflicts(&compileCtx{ix: ix, resolved: resolved, resolvedGroups: buildResolvedGroups(resolved), plan: plan})
+	err := detectConflicts(&compileCtx{ix: ix, resolved: resolved, plan: plan})
 	if err != nil {
 		t.Fatalf("expected no error for non-overlapping constraints, got: %v", err)
 	}

@@ -135,8 +135,10 @@ func capturedRef(cc *compileCtx, file *ast.File, grp *mast.Group, name string, s
 				return true
 			}
 			g := cc.ix.Group(n)
-			if rr := cc.reloByGroup[g]; rr != nil && rr.TargetName != name && !cc.hasStub(rr) {
-				return true
+			if target := cc.targetNames[g]; target != "" && target != name {
+				if rr := cc.relocationFor(g, grp.DefIdent().File); rr == nil || !cc.hasStub(rr) {
+					return true
+				}
 			}
 			if g == grp {
 				return true

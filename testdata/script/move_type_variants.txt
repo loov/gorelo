@@ -1,0 +1,32 @@
+cp a_linux.go linux.txt
+cp a_windows.go windows.txt
+exec gorelo apply 'a_linux.go:T -> b_linux.go' 'a_windows.go:T -> b_windows.go'
+! exists a_linux.go
+! exists a_windows.go
+grep 'func .* M' b_linux.go
+grep 'func .* M' b_windows.go
+
+mv b_linux.go want_linux.txt
+mv b_windows.go want_windows.txt
+cp linux.txt a_linux.go
+cp windows.txt a_windows.go
+exec gorelo apply 'a_windows.go:T -> b_windows.go' 'a_linux.go:T -> b_linux.go'
+cmp b_linux.go want_linux.txt
+cmp b_windows.go want_windows.txt
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a_linux.go --
+package p
+
+type T int
+
+func (T) M() int { return 1 }
+-- a_windows.go --
+package p
+
+type T float64
+
+func (T) M() int { return 2 }

@@ -9,6 +9,11 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
+func resolveTest(ix *mast.Index, plan *Plan, relos []Relo) ([]*resolvedRelo, error) {
+	cc := compileCtx{ix: ix, plan: plan}
+	return cc.resolve(relos)
+}
+
 func TestReceiverTypeName(t *testing.T) {
 	t.Parallel()
 
@@ -146,7 +151,7 @@ func TestResolve_RejectsUntrackedIdent(t *testing.T) {
 	// Create a fake ident not in the index.
 	fakeIdent := &ast.Ident{Name: "NotInIndex"}
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: fakeIdent}}, nil, plan)
+	_, err := resolveTest(ix, plan, []Relo{{Ident: fakeIdent}})
 	if !errContains(err, "not tracked") {
 		t.Fatalf("expected 'not tracked' error, got: %v", err)
 	}
@@ -167,7 +172,7 @@ func TestResolve_RejectsFieldMove(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: fieldIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "target.go")}}, nil, plan)
+	_, err := resolveTest(ix, plan, []Relo{{Ident: fieldIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "target.go")}})
 	if !errContains(err, "cannot be moved") {
 		t.Fatalf("expected 'cannot be moved' error, got: %v", err)
 	}
@@ -187,7 +192,7 @@ func TestResolve_FieldRenameAllowed(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	resolved, err := resolve(ix, []Relo{{Ident: fieldIdent, Rename: "G"}}, nil, plan)
+	resolved, err := resolveTest(ix, plan, []Relo{{Ident: fieldIdent, Rename: "G"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +224,7 @@ func TestResolve_DeduplicateByGroup(t *testing.T) {
 		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "target.go")},
 		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "target.go")},
 	}
-	resolved, err := resolve(ix, relos, nil, plan)
+	resolved, err := resolveTest(ix, plan, relos)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +249,10 @@ func TestResolve_ConstructorWarning(t *testing.T) {
 
 	pkgDir := filepath.Dir(ix.Pkgs[0].Files[0].Path)
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{
+	_, err := resolveTest(ix, plan, []Relo{{
 		Ident:  typeIdent,
 		MoveTo: filepath.Join(pkgDir, "target.go"),
-	}}, nil, plan)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,10 +278,10 @@ func TestResolve_MethodAutoSynthesis(t *testing.T) {
 
 	pkgDir := filepath.Dir(ix.Pkgs[0].Files[0].Path)
 	plan := &Plan{}
-	resolved, err := resolve(ix, []Relo{{
+	resolved, err := resolveTest(ix, plan, []Relo{{
 		Ident:  typeIdent,
 		MoveTo: filepath.Join(pkgDir, "target.go"),
-	}}, nil, plan)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +326,7 @@ func TestResolve_ConflictingExplicitRelos(t *testing.T) {
 		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "a.go")},
 		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "b.go")},
 	}
-	_, err := resolve(ix, relos, nil, plan)
+	_, err := resolveTest(ix, plan, relos)
 	if !errContains(err, "conflicting relos") {
 		t.Fatalf("expected 'conflicting relos' error, got: %v", err)
 	}
@@ -354,7 +359,7 @@ func TestResolve_InvalidRenameTarget(t *testing.T) {
 			t.Parallel()
 
 			plan := &Plan{}
-			_, err := resolve(ix, []Relo{{Ident: varIdent, Rename: tt.rename}}, nil, plan)
+			_, err := resolveTest(ix, plan, []Relo{{Ident: varIdent, Rename: tt.rename}})
 			if !errContains(err, "not a valid Go identifier") {
 				t.Errorf("expected 'not a valid Go identifier' error, got: %v", err)
 			}
@@ -390,7 +395,7 @@ func TestResolve_ValidRenameTarget(t *testing.T) {
 			t.Parallel()
 
 			plan := &Plan{}
-			_, err := resolve(ix, []Relo{{Ident: varIdent, Rename: tt.rename}}, nil, plan)
+			_, err := resolveTest(ix, plan, []Relo{{Ident: varIdent, Rename: tt.rename}})
 			if err != nil {
 				t.Errorf("unexpected error: %v", err)
 			}
@@ -407,7 +412,7 @@ func TestResolve_NilIdent(t *testing.T) {
 	})
 
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: nil}}, nil, plan)
+	_, err := resolveTest(ix, plan, []Relo{{Ident: nil}})
 	if !errContains(err, "nil Ident") {
 		t.Fatalf("expected 'nil Ident' error, got: %v", err)
 	}
@@ -428,7 +433,7 @@ func TestResolve_RenameInitWarning(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: initIdent, Rename: "Setup"}}, nil, plan)
+	_, err := resolveTest(ix, plan, []Relo{{Ident: initIdent, Rename: "Setup"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +457,7 @@ func TestResolve_RenameToInitWarning(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: ident, Rename: "init"}}, nil, plan)
+	_, err := resolveTest(ix, plan, []Relo{{Ident: ident, Rename: "init"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +481,7 @@ func TestResolve_RenameMainWarning(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: mainIdent, Rename: "Run"}}, nil, plan)
+	_, err := resolveTest(ix, plan, []Relo{{Ident: mainIdent, Rename: "Run"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +505,7 @@ func TestResolve_RenameToMainWarning(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	_, err := resolve(ix, []Relo{{Ident: ident, Rename: "main"}}, nil, plan)
+	_, err := resolveTest(ix, plan, []Relo{{Ident: ident, Rename: "main"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,10 +532,10 @@ func TestResolve_SynthesizedUnexportedMethodCrossPackage(t *testing.T) {
 
 	// Move cross-package (different directory).
 	plan := &Plan{}
-	resolved, err := resolve(ix, []Relo{{
+	resolved, err := resolveTest(ix, plan, []Relo{{
 		Ident:  typeIdent,
 		MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "otherpkg/target.go"),
-	}}, nil, plan)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,10 +571,10 @@ func TestResolve_SynthesizedUnexportedMethodNoExternalUse(t *testing.T) {
 	}
 
 	plan := &Plan{}
-	resolved, err := resolve(ix, []Relo{{
+	resolved, err := resolveTest(ix, plan, []Relo{{
 		Ident:  typeIdent,
 		MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "otherpkg/target.go"),
-	}}, nil, plan)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -608,7 +613,7 @@ func TestResolve_UnexportedSamePackageMove(t *testing.T) {
 	target := filepath.Join(pkgDir, "target.go")
 
 	plan := &Plan{}
-	resolved, err := resolve(ix, []Relo{{Ident: varIdent, MoveTo: target}}, nil, plan)
+	resolved, err := resolveTest(ix, plan, []Relo{{Ident: varIdent, MoveTo: target}})
 	if err != nil {
 		t.Fatalf("unexported same-package move should succeed, got: %v", err)
 	}

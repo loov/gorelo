@@ -64,14 +64,14 @@ type compileCtx struct {
 	fmInfos             []*fileMoveInfo
 	fileMoveSourcePaths map[string]bool
 
-	resolved       []*resolvedRelo
-	spans          map[*resolvedRelo]*span
-	edits          *ed.Plan
-	imports        *importSet
-	localNames     map[*ast.Ident]string
-	resolvedGroups map[*mast.Group]bool
-	movedSpans     movedSpanIndex
-	reloByGroup    map[*mast.Group]*resolvedRelo
+	resolved    []*resolvedRelo
+	spans       map[*resolvedRelo]*span
+	edits       *ed.Plan
+	imports     *importSet
+	localNames  map[*ast.Ident]string
+	targetNames map[*mast.Group]string
+	movedSpans  movedSpanIndex
+	byDef       map[definition]*resolvedRelo
 
 	// consumerRefs holds the consumer idents whose references
 	// computeConsumerEdits redirected to the moved symbol's new
@@ -146,7 +146,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	relos = append(userRelos, expanded...)
 
 	// Phase 0-1: validate, deduplicate, synthesize.
-	resolved, err := resolve(ix, relos, fmInfos, cc.plan)
+	resolved, err := cc.resolve(relos)
 	if err != nil {
 		return nil, err
 	}
@@ -180,8 +180,6 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	if err := checkConstraints(cc); err != nil {
 		return nil, err
 	}
-	cc.resolvedGroups = buildResolvedGroups(cc.resolved)
-	cc.reloByGroup = buildReloByGroup(cc.resolved)
 	if err := detectConflicts(cc); err != nil {
 		return nil, err
 	}

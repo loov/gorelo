@@ -20,18 +20,10 @@ import (
 func computeRenames(cc *compileCtx) {
 	ix, resolved := cc.ix, cc.resolved
 	movedSpans, plan, edits := cc.movedSpans, cc.plan, cc.edits
-	renamedGroups := make(map[*mast.Group]string)
-
-	// Only callers outside the destination can keep using the stub.
-	stubGroups := make(map[*mast.Group]*resolvedRelo)
-
-	for _, rr := range resolved {
-		if rr.TargetName != rr.Group.Name {
-			renamedGroups[rr.Group] = rr.TargetName
-		}
-
-		if cc.hasStub(rr) {
-			stubGroups[rr.Group] = rr
+	renamedGroups := make(map[*mast.Group]*mast.Group)
+	for grp, name := range cc.targetNames {
+		if name != grp.Name {
+			renamedGroups[grp] = grp
 		}
 	}
 
@@ -52,21 +44,21 @@ func computeRenames(cc *compileCtx) {
 				"renaming type %q to %q will also change embedded field names, which may affect serialization and reflection",
 				rr.Group.Name, rr.TargetName)
 			for _, fgrp := range ix.EmbeddedFieldGroups(rr.Group) {
-				renamedGroups[fgrp] = rr.TargetName
-				if stubGroups[rr.Group] != nil {
-					stubGroups[fgrp] = rr
-				}
+				renamedGroups[fgrp] = rr.Group
 			}
 		}
 	}
 
-	for grp, newName := range renamedGroups {
+	for grp, owner := range renamedGroups {
+		newName := cc.targetNames[owner]
 		for _, id := range grp.Idents {
 			if id.File == nil {
 				continue
 			}
-			if stub := stubGroups[grp]; stub != nil && !cc.classifyRefFrom(stub.TargetDir, id.File).LocalRef {
-				continue
+			if cc.opts.stubsEnabled() {
+				if stub := cc.relocationFor(owner, id.File); stub != nil && cc.hasStub(stub) && !cc.classifyRefFrom(stub.TargetDir, id.File).LocalRef {
+					continue
+				}
 			}
 
 			off := ix.Fset.Position(id.Ident.Pos()).Offset
@@ -146,11 +138,11 @@ func enclosingField(file *ast.File, name *ast.Ident) *ast.Field {
 // spanRewriter holds precomputed state for rewriting qualifiers and
 // ident references within a moved span.
 type spanRewriter struct {
-	ix             *mast.Index
-	rr             *resolvedRelo
-	s              *span
-	resolvedGroups map[*mast.Group]bool
-	imports        *importSet
+	ix          *mast.Index
+	rr          *resolvedRelo
+	s           *span
+	targetNames map[*mast.Group]string
+	imports     *importSet
 
 	targetPath       string
 	targetImportPath string
@@ -198,7 +190,7 @@ func (a *groupAction) qualifiedName(sw *spanRewriter) string {
 // destination imports. The returned spanRewriter is ready for the
 // single-pass rewrite walk in rewriteSpanQualifiers.
 func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
-	ix, resolved, resolvedGroups, imports := cc.ix, cc.resolved, cc.resolvedGroups, cc.imports
+	ix, resolved, targetNames, imports := cc.ix, cc.resolved, cc.targetNames, cc.imports
 	targetPath := rr.TargetFile
 	targetDir := filepath.Dir(targetPath)
 
@@ -206,7 +198,7 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 		ix:               ix,
 		rr:               rr,
 		s:                s,
-		resolvedGroups:   resolvedGroups,
+		targetNames:      targetNames,
 		imports:          imports,
 		targetPath:       targetPath,
 		targetImportPath: cc.cachedImportPath(targetDir),
@@ -222,17 +214,20 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 	reserveNamesInRange(sw.site, ix, rr.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End))
 
 	// Build per-group action lookup.
-	for _, r := range resolved {
-		rDir := filepath.Dir(r.TargetFile)
-		if r.targetKind().TravelsWithType() {
-			sw.actions[r.Group] = &groupAction{targetName: r.TargetName, ref: qualifyEdit{LocalRef: true}}
-			continue
+	for grp, name := range targetNames {
+		kind := grp.Kind
+		dir := filepath.Dir(grp.DefIdent().File.Path)
+		if r := cc.relocationFor(grp, rr.File); r != nil {
+			kind, dir = r.targetKind(), r.TargetDir
 		}
-		ref := cc.classifyRef(rDir, targetDir)
-		if !ref.LocalRef && ref.ImportPath == "" {
-			continue
+		ref := qualifyEdit{LocalRef: true}
+		if !kind.TravelsWithType() {
+			ref = cc.classifyRef(dir, targetDir)
+			if !ref.LocalRef && ref.ImportPath == "" {
+				continue
+			}
 		}
-		sw.actions[r.Group] = &groupAction{targetName: r.TargetName, ref: ref}
+		sw.actions[grp] = &groupAction{targetName: name, ref: ref}
 	}
 
 	// Propagate type renames to embedded field groups.
@@ -449,7 +444,7 @@ func rewriteSpanQualifiers(cc *compileCtx, rr *resolvedRelo, s *span, origin str
 
 		// Cross-pkg extraction: bare reference to a non-moved
 		// package-scope source-pkg symbol must be qualified.
-		if !sw.isCrossPkg || sw.srcImportPath == "" || sw.resolvedGroups[grp] ||
+		if !sw.isCrossPkg || sw.srcImportPath == "" || sw.targetNames[grp] != "" ||
 			grp.Kind.TravelsWithType() || !grp.IsPackageScope() {
 			return true
 		}

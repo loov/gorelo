@@ -76,9 +76,10 @@ func (rr *resolvedRelo) isCrossPackageMove() bool {
 // rename-target identifier validity, dedup. Checks that depend on the
 // full resolved set (e.g. unexported cross-package moves riding along
 // with a file move) live in validate.go and run after resolve returns.
-func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) ([]*resolvedRelo, error) {
+func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
+	ix, plan := cc.ix, cc.plan
 	// Phase 0: validate each relo.
-	seen := make(map[seenKey]*resolvedRelo)
+	seen := make(map[definition]*resolvedRelo)
 	var resolved []*resolvedRelo
 	renames := make(map[*mast.Group]string)
 
@@ -127,16 +128,7 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 			return nil, fmt.Errorf("rename target %q is not a valid Go identifier", r.Rename)
 		}
 
-		// Compute the seen key. Normally we deduplicate by group alone,
-		// but when the definition comes from a build-constrained file, we
-		// include the file path so that same-name declarations from
-		// non-overlapping build tags can coexist.
-		sk := seenKey{Group: grp}
-		if defIdent.File != nil && defIdent.File.BuildTag != "" {
-			sk.File = defIdent.File.Path
-		}
-
-		// Deduplicate by group (+ optional file).
+		sk := definition{grp, defIdent.File}
 		if existing, ok := seen[sk]; ok {
 			// Two explicit relos for the same key: error if they conflict.
 			// Normalize newTarget the same way TargetFile is set below
@@ -210,50 +202,46 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 		resolved = append(resolved, rr)
 	}
 
+	tagFileMoves(resolved, cc.fmInfos)
+	resolved = synthesize(ix, resolved, seen, plan)
+
+	// Include synthesized methods when propagating each group's final name.
+	for _, rr := range resolved {
+		if rr.TargetName != rr.Group.Name && renames[rr.Group] == "" {
+			renames[rr.Group] = rr.TargetName
+		}
+	}
 	for _, rr := range resolved {
 		if name := renames[rr.Group]; name != "" {
 			rr.TargetName = name
+		} else {
+			renames[rr.Group] = rr.Group.Name
 		}
 	}
-
-	// Phase 1: synthesize additional relos.
-	tagFileMoves(resolved, fmInfos)
-	resolved = synthesize(ix, resolved, seen, plan)
-
+	cc.targetNames, cc.byDef = renames, seen
 	return resolved, nil
 }
 
-// seenKey is used by resolve and synthesize to deduplicate resolved relos.
-// When File is empty, it matches any entry for the same Group. When File
-// is set (for build-constrained definitions), entries from different files
-// can coexist independently.
-type seenKey struct {
-	Group *mast.Group
-	File  string
+// Only the name is shared across variants. Each definition can move independently.
+type definition struct {
+	group *mast.Group
+	file  *mast.File
 }
 
 // synthesize adds methods for moved types and generates warnings.
-func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*resolvedRelo, plan *Plan) []*resolvedRelo {
-	// Collect moved type names for method synthesis and warnings.
-	movedTypes := make(map[string]*resolvedRelo) // "pkg.TypeName" -> relo
-	movedNames := make(map[string]*resolvedRelo) // "pkg.Name" -> relo
-
-	for _, rr := range resolved {
-		key := rr.Group.Pkg + "." + rr.Group.Name
-		movedNames[key] = rr
-		if rr.Group.Kind == mast.ObjectTypeName {
-			movedTypes[key] = rr
-		}
-	}
-
-	// For each moved type, find and auto-add its methods.
-	// Methods must be in the same package as the receiver type.
+func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*resolvedRelo, plan *Plan) []*resolvedRelo {
+	movedTypes := make(map[string]*mast.Group)
+	movedNames := make(map[string]bool)
 	movedPkgs := make(map[string]bool)
 	for _, rr := range resolved {
+		key := rr.Group.Pkg + "." + rr.Group.Name
+		movedNames[key] = true
 		if rr.Group.Kind == mast.ObjectTypeName {
+			movedTypes[key] = rr.Group
 			movedPkgs[rr.Group.Pkg] = true
 		}
 	}
+
 	for _, pkg := range ix.Pkgs {
 		if !movedPkgs[pkg.Path] {
 			continue
@@ -268,23 +256,14 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				if recvType == "" {
 					continue
 				}
-				typeKey := pkg.Path + "." + recvType
-				typeRelo, ok := movedTypes[typeKey]
-				if !ok || !typeRelo.isCrossFileMove() || (typeRelo.FromFileMove != nil && !typeRelo.isCrossPackageMove()) {
+				typ := movedTypes[pkg.Path+"."+recvType]
+				if typ == nil {
 					continue
 				}
-
-				if isRemoval(typeRelo) {
-					owner := variantDef(typeRelo.Group, file)
-					if owner == nil {
-						continue // checkRemovals rejects ambiguous remaining uses.
-					}
-					if owner != typeRelo.File {
-						typeRelo = seen[seenKey{Group: typeRelo.Group, File: owner.Path}]
-						if typeRelo == nil || !isRemoval(typeRelo) {
-							continue
-						}
-					}
+				// A shared method must not follow an arbitrary variant.
+				typeRelo := seen[definition{typ, variantDef(typ, file)}]
+				if typeRelo == nil || !typeRelo.isCrossFileMove() || (typeRelo.FromFileMove != nil && !typeRelo.isCrossPackageMove()) {
+					continue
 				}
 
 				// Find the group for this method's name ident.
@@ -292,13 +271,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				if grp == nil {
 					continue
 				}
-				// Per-platform copies of a method share one group, so
-				// a method from a build-constrained file is keyed by
-				// that file as well.
-				sk := seenKey{Group: grp}
-				if file.BuildTag != "" {
-					sk.File = file.Path
-				}
+				sk := definition{grp, file}
 				if _, already := seen[sk]; already {
 					continue
 				}
@@ -381,14 +354,14 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 
 	// Warnings.
 	for _, key := range sortedKeys(movedTypes) {
-		typeRelo := movedTypes[key]
-		ctorName := "New" + typeRelo.Group.Name
-		ctorKey := typeRelo.Group.Pkg + "." + ctorName
-		if _, moved := movedNames[ctorKey]; !moved {
-			if ix.FindDef(ctorName, typeRelo.Group.Pkg) != nil {
-				plan.Warnings.AddAtf(typeRelo, ix,
-					"constructor %q exists but is not being moved with type %q",
-					ctorName, typeRelo.Group.Name)
+		typ := movedTypes[key]
+		ctorName := "New" + typ.Name
+		if !movedNames[typ.Pkg+"."+ctorName] && ix.FindDef(ctorName, typ.Pkg) != nil {
+			for _, id := range typ.Idents {
+				if rr := seen[definition{typ, id.File}]; id.Kind == mast.IdentDef && rr != nil {
+					plan.Warnings.AddAtf(rr, ix, "constructor %q exists but is not being moved with type %q", ctorName, typ.Name)
+					break
+				}
 			}
 		}
 	}
@@ -467,24 +440,54 @@ func enclosingFuncDecl(file *ast.File, pos token.Pos) *ast.FuncDecl {
 	return nil
 }
 
-// buildResolvedGroups returns the set of all groups in the resolved set.
-func buildResolvedGroups(resolved []*resolvedRelo) map[*mast.Group]bool {
-	m := make(map[*mast.Group]bool, len(resolved))
-	for _, rr := range resolved {
-		m[rr.Group] = true
-	}
-	return m
-}
-
-// buildReloByGroup maps each group to its first resolvedRelo.
-func buildReloByGroup(resolved []*resolvedRelo) map[*mast.Group]*resolvedRelo {
-	m := make(map[*mast.Group]*resolvedRelo, len(resolved))
-	for _, rr := range resolved {
-		if _, ok := m[rr.Group]; !ok {
-			m[rr.Group] = rr
+// Prefer the definition with the same constraint, then the only possible
+// definition. An ambiguous reference must not trigger method deletion.
+func variantDef(grp *mast.Group, file *mast.File) *mast.File {
+	var match *mast.File
+	ambiguous := false
+	for _, id := range grp.Idents {
+		if id.Kind != mast.IdentDef || id.File == nil {
+			continue
+		}
+		if id.File.BuildTag == file.BuildTag {
+			return id.File
+		}
+		if constraintsMayOverlap(id.File.BuildTag, file.BuildTag) {
+			ambiguous = ambiguous || match != nil
+			match = id.File
 		}
 	}
-	return m
+	if ambiguous {
+		return nil
+	}
+	return match
+}
+
+// relocationFor returns the move visible at a use. A shared use can only
+// change packages if all possible definitions agree on the destination.
+func (cc *compileCtx) relocationFor(grp *mast.Group, file *mast.File) *resolvedRelo {
+	if cc.targetNames[grp] == "" {
+		return nil
+	}
+	if def := variantDef(grp, file); def != nil {
+		return cc.byDef[definition{grp, def}]
+	}
+	var shared *resolvedRelo
+	for _, id := range grp.Idents {
+		if id.Kind != mast.IdentDef || id.File == nil || !constraintsMayOverlap(id.File.BuildTag, file.BuildTag) {
+			continue
+		}
+		rr := cc.byDef[definition{grp, id.File}]
+		if rr == nil || isRemoval(rr) {
+			return nil
+		}
+		if shared != nil && (shared.TargetDir != rr.TargetDir ||
+			shared.targetKind() != rr.targetKind() || cc.hasStub(shared) != cc.hasStub(rr)) {
+			return nil
+		}
+		shared = rr
+	}
+	return shared
 }
 
 // groupByTarget groups resolved relos by target file path.

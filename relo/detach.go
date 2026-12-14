@@ -309,7 +309,7 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 
 // attachMethod converts a standalone function to a method.
 func attachMethod(cc *compileCtx, rr *resolvedRelo) error {
-	ix, reloByGroup, edits := cc.ix, cc.reloByGroup, cc.edits
+	ix, edits := cc.ix, cc.edits
 	if rr.File == nil {
 		return nil
 	}
@@ -341,7 +341,7 @@ func attachMethod(cc *compileCtx, rr *resolvedRelo) error {
 		return fmt.Errorf("cannot attach %q as method on %q: first parameter type is %q",
 			rr.Group.Name, rr.Relo.MethodOf, recvTypeName)
 	}
-	if err := checkAttachRecvType(ix, rr, firstField.Type, reloByGroup); err != nil {
+	if err := checkAttachRecvType(cc, rr, firstField.Type); err != nil {
 		return err
 	}
 
@@ -364,7 +364,8 @@ func attachMethod(cc *compileCtx, rr *resolvedRelo) error {
 // package the method ends up in: a type of another package, a
 // predeclared type, an interface, a pointer type, or an alias of a type
 // that is not declared in the same package.
-func checkAttachRecvType(ix *mast.Index, rr *resolvedRelo, typ ast.Expr, reloByGroup map[*mast.Group]*resolvedRelo) error {
+func checkAttachRecvType(cc *compileCtx, rr *resolvedRelo, typ ast.Expr) error {
+	ix := cc.ix
 	if star, ok := typ.(*ast.StarExpr); ok {
 		typ = star.X
 	}
@@ -390,7 +391,7 @@ func checkAttachRecvType(ix *mast.Index, rr *resolvedRelo, typ ast.Expr, reloByG
 		return fail("cannot find the type declaration")
 	}
 	typeDir := filepath.Dir(def.File.Path)
-	if r := reloByGroup[grp]; r != nil {
+	if r := cc.relocationFor(grp, rr.File); r != nil {
 		typeDir = r.TargetDir
 	}
 	if typeDir != finalDir(rr) {

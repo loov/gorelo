@@ -1,0 +1,31 @@
+exec gorelo apply 'src/a_linux.go:F=G -> first/a_linux.go' 'src/a_windows.go:F -> second/a_windows.go'
+grep 'first.G' use_linux.go
+grep 'second.G' use_windows.go
+exec go test ./...
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- src/a_linux.go --
+package src
+
+func F() int { return 1 }
+-- src/a_windows.go --
+package src
+
+func F() int { return 2 }
+-- use_linux.go --
+package p
+
+import "example.com/m/src"
+
+var X = src.F()
+-- use_windows.go --
+package p
+
+import "example.com/m/src"
+
+var X = src.F()
+-- p.go --
+package p
