@@ -39,6 +39,9 @@ default.
 
 Before writing, `apply` and `check` type-check the edited packages and
 the packages that import them, and refuse a plan that adds type errors.
+Verification checks each distinct set of active files across supported
+platforms and custom tags, including host cgo when enabled. It stops
+with a diagnostic if the checked packages use more than six custom tags.
 
 ```bash
 gorelo apply                                       # apply gorelo.rules

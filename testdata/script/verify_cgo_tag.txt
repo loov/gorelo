@@ -1,0 +1,21 @@
+env CGO_ENABLED=1
+exec go test -tags=foo .
+! exec gorelo check T.M=N
+stderr 'missing method M'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+type T struct{}
+
+func (T) M() {}
+-- spec.go --
+//go:build cgo && foo
+
+package p
+
+var _ interface{ M() } = T{}

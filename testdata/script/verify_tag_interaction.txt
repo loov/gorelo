@@ -1,0 +1,45 @@
+exec go test -tags=one,two .
+! exec gorelo check V.M=N
+stderr 'missing method M'
+stderr '-tags=one,two'
+
+cp more.txt more.go
+! exec gorelo check V.M=N
+stderr 'cannot verify all combinations of 7 custom build tags'
+
+-- more.txt --
+//go:build three && four && five && six && seven
+
+package p
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+type U struct{}
+
+func (U) M() {}
+
+type V struct{}
+
+func (V) M() {}
+-- b.go --
+//go:build one
+
+package p
+
+var _ interface{ M() } = T{}
+-- c.go --
+//go:build two
+
+package p
+
+type T = V
+-- d.go --
+//go:build !two
+
+package p
+
+type T = U
