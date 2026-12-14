@@ -18,6 +18,12 @@ func TestExtractBuildTag(t *testing.T) {
 			want: "linux",
 		},
 		{
+			name: "implicit cgo with filename and header",
+			path: "foo_linux.go",
+			src:  "//go:build special\n\npackage p\nimport \"C\"\n",
+			want: "linux && cgo && special",
+		},
+		{
 			name: "no constraint",
 			path: "foo.go",
 			src:  "package p\n",

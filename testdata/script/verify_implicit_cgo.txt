@@ -1,0 +1,25 @@
+[!exec:cc] skip
+env CGO_ENABLED=1
+exec go test .
+! exec gorelo check A.M=N
+stderr 'missing method M'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+type B struct{}
+type A struct{ B }
+
+func (A) M() {}
+
+var _ interface{ M() } = A{}
+-- b.go --
+package p
+
+import "C"
+
+func (B) M() {}

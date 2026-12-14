@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -193,8 +194,6 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 			continue
 		}
 
-		tag := BuildTag(path, src)
-
 		f, parseErr := parser.ParseFile(ix.Fset, path, src, parser.ParseComments)
 		if parseErr != nil {
 			errs = append(errs, parseErr)
@@ -206,7 +205,7 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 			path:     path,
 			syntax:   f,
 			src:      src,
-			buildTag: tag,
+			buildTag: buildTag(path, f),
 		}
 		// Ignored helper files (e.g. a "package main" generator) can sit
 		// next to a library; they are not part of this package.
@@ -632,8 +631,13 @@ func isGoFileName(name string) bool {
 // BuildTag returns the build constraint of a file, or "". It
 // combines the filename constraint (*_linux.go, *_windows_amd64.go) with
 // the header's //go:build line, or its legacy // +build lines when there
-// is no //go:build line, since the go tool requires both.
+// is no //go:build line. Importing "C" also requires cgo.
 func BuildTag(path string, src []byte) string {
+	f, _ := parser.ParseFile(token.NewFileSet(), path, src, parser.ImportsOnly|parser.ParseComments)
+	return buildTag(path, f)
+}
+
+func buildTag(path string, f *ast.File) string {
 	// Files often repeat their name's constraint in the header; keep
 	// each conjunct once.
 	var terms []constraint.Expr
@@ -646,9 +650,17 @@ func BuildTag(path string, src []byte) string {
 		}
 		terms = append(terms, e)
 	}
-	for _, e := range []constraint.Expr{filenameConstraint(filepath.Base(path)), headerConstraint(src)} {
+	for _, e := range []constraint.Expr{filenameConstraint(filepath.Base(path)), headerConstraint(f)} {
 		if e != nil {
 			and(e)
+		}
+	}
+	if f != nil {
+		for _, imp := range f.Imports {
+			if path, err := strconv.Unquote(imp.Path.Value); err == nil && path == "C" {
+				and(&constraint.TagExpr{Tag: "cgo"})
+				break
+			}
 		}
 	}
 	if len(terms) == 0 {
@@ -675,10 +687,9 @@ func BuildTag(path string, src []byte) string {
 }
 
 // headerConstraint returns the constraint in a file's header, or nil.
-func headerConstraint(src []byte) constraint.Expr {
+func headerConstraint(f *ast.File) constraint.Expr {
 	// The header is every comment before the package clause, including
 	// /* */ blocks such as license headers.
-	f, _ := parser.ParseFile(token.NewFileSet(), "", src, parser.PackageClauseOnly|parser.ParseComments)
 	if f == nil {
 		return nil
 	}
@@ -1069,11 +1080,11 @@ func discoverPkgName(dir string) string {
 		if err != nil {
 			continue
 		}
-		if e := headerConstraint(src); e != nil && e.String() == "ignore" {
+		f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly|parser.ParseComments)
+		if err != nil || f.Name == nil {
 			continue
 		}
-		f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly)
-		if err != nil || f.Name == nil {
+		if e := headerConstraint(f); e != nil && e.String() == "ignore" {
 			continue
 		}
 		if strings.HasSuffix(name, "_test.go") {
