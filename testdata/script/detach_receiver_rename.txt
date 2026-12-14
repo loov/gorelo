@@ -1,0 +1,21 @@
+exec go run .
+stderr '^2$'
+exec gorelo apply 'T.F=!G' Read.x=y
+exec go run .
+stderr '^2$'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package main
+
+type T int
+
+func (t T) F() int { return int(t) }
+
+var x = T(9)
+
+func Read(x T) int { return x.F() }
+func main()        { println(Read(2)) }

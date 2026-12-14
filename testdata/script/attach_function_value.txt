@@ -1,0 +1,35 @@
+exec go run .
+stderr '^2$'
+! exec gorelo check Hidden=T.Hidden
+stderr 'cannot preserve function value'
+exec gorelo apply F=T.G Pointer=T.Pointer
+exec go run .
+stderr '^2$'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package main
+
+type T int
+
+func F(t T) int { return int(t) }
+func G(t T) int { return int(t) * 10 }
+
+func Pointer(t *T) int { return int(*t) }
+func Hidden(t T) int { return int(t) }
+
+func Shadow(T int) { _ = Hidden }
+
+var Handler = F
+var HandlePointer = Pointer
+
+func main() {
+	t := T(2)
+	if HandlePointer(&t) != 2 {
+		panic("pointer receiver")
+	}
+	println(Handler(t))
+}

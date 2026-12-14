@@ -26,7 +26,7 @@ func computeDetachEdits(cc *compileCtx) error {
 		case rr.Relo.Detach:
 			err = detachMethod(cc, rr)
 		case rr.Relo.MethodOf != "":
-			err = attachMethod(cc.ix, rr, cc.reloByGroup, cc.edits)
+			err = attachMethod(cc, rr)
 		}
 		if err != nil {
 			return err
@@ -306,8 +306,7 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 		src := fileContent(id.File)
 
 		xStart := fset.Position(sel.X.Pos()).Offset
-		xEnd := fset.Position(sel.X.End()).Offset
-		recvText := string(src[xStart:xEnd])
+		recvText := cc.receiverText(sel.X, src)
 
 		ms := ix.MethodSel(id.Ident)
 		if ms == nil {
@@ -357,8 +356,34 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 	return nil
 }
 
+// The selector deletion also consumes rename edits inside the receiver.
+func (cc *compileCtx) receiverText(expr ast.Expr, src []byte) string {
+	tf := cc.ix.Fset.File(expr.Pos())
+	start := tf.Offset(expr.Pos())
+	var b strings.Builder
+	ast.Inspect(expr, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		name := cc.localNames[id]
+		if rr := cc.reloByGroup[cc.ix.Group(id)]; rr != nil && !cc.hasStub(rr) {
+			name = rr.TargetName
+		}
+		if name != "" && name != id.Name {
+			b.Write(src[start:tf.Offset(id.Pos())])
+			b.WriteString(name)
+			start = tf.Offset(id.End())
+		}
+		return true
+	})
+	b.Write(src[start:tf.Offset(expr.End())])
+	return b.String()
+}
+
 // attachMethod converts a standalone function to a method.
-func attachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]*resolvedRelo, edits *ed.Plan) error {
+func attachMethod(cc *compileCtx, rr *resolvedRelo) error {
+	ix, reloByGroup, edits := cc.ix, cc.reloByGroup, cc.edits
 	if rr.File == nil {
 		return nil
 	}
@@ -416,7 +441,7 @@ func attachMethod(ix *mast.Index, rr *resolvedRelo, reloByGroup map[*mast.Group]
 	recvText := attachRecvText(rr.File, ix.Fset, fd, unqualifyPkgPath)
 	attachDeclEdits(ix, rr, fd, recvText, recvParams, edits)
 
-	return attachCallSites(ix, rr, recvParams, edits)
+	return attachCallSites(cc, rr, firstField.Type, recvParams)
 }
 
 // checkAttachRecvType returns an error when the receiver type expression
@@ -634,7 +659,8 @@ func findImportPathForIdent(f *mast.File, name string) string {
 // It edits the qualifier region [editStart, identStart) to replace `pkg.`
 // or bare with `recv.`, and emits structural edits to remove the first arg.
 // The ident region rename is handled by the rename pass.
-func attachCallSites(ix *mast.Index, rr *resolvedRelo, recvParams []int, edits *ed.Plan) error {
+func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvParams []int) error {
+	ix, edits := cc.ix, cc.edits
 	for _, id := range rr.Group.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
 			continue
@@ -645,8 +671,27 @@ func attachCallSites(ix *mast.Index, rr *resolvedRelo, recvParams []int, edits *
 		src := fileContent(id.File)
 
 		call := enclosingCallOnly(id.File.Syntax, id.Ident)
-		if call == nil || len(call.Args) == 0 {
+		if call == nil {
+			// A function value needs a method expression with the same signature.
+			name := rr.Relo.MethodOf
+			if rr.isCrossPackageMove() || len(recvParams) > 0 ||
+				(id.Qualifier == nil && cc.inLocalScope(id.File.Syntax, name, id.Ident.Pos())) {
+				return fmt.Errorf("cannot attach %q: cannot preserve function value at %v", rr.Group.Name, fset.Position(id.Ident.Pos()))
+			}
+			end := fset.Position(id.Ident.Pos()).Offset
+			start := end
+			if id.Qualifier != nil {
+				start = fset.Position(id.Qualifier.Pos()).Offset
+				name = id.Qualifier.Name + "." + name
+			}
+			if _, ptr := recvType.(*ast.StarExpr); ptr {
+				name = "(*" + name + ")"
+			}
+			emitEdit(edits, filePath, start, end, name+".", "attach-method-expression")
 			continue
+		}
+		if len(call.Args) == 0 {
+			return fmt.Errorf("cannot attach %q: missing receiver at %v", rr.Group.Name, fset.Position(call.Pos()))
 		}
 
 		recvText, ok := attachRecvExpr(call.Args[0], src, fset)
