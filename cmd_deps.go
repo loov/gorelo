@@ -134,8 +134,8 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		if !ok {
 			return true
 		}
-		ref := ix.Group(ident)
-		if ref == nil || seen[ref] || !ref.IsPackageScope() || ref.FindIdent(ident, mast.IdentUse) == nil {
+		ref := packageReference(ix, ident)
+		if ref == nil || seen[ref] {
 			return true
 		}
 		seen[ref] = true
@@ -176,6 +176,15 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		DefLine: ix.Fset.PositionFor(defIdent.Ident.Pos(), false).Line,
 		Deps:    deps,
 	}, nil
+}
+
+// Only uses create dependencies. A spec may declare several names.
+func packageReference(ix *mast.Index, id *ast.Ident) *mast.Group {
+	g := ix.Group(id)
+	if g == nil || !g.IsPackageScope() || g.FindIdent(id, mast.IdentUse) == nil {
+		return nil
+	}
+	return g
 }
 
 // declNodes returns the top-level declaration node of every definition in

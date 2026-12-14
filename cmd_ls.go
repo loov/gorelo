@@ -322,8 +322,8 @@ func collectDeclDeps(ix *mast.Index, node ast.Node, self *mast.Group) []string {
 		if !ok {
 			return true
 		}
-		ref := ix.Group(ident)
-		if ref == nil || seen[ref] || !ref.IsPackageScope() {
+		ref := packageReference(ix, ident)
+		if ref == nil || seen[ref] {
 			return true
 		}
 		// Only include types, funcs, vars, consts — skip fields and methods.

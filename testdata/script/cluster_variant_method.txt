@@ -1,0 +1,27 @@
+exec gorelo cluster --json
+stdout '"total_declarations": 4,'
+
+exec gorelo cluster
+stdout 'T\.W.*a_windows.go'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a_linux.go --
+package p
+
+type T struct{}
+-- a_windows.go --
+package p
+
+type T struct{}
+
+func (T) W() { Keep++ }
+-- common.go --
+package p
+
+var Keep int
+var Count int
+
+func Inc() { Count++ }

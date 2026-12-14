@@ -168,9 +168,6 @@ func (c *cmdCluster) writeText(w interface{ Write([]byte) (int, error) }, ix *ma
 			}
 			methods := collectMethods(ix, grp, absDir)
 			for _, m := range methods {
-				if m.file != g.Nodes[nodeID].File {
-					continue
-				}
 				fmt.Fprintf(w, "    %-7s %-30s %s:%d\n", "method", grp.Name+"."+m.name, m.file, m.line)
 			}
 		}
@@ -269,6 +266,22 @@ type methodInfo struct {
 	line int
 }
 
+// Merge a method only when each production variant is declared beside
+// its receiver. The group's first definition can be on another platform.
+func methodWithType(typ, method *mast.Group) bool {
+	for _, def := range method.Idents {
+		if def.Kind != mast.IdentDef || def.File == nil || isTestFile(def.File.Path) {
+			continue
+		}
+		if !slices.ContainsFunc(typ.Idents, func(id *mast.Ident) bool {
+			return id.Kind == mast.IdentDef && id.File == def.File
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
 func collectMethods(ix *mast.Index, typeGrp *mast.Group, absDir string) []methodInfo {
 	var methods []methodInfo
 	for _, pkg := range ix.Pkgs {
@@ -282,7 +295,7 @@ func collectMethods(ix *mast.Index, typeGrp *mast.Group, absDir string) []method
 					continue
 				}
 				methodGrp := ix.Group(fd.Name)
-				if methodGrp == nil || methodGrp.Pkg != typeGrp.Pkg {
+				if methodGrp == nil || methodGrp.Pkg != typeGrp.Pkg || isTestFile(file.Path) || !methodWithType(typeGrp, methodGrp) {
 					continue
 				}
 				methods = append(methods, methodInfo{
@@ -390,8 +403,7 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 				if ni.kind != "type" || ni.label != recvName || ni.group.Pkg != methodGrp.Pkg {
 					continue
 				}
-				sameFile := relPath(absDir, file.Path) == ni.file
-				if sameFile {
+				if methodWithType(ni.group, methodGrp) {
 					// Same file: merge into the type's node.
 					groupToNode[methodGrp] = ni.id
 					nodes[ni.id].declNodes = append(nodes[ni.id].declNodes, fd)
@@ -443,8 +455,8 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 				if !ok {
 					return true
 				}
-				ref := ix.Group(ident)
-				if ref == nil || !ref.IsPackageScope() {
+				ref := packageReference(ix, ident)
+				if ref == nil {
 					return true
 				}
 				targetNode, ok := groupToNode[ref]

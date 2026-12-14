@@ -1,0 +1,13 @@
+exec gorelo ls --deps
+! stdout 'deps:'
+exec gorelo cluster --json
+stdout '"total_dependencies": 0'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+var A, B = 1, 2
