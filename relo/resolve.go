@@ -472,9 +472,11 @@ func (cc *compileCtx) relocationFor(grp *mast.Group, file *mast.File) *resolvedR
 	if def := variantDef(grp, file); def != nil {
 		return cc.byDef[definition{grp, def}]
 	}
+	// mast also links uses across disjoint tags. With no unique match,
+	// follow a move only when the entire group shares it.
 	var shared *resolvedRelo
 	for _, id := range grp.Idents {
-		if id.Kind != mast.IdentDef || id.File == nil || !constraintsMayOverlap(id.File.BuildTag, file.BuildTag) {
+		if id.Kind != mast.IdentDef || id.File == nil {
 			continue
 		}
 		rr := cc.byDef[definition{grp, id.File}]
