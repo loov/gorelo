@@ -4,8 +4,6 @@
 
 Config=Settings NewConfig=NewSettings -> cfg/settings.go
 
-@warn renaming type "Config" to "Settings" will also change embedded field names
-
 -- input/go.mod --
 module example.com/test
 

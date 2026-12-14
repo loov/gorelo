@@ -70,6 +70,14 @@ func TestTypeHasEmbeddedUses(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "unnamed result",
+			src:  "package p\ntype T int\nfunc F() T {return 1}",
+			findIdent: func(file *ast.File) *ast.Ident {
+				return file.Decls[1].(*ast.FuncDecl).Type.Results.List[0].Type.(*ast.Ident)
+			},
+			want: false,
+		},
+		{
 			name: "ident not in any embedded field",
 			src:  "package p\ntype T struct{}\nvar x T",
 			findIdent: func(file *ast.File) *ast.Ident {
@@ -102,7 +110,7 @@ func TestTypeHasEmbeddedUses(t *testing.T) {
 				},
 			}
 
-			got := typeHasEmbeddedUses(nil, grp)
+			got := typeHasEmbeddedUses(grp)
 			if got != tt.want {
 				t.Errorf("typeHasEmbeddedUses() = %v, want %v", got, tt.want)
 			}

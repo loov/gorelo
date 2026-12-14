@@ -4,7 +4,6 @@
 
 Client=APIClient Client#URL=Endpoint Client#Send=Post NewClient=NewAPIClient -> dst/client.go
 
-@warn renaming type "Client" to "APIClient" will also change embedded field names
 
 @warn changes its name in reflection-based encodings
 

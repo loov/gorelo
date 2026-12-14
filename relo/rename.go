@@ -39,7 +39,7 @@ func computeRenames(cc *compileCtx) {
 		if rr.Group.Kind != mast.ObjectTypeName || rr.TargetName == rr.Group.Name {
 			continue
 		}
-		if typeHasEmbeddedUses(ix, rr.Group) {
+		if typeHasEmbeddedUses(rr.Group) {
 			plan.Warnings.AddAtf(rr, ix,
 				"renaming type %q to %q will also change embedded field names, which may affect serialization and reflection",
 				rr.Group.Name, rr.TargetName)
@@ -475,7 +475,7 @@ func rewriteSpanQualifiers(cc *compileCtx, rr *resolvedRelo, s *span, origin str
 
 // typeHasEmbeddedUses checks if a TypeName group has any Use idents
 // that appear as embedded fields in struct declarations.
-func typeHasEmbeddedUses(ix *mast.Index, grp *mast.Group) bool {
+func typeHasEmbeddedUses(grp *mast.Group) bool {
 	for _, id := range grp.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
 			continue
@@ -487,17 +487,10 @@ func typeHasEmbeddedUses(ix *mast.Index, grp *mast.Group) bool {
 			if found {
 				return false
 			}
-			field, ok := n.(*ast.Field)
-			if !ok {
-				return true
-			}
-			// An embedded field has no explicit names.
-			if len(field.Names) > 0 {
-				return true
-			}
-			// Check if the field type is our ident.
-			if embeddedFieldIdent(field.Type) == id.Ident {
-				found = true
+			if st, ok := n.(*ast.StructType); ok && st.Fields != nil {
+				found = slices.ContainsFunc(st.Fields.List, func(f *ast.Field) bool {
+					return len(f.Names) == 0 && embeddedTypeIdent(f.Type) == id.Ident
+				})
 			}
 			return !found
 		})
@@ -506,29 +499,4 @@ func typeHasEmbeddedUses(ix *mast.Index, grp *mast.Group) bool {
 		}
 	}
 	return false
-}
-
-// embeddedFieldIdent returns the type name ident for an embedded field
-// type expression, handling plain idents, selector expressions, pointer
-// types, and generic instantiations (IndexExpr / IndexListExpr).
-func embeddedFieldIdent(expr ast.Expr) *ast.Ident {
-	// Unwrap pointer.
-	if star, ok := expr.(*ast.StarExpr); ok {
-		expr = star.X
-	}
-	// Unwrap generic instantiation: T[X] or T[X, Y].
-	if idx, ok := expr.(*ast.IndexExpr); ok {
-		expr = idx.X
-	}
-	if idx, ok := expr.(*ast.IndexListExpr); ok {
-		expr = idx.X
-	}
-	// Now extract the ident.
-	switch t := expr.(type) {
-	case *ast.Ident:
-		return t
-	case *ast.SelectorExpr:
-		return t.Sel
-	}
-	return nil
 }

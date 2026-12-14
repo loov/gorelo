@@ -8,7 +8,6 @@ profiles=Profiles summary=Summary showProfile=ShowProfile -> dst/display.go
 status=Status writeReport=WriteReport -> dst/report.go
 
 @warn no stub for var "profiles"
-@warn renaming type "config" to "Config" will also change embedded field names
 
 -- input/go.mod --
 module example.com/test
