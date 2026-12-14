@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/loov/gorelo/internal/buildtags"
 )
 
 // parsedFile holds a parsed Go source file with its metadata.
@@ -669,8 +671,8 @@ func buildTag(path string, f *ast.File) string {
 	// Keep GOOS first as in filenames, regardless of the header's order.
 	slices.SortFunc(terms, func(a, b constraint.Expr) int {
 		x, y := a.String(), b.String()
-		if knownGOOS[x] != knownGOOS[y] {
-			if knownGOOS[x] {
+		if buildtags.KnownOS[x] != buildtags.KnownOS[y] {
+			if buildtags.KnownOS[x] {
 				return -1
 			}
 			return 1
@@ -731,10 +733,10 @@ func filenameConstraint(name string) constraint.Expr {
 		l = l[:n-1]
 	}
 	n := len(l)
-	if n >= 2 && knownGOOS[l[n-2]] && knownGOARCH[l[n-1]] {
+	if n >= 2 && buildtags.KnownOS[l[n-2]] && buildtags.KnownArch[l[n-1]] {
 		return &constraint.AndExpr{X: &constraint.TagExpr{Tag: l[n-2]}, Y: &constraint.TagExpr{Tag: l[n-1]}}
 	}
-	if n >= 1 && (knownGOOS[l[n-1]] || knownGOARCH[l[n-1]]) {
+	if n >= 1 && (buildtags.KnownOS[l[n-1]] || buildtags.KnownArch[l[n-1]]) {
 		return &constraint.TagExpr{Tag: l[n-1]}
 	}
 	return nil
@@ -779,15 +781,14 @@ func partitionFiles(files []parsedFile) []fileSet {
 	}
 
 	exprs := make([]constraint.Expr, len(tagOrder))
-	var custom []string
 	for i, tag := range tagOrder {
 		e, err := constraint.Parse("//go:build " + tag)
 		if err != nil {
 			e = &constraint.TagExpr{Tag: tag}
 		}
 		exprs[i] = e
-		collectCustomTags(e, &custom)
 	}
+	_, custom := buildtags.Variables(exprs)
 
 	withTags := func(tags []int) fileSet {
 		set := slices.Clone(unconstrained)
@@ -797,7 +798,7 @@ func partitionFiles(files []parsedFile) []fileSet {
 		return fileSet{files: set}
 	}
 
-	if len(custom) > maxCustomTags {
+	if len(custom) > buildtags.MaxCustomTags {
 		// Too many combinations to enumerate: check each tag group with
 		// the unconstrained files only. resolveUntracked links what this
 		// leaves unresolved by name.
@@ -816,27 +817,24 @@ func partitionFiles(files []parsedFile) []fileSet {
 	var selections []*selection
 	byKey := map[string]*selection{}
 	selected := make([]bool, len(tagOrder))
-	key := make([]byte, len(tagOrder))
-	for _, goos := range slices.Sorted(maps.Keys(knownGOOS)) {
-		for _, goarch := range slices.Sorted(maps.Keys(knownGOARCH)) {
+	for _, goos := range slices.Sorted(maps.Keys(buildtags.KnownOS)) {
+		for _, goarch := range slices.Sorted(maps.Keys(buildtags.KnownArch)) {
 			for mask := range 1 << len(custom) {
 				cfg := &buildConfig{goos: goos, goarch: goarch, tags: make(map[string]bool, len(custom))}
 				for i, tag := range custom {
 					cfg.tags[tag] = mask&(1<<i) != 0
 				}
-				var tags []int
-				for i, e := range exprs {
-					key[i] = '0'
-					if e.Eval(cfg.has) {
-						key[i] = '1'
-						tags = append(tags, i)
-						selected[i] = true
-					}
-				}
-				s := byKey[string(key)]
+				key := buildtags.Selection(exprs, cfg.has)
+				s := byKey[key]
 				if s == nil {
-					s = &selection{tags: tags}
-					byKey[string(key)] = s
+					s = &selection{}
+					for i := range len(key) {
+						if key[i] != 0 {
+							s.tags = append(s.tags, i)
+							selected[i] = true
+						}
+					}
+					byKey[key] = s
 					selections = append(selections, s)
 				}
 				s.cfgs = append(s.cfgs, cfg)
@@ -882,19 +880,7 @@ type buildConfig struct {
 
 // has reports whether tag is satisfied, following go/build's matchTag.
 func (c *buildConfig) has(tag string) bool {
-	switch tag {
-	case c.goos, c.goarch:
-		return true
-	case "unix":
-		return unixOS[c.goos]
-	case "linux":
-		return c.goos == "android"
-	case "darwin":
-		return c.goos == "ios"
-	case "solaris":
-		return c.goos == "illumos"
-	}
-	return c.tags[tag]
+	return tag == c.goarch || buildtags.MatchOS(c.goos, tag) || c.tags[tag]
 }
 
 // matches reports whether c and o can be the same build: the same
@@ -909,29 +895,6 @@ func (c *buildConfig) matches(o *buildConfig) bool {
 		}
 	}
 	return true
-}
-
-// maxCustomTags bounds the tags other than GOOS, GOARCH and unix whose
-// combinations partitionFiles enumerates; each doubles the configurations.
-const maxCustomTags = 6
-
-// collectCustomTags appends the tags of e other than GOOS, GOARCH and
-// unix to tags, once each.
-func collectCustomTags(e constraint.Expr, tags *[]string) {
-	switch e := e.(type) {
-	case *constraint.TagExpr:
-		if !knownGOOS[e.Tag] && !knownGOARCH[e.Tag] && e.Tag != "unix" && !slices.Contains(*tags, e.Tag) {
-			*tags = append(*tags, e.Tag)
-		}
-	case *constraint.NotExpr:
-		collectCustomTags(e.X, tags)
-	case *constraint.AndExpr:
-		collectCustomTags(e.X, tags)
-		collectCustomTags(e.Y, tags)
-	case *constraint.OrExpr:
-		collectCustomTags(e.X, tags)
-		collectCustomTags(e.Y, tags)
-	}
 }
 
 // isSubset reports whether every element of a is in b; b is sorted.
@@ -987,32 +950,6 @@ func hasConflictingDefinitions(tagGroups map[string][]parsedFile, tagOrder []str
 		}
 	}
 	return false
-}
-
-// knownGOOS and knownGOARCH copy go/build's lists (internal/syslist),
-// which include ports that are reserved but not implemented: the go
-// tool reads those names in file names as constraints too.
-var knownGOOS = map[string]bool{
-	"aix": true, "android": true, "darwin": true, "dragonfly": true,
-	"freebsd": true, "hurd": true, "illumos": true, "ios": true,
-	"js": true, "linux": true, "nacl": true, "netbsd": true,
-	"openbsd": true, "plan9": true, "solaris": true, "wasip1": true,
-	"windows": true, "zos": true,
-}
-
-var unixOS = map[string]bool{
-	"aix": true, "android": true, "darwin": true, "dragonfly": true,
-	"freebsd": true, "hurd": true, "illumos": true, "ios": true,
-	"linux": true, "netbsd": true, "openbsd": true, "solaris": true,
-}
-
-var knownGOARCH = map[string]bool{
-	"386": true, "amd64": true, "amd64p32": true, "arm": true,
-	"armbe": true, "arm64": true, "arm64be": true, "loong64": true,
-	"mips": true, "mipsle": true, "mips64": true, "mips64le": true,
-	"mips64p32": true, "mips64p32le": true, "ppc": true, "ppc64": true,
-	"ppc64le": true, "riscv": true, "riscv64": true, "s390": true,
-	"s390x": true, "sparc": true, "sparc64": true, "wasm": true,
 }
 
 // discoverMissedDirs walks dir recursively and returns directories containing

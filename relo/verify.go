@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/tools/go/packages"
 
+	"github.com/loov/gorelo/internal/buildtags"
 	"github.com/loov/gorelo/mast"
 )
 
@@ -302,8 +303,6 @@ func (c buildConfig) label() string {
 func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, error) {
 	var exprs []constraint.Expr
 	seen := make(map[string]bool)
-	custom := make(map[string]bool)
-	platforms := false
 	for _, dir := range dirs {
 		for _, name := range goFileNames(dir, overlay) {
 			if strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
@@ -327,20 +326,14 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 				return nil, err
 			}
 			exprs = append(exprs, expr)
-			expr.Eval(func(t string) bool {
-				switch {
-				case knownGOOS[t], knownGOARCH[t], t == "unix":
-					platforms = true
-				case !implicitTags[t] && !strings.HasPrefix(t, "go1.") && !strings.HasPrefix(t, "goexperiment."):
-					custom[t] = true
-				}
-				return false
-			})
 		}
 	}
-	const maxTags = 6
-	if len(custom) > maxTags {
-		return nil, fmt.Errorf("cannot verify all combinations of %d custom build tags (limit %d): %s", len(custom), maxTags, strings.Join(sortedKeys(custom), ", "))
+	platforms, tags := buildtags.Variables(exprs)
+	tags = slices.DeleteFunc(tags, func(t string) bool {
+		return implicitTags[t] || strings.HasPrefix(t, "go1.") || strings.HasPrefix(t, "goexperiment.")
+	})
+	if len(tags) > buildtags.MaxCustomTags {
+		return nil, fmt.Errorf("cannot verify all combinations of %d custom build tags (limit %d): %s", len(tags), buildtags.MaxCustomTags, strings.Join(tags, ", "))
 	}
 	host := build.Default
 	targets := []string{host.GOOS + "/" + host.GOARCH}
@@ -349,12 +342,11 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 		targets = append(targets, sortedKeys(validPlatform)...)
 	}
 	var configs []buildConfig
-	if len(custom) > 0 {
+	if len(tags) > 0 {
 		// Check the user's build in addition to the explicit empty tag set.
 		configs = append(configs, buildConfig{})
 	}
 	selections := make(map[string]bool)
-	tags := sortedKeys(custom)
 	for _, target := range targets {
 		goos, arch, _ := strings.Cut(target, "/")
 		for _, cgo := range []bool{true, false} {
@@ -379,14 +371,9 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 						c.tags = append(c.tags, tag)
 					}
 				}
-				key := make([]byte, len(exprs))
-				for i, e := range exprs {
-					if e.Eval(has) {
-						key[i] = 1
-					}
-				}
-				if !selections[string(key)] {
-					selections[string(key)] = true
+				key := buildtags.Selection(exprs, has)
+				if !selections[key] {
+					selections[key] = true
 					if len(configs) == 0 {
 						c = buildConfig{} // run with the user's host settings
 					}
@@ -425,15 +412,7 @@ func goFileNames(dir string, overlay map[string][]byte) []string {
 	return slices.Compact(names)
 }
 
-// Platform lists from go/build's syslist.go.
 var (
-	knownGOOS = setOf("aix", "android", "darwin", "dragonfly", "freebsd",
-		"illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9",
-		"solaris", "wasip1", "windows", "zos")
-	knownGOARCH = setOf("386", "amd64", "amd64p32", "arm", "armbe", "arm64",
-		"arm64be", "loong64", "mips", "mipsle", "mips64", "mips64le", "mips64p32",
-		"mips64p32le", "ppc", "ppc64", "ppc64le", "riscv", "riscv64", "s390",
-		"s390x", "sparc", "sparc64", "wasm")
 	// validPlatform lists the pairs gc builds (go tool dist list); the
 	// rest have no known type sizes and fail to load.
 	validPlatform = setOf("aix/ppc64", "android/386", "android/amd64",
@@ -450,7 +429,7 @@ var (
 		"wasip1/wasm", "windows/386", "windows/amd64", "windows/arm64")
 	// implicitTags are set by the toolchain or mean "never build", so
 	// they are not passed with -tags.
-	implicitTags = setOf("unix", "cgo", "gc", "gccgo", "ignore", "race", "msan", "asan")
+	implicitTags = setOf("cgo", "gc", "gccgo", "ignore", "race", "msan", "asan")
 )
 
 func setOf(names ...string) map[string]bool {

@@ -61,6 +61,8 @@ func TestConstraintsMayOverlap(t *testing.T) {
 		{"darwin", "ios", true},
 		{"android", "linux", true},
 		{"linux", "android", true},
+		{"illumos", "solaris", true},
+		{"solaris", "illumos", true},
 		// ios and android are still exclusive (different OS families).
 		{"ios", "android", false},
 		// ios and linux are exclusive (ios implies darwin, not linux).

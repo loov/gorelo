@@ -1,0 +1,74 @@
+// Package buildtags shares platform matching and file selection between
+// package indexing, relocation checks and verification.
+package buildtags
+
+import (
+	"go/build/constraint"
+	"maps"
+	"slices"
+)
+
+// MaxCustomTags limits enumeration to 64 combinations per platform.
+const MaxCustomTags = 6
+
+// MatchOS includes the additional GOOS tags implied by some ports.
+func MatchOS(goos, tag string) bool {
+	return goos == tag || (tag == "unix" && unixOS[goos]) ||
+		(goos == "android" && tag == "linux") ||
+		(goos == "ios" && tag == "darwin") ||
+		(goos == "illumos" && tag == "solaris")
+}
+
+// Variables separates platform constraints from tags whose values the
+// caller must supply. Eval visits both sides even when one decides the result.
+func Variables(exprs []constraint.Expr) (platform bool, other []string) {
+	tags := make(map[string]bool)
+	for _, e := range exprs {
+		e.Eval(func(tag string) bool {
+			if KnownOS[tag] || KnownArch[tag] || tag == "unix" {
+				platform = true
+			} else {
+				tags[tag] = true
+			}
+			return false
+		})
+	}
+	return platform, slices.Sorted(maps.Keys(tags))
+}
+
+// Selection returns a key with one byte per constraint, set to 1 if active.
+func Selection(exprs []constraint.Expr, has func(string) bool) string {
+	key := make([]byte, len(exprs))
+	for i, e := range exprs {
+		if e.Eval(has) {
+			key[i] = 1
+		}
+	}
+	return string(key)
+}
+
+// KnownOS and KnownArch copy the Go toolchain's lists (internal/syslist),
+// which include ports that are reserved but not implemented: the go
+// tool reads those names in file names as constraints too.
+var KnownOS = map[string]bool{
+	"aix": true, "android": true, "darwin": true, "dragonfly": true,
+	"freebsd": true, "hurd": true, "illumos": true, "ios": true,
+	"js": true, "linux": true, "nacl": true, "netbsd": true,
+	"openbsd": true, "plan9": true, "solaris": true, "wasip1": true,
+	"windows": true, "zos": true,
+}
+
+var unixOS = map[string]bool{
+	"aix": true, "android": true, "darwin": true, "dragonfly": true,
+	"freebsd": true, "hurd": true, "illumos": true, "ios": true,
+	"linux": true, "netbsd": true, "openbsd": true, "solaris": true,
+}
+
+var KnownArch = map[string]bool{
+	"386": true, "amd64": true, "amd64p32": true, "arm": true,
+	"armbe": true, "arm64": true, "arm64be": true, "loong64": true,
+	"mips": true, "mipsle": true, "mips64": true, "mips64le": true,
+	"mips64p32": true, "mips64p32le": true, "ppc": true, "ppc64": true,
+	"ppc64le": true, "riscv": true, "riscv64": true, "s390": true,
+	"s390x": true, "sparc": true, "sparc64": true, "wasm": true,
+}

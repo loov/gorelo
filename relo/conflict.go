@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/gorelo/internal/buildtags"
 	"github.com/loov/gorelo/mast"
 )
 
@@ -297,70 +298,17 @@ func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*reso
 
 // constraintsMayOverlap returns true if two build constraints could coexist.
 func constraintsMayOverlap(a, b string) bool {
-	if a == "" || b == "" {
+	a, b = extractConstraintTag(a), extractConstraintTag(b)
+	if a == "" || b == "" || a == b {
 		return true
 	}
-	if a == b {
-		return true
+	if a == "!"+b || b == "!"+a {
+		return false
 	}
-
-	aTag := extractConstraintTag(a)
-	bTag := extractConstraintTag(b)
-	if aTag != "" && bTag != "" {
-		// Direct negation: "linux" and "!linux" are mutually exclusive.
-		if aTag == "!"+bTag || bTag == "!"+aTag {
-			return false
-		}
-
-		aNeg := strings.HasPrefix(aTag, "!")
-		bNeg := strings.HasPrefix(bTag, "!")
-		aBase := strings.TrimPrefix(aTag, "!")
-		bBase := strings.TrimPrefix(bTag, "!")
-
-		// Resolve implies relationships (e.g. ios→darwin, android→linux).
-		aResolved := resolveImplied(aBase)
-		bResolved := resolveImplied(bBase)
-
-		if aBase != bBase {
-			switch {
-			case !aNeg && !bNeg:
-				// Two different positive exclusive tags: exclusive only if
-				// neither implies the other and both are in the same
-				// exclusive set.
-				if aResolved != bBase && bResolved != aBase {
-					if exclusiveOSTags[aBase] && exclusiveOSTags[bBase] {
-						return false
-					}
-					if exclusiveArchTags[aBase] && exclusiveArchTags[bBase] {
-						return false
-					}
-				}
-			case aNeg && bNeg:
-				// Two different negated exclusive tags: e.g. !linux and
-				// !darwin both hold on FreeBSD → they overlap.
-				// (conservative: return true)
-			default:
-				// One negated, one positive from the same exclusive set:
-				// e.g. !linux and darwin → darwin implies !linux → overlap.
-				// (conservative: return true)
-			}
-		}
+	if buildtags.KnownOS[a] && buildtags.KnownOS[b] {
+		return buildtags.MatchOS(a, b) || buildtags.MatchOS(b, a)
 	}
-	return true
-}
-
-// osImplies maps GOOS values that imply another build tag.
-var osImplies = map[string]string{
-	"ios":     "darwin",
-	"android": "linux",
-}
-
-// resolveImplied returns the tag that base implies, or "" if none.
-func resolveImplied(base string) string {
-	if v, ok := osImplies[base]; ok {
-		return v
-	}
-	return ""
+	return !buildtags.KnownArch[a] || !buildtags.KnownArch[b]
 }
 
 // extractConstraintTag extracts a single simple tag from a build constraint expression.
@@ -372,20 +320,6 @@ func extractConstraintTag(constraint string) string {
 		return ""
 	}
 	return tag
-}
-
-var exclusiveOSTags = map[string]bool{
-	"linux": true, "darwin": true, "windows": true, "freebsd": true,
-	"openbsd": true, "netbsd": true, "dragonfly": true, "solaris": true,
-	"illumos": true, "plan9": true, "aix": true, "js": true, "wasip1": true,
-	"ios": true, "android": true,
-}
-
-var exclusiveArchTags = map[string]bool{
-	"amd64": true, "arm64": true, "arm": true, "386": true,
-	"ppc64": true, "ppc64le": true, "mips": true, "mipsle": true,
-	"mips64": true, "mips64le": true, "s390x": true, "riscv64": true,
-	"wasm": true, "loong64": true,
 }
 
 // declDefinesGroup checks if a declaration's defining ident belongs to the given group.
