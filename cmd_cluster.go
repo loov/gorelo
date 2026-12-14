@@ -288,7 +288,7 @@ func collectMethods(ix *mast.Index, typeGrp *mast.Group, absDir string) []method
 				methods = append(methods, methodInfo{
 					name: fd.Name.Name,
 					file: relPath(absDir, file.Path),
-					line: ix.Fset.Position(fd.Name.Pos()).Line,
+					line: ix.Fset.PositionFor(fd.Name.Pos(), false).Line,
 				})
 			}
 		}
@@ -329,7 +329,7 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 			groupToNode[grp] = id
 			nodes = append(nodes, nodeInfo{
 				id: id, group: grp, label: name.Name, kind: kind,
-				file: relPath(absDir, file.Path), line: ix.Fset.Position(name.Pos()).Line,
+				file: relPath(absDir, file.Path), line: ix.Fset.PositionFor(name.Pos(), false).Line,
 			})
 		}
 		nodes[id].declNodes = append(nodes[id].declNodes, decl)
@@ -405,7 +405,7 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 						label:     recvName + "." + fd.Name.Name,
 						kind:      "method",
 						file:      relPath(absDir, file.Path),
-						line:      ix.Fset.Position(fd.Name.Pos()).Line,
+						line:      ix.Fset.PositionFor(fd.Name.Pos(), false).Line,
 						declNodes: []ast.Node{fd},
 					})
 					methodEdges = append(methodEdges, deferredEdge{from: id, to: ni.id})

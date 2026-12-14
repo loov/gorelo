@@ -1,0 +1,19 @@
+exec gorelo refs Call
+stdout 'a.go:4'
+exec gorelo deps Call
+stdout 'a.go:4'
+exec gorelo coverage --for API Call
+stdout 'a.go:4'
+exec gorelo cluster --json
+! stdout '"line": 50[012]'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+//line generated_spec:500
+type API interface{ M() }
+func Call(a API) { a.M() }
+func Other(a API) { Call(a) }

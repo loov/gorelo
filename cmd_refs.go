@@ -116,7 +116,7 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		if ident.Kind != mast.IdentDef || ident.File == nil {
 			continue
 		}
-		pos := ix.Fset.Position(ident.Ident.Pos())
+		pos := ix.Fset.PositionFor(ident.Ident.Pos(), false)
 		defs = append(defs, refsLoc{
 			File: relPath(absDir, ident.File.Path),
 			Line: pos.Line,
@@ -146,7 +146,7 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		if ident.Kind != mast.IdentUse || ident.File == nil {
 			continue
 		}
-		pos := ix.Fset.Position(ident.Ident.Pos())
+		pos := ix.Fset.PositionFor(ident.Ident.Pos(), false)
 		refs = append(refs, refsLoc{
 			File: relPath(absDir, ident.File.Path),
 			Line: pos.Line,

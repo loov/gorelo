@@ -149,7 +149,7 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 			Name: ref.Name,
 			Kind: objectKindString(ref.Kind),
 			File: relPath(absDir, def.File.Path),
-			Line: ix.Fset.Position(def.Ident.Pos()).Line,
+			Line: ix.Fset.PositionFor(def.Ident.Pos(), false).Line,
 		})
 		return true
 	}
@@ -173,7 +173,7 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		Name:    name,
 		Kind:    objectKindString(grp.Kind),
 		DefFile: relPath(absDir, defIdent.File.Path),
-		DefLine: ix.Fset.Position(defIdent.Ident.Pos()).Line,
+		DefLine: ix.Fset.PositionFor(defIdent.Ident.Pos(), false).Line,
 		Deps:    deps,
 	}, nil
 }
