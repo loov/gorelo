@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"sort"
 
+	ed "github.com/loov/gorelo/edit"
 	"github.com/loov/gorelo/mast"
 )
 
@@ -101,7 +102,7 @@ func computeConsumerEdits(cc *compileCtx) {
 				qualifier = addImportEntryAt(imports, ix, filePath, importEntry{Path: qe.ImportPath}, site)
 			}
 			if !qualified {
-				emitEdit(edits, filePath, identOff, identOff, qualifier+".", "consumer-qualifier")
+				edits.Insert(ed.Anchor{Path: filePath, Offset: identOff}, qualifier+".", ed.SideAfter, "consumer-qualifier")
 			} else {
 				qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
 				qualEnd := qualOff + len(id.Qualifier.Name)

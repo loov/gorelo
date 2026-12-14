@@ -45,6 +45,10 @@ type Plan struct {
 	// points directly at the two source locations responsible.
 	Debug bool
 
+	// RejectNestedEdits reports a conflict when a Delete or Replace would
+	// discard an inner edit. By default the enclosing edit wins.
+	RejectNestedEdits bool
+
 	prims []Primitive
 }
 

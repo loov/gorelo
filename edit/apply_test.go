@@ -64,7 +64,8 @@ func runAllOrders(t *testing.T, p *Plan, files map[string][]byte, fn func(got ma
 		permute(prims, func(perm []Primitive) {
 			n++
 			label := fmt.Sprintf("perm %d order %v", n, originsOf(perm))
-			pp := &Plan{prims: append([]Primitive(nil), perm...)}
+			pp := *p
+			pp.prims = perm
 			got, err := pp.Apply(files)
 			fn(got, err, label)
 		})
@@ -75,7 +76,8 @@ func runAllOrders(t *testing.T, p *Plan, files map[string][]byte, fn func(got ma
 		perm := append([]Primitive(nil), prims...)
 		rnd.Shuffle(len(perm), func(i, j int) { perm[i], perm[j] = perm[j], perm[i] })
 		label := fmt.Sprintf("sample %d order %v", k+1, originsOf(perm))
-		pp := &Plan{prims: perm}
+		pp := *p
+		pp.prims = perm
 		got, err := pp.Apply(files)
 		fn(got, err, label)
 	}
@@ -920,4 +922,12 @@ func TestApply_MoveWithinMovedSpan(t *testing.T) {
 	p.Replace(Span{"a", 3, 4}, "y", "rename")
 	p.Insert(Anchor{"a", 3}, "pkg.", SideAfter, "qualify")
 	checkApply(t, &p, map[string][]byte{"a": []byte("[F(x)]")}, map[string]string{"a": "[]", "b": "pkg.yF()"})
+}
+
+func TestApply_RejectDiscardedRename(t *testing.T) {
+	t.Parallel()
+	p := Plan{RejectNestedEdits: true}
+	p.Delete(Span{"a", 0, 3}, "remove argument")
+	p.Replace(Span{"a", 0, 1}, "y", "rename")
+	checkApplyConflict(t, &p, map[string][]byte{"a": []byte("x, n")})
 }

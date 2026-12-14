@@ -1,0 +1,26 @@
+exec go run .
+stderr '^2 2 2 2$'
+exec gorelo apply F=T.F G=T.G Read.x=y 'Nested -> nested.go'
+exec go run .
+stderr '^2 2 2 2$'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package main
+
+type T int
+
+func F(t T, n int) T { return t + T(n) }
+func G(t T) T        { return t }
+
+var x = T(9)
+
+func Read(x T) (T, T, T) { return F(x, 0), G(x), F(G(x), 0) }
+func Nested(t T) T       { return F(G(t), 0) }
+func main() {
+	a, b, c := Read(2)
+	println(a, b, c, Nested(2))
+}

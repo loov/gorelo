@@ -63,7 +63,7 @@ func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
 		return nil, err
 	}
 
-	topLevel, err := lowerMoves(p.prims, parent, files)
+	topLevel, err := p.lowerMoves(parent, files)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
 
 	for path, prims := range byFile {
 		src := out[path]
-		newSrc, err := applyToFile(src, prims)
+		newSrc, err := p.applyToFile(src, prims)
 		if err != nil {
 			return nil, err
 		}
@@ -287,7 +287,8 @@ func classifySpanIntoMove(sp Span, mv Move) (spanRel, error) {
 
 // Lower inner moves first so their destination edits travel with the
 // enclosing move when both ends are inside it. Index -1 denotes the file.
-func lowerMoves(prims []Primitive, parent []int, files map[string][]byte) ([]Primitive, error) {
+func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, error) {
+	prims := p.prims
 	edits := make(map[int][]Primitive)
 	pending := make(map[int][]pendingInsert)
 	var moves []int
@@ -324,7 +325,7 @@ func lowerMoves(prims []Primitive, parent []int, files map[string][]byte) ([]Pri
 			}
 		}
 		src := files[mv.Span.Path]
-		out, err := applyToFile(src[mv.Span.Start:mv.Span.End], carried)
+		out, err := p.applyToFile(src[mv.Span.Start:mv.Span.End], carried)
 		if err != nil {
 			return nil, err
 		}
@@ -559,7 +560,7 @@ type pendingInsert struct {
 
 // applyToFile applies a batch of Insert/Delete/Replace primitives targeting
 // a single file.
-func applyToFile(src []byte, prims []Primitive) ([]byte, error) {
+func (p *Plan) applyToFile(src []byte, prims []Primitive) ([]byte, error) {
 	resolved := make([]Primitive, 0, len(prims))
 	for _, prim := range prims {
 		if ins, ok := prim.(Insert); ok && ins.Anchor.Offset == -1 {
@@ -572,7 +573,7 @@ func applyToFile(src []byte, prims []Primitive) ([]byte, error) {
 	if err := checkBounds(resolved, len(src)); err != nil {
 		return nil, err
 	}
-	if err := checkConflicts(resolved); err != nil {
+	if err := p.checkConflicts(resolved); err != nil {
 		return nil, err
 	}
 
@@ -686,10 +687,10 @@ func checkSpanBounds(kind string, sp Span, fileLen int, origin string) error {
 // overlap in a way not permitted by the composition rules. O(n²) in
 // the number of primitives per file — acceptable for today's plan
 // sizes; revisit if that changes.
-func checkConflicts(prims []Primitive) error {
+func (p *Plan) checkConflicts(prims []Primitive) error {
 	for i := range len(prims) {
 		for j := i + 1; j < len(prims); j++ {
-			if err := checkPair(prims[i], prims[j]); err != nil {
+			if err := p.checkPair(prims[i], prims[j]); err != nil {
 				return err
 			}
 		}
@@ -700,7 +701,7 @@ func checkConflicts(prims []Primitive) error {
 // checkPair returns a *ConflictError if a and b can't coexist. Identical
 // duplicates (same coordinates and payload) are not conflicts — they are
 // silently deduplicated during application.
-func checkPair(a, b Primitive) error {
+func (p *Plan) checkPair(a, b Primitive) error {
 	// A zero-width Replace inserts its Text, so it follows the Insert
 	// rules. applyToFile orders it before any Insert at the same offset.
 	na, nb := insertOf(a), insertOf(b)
@@ -761,13 +762,8 @@ func checkPair(a, b Primitive) error {
 			return &ConflictError{A: a, B: b, Reason: "Delete and Replace on the same span"}
 		}
 	}
-	// Fully-contained overlap (one span strictly inside the other) is
-	// not flagged as a conflict: applyToFile's left-to-right walk drops
-	// the contained one when its Start has already been passed, and the
-	// enclosing edit wins. relo relies on this when it rewrites a
-	// qualifier inside a receiver that method detaching deletes.
-	if (sa.Start >= sb.Start && sa.End <= sb.End) ||
-		(sb.Start >= sa.Start && sb.End <= sa.End) {
+	if !p.RejectNestedEdits && ((sa.Start >= sb.Start && sa.End <= sb.End) ||
+		(sb.Start >= sa.Start && sb.End <= sa.End)) {
 		return nil
 	}
 	return &ConflictError{A: a, B: b, Reason: "overlapping spans"}

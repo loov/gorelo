@@ -37,7 +37,7 @@ func computeDetachEdits(cc *compileCtx) error {
 
 // detachMethod converts a method to a standalone function.
 func detachMethod(cc *compileCtx, rr *resolvedRelo) error {
-	ix, reloByGroup, edits, imports := cc.ix, cc.reloByGroup, cc.edits, cc.imports
+	ix := cc.ix
 	if rr.File == nil {
 		return nil
 	}
@@ -52,49 +52,32 @@ func detachMethod(cc *compileCtx, rr *resolvedRelo) error {
 		return err
 	}
 
-	var recvParam string
-	if rr.isCrossFileMove() {
-		recvParam = detachRecvParamForTarget(ix, rr, fd, reloByGroup)
-	} else {
-		recvParam = formatRecvAsParam(fd.Recv, ix.Fset, "", "")
-	}
-	detachDeclEdits(ix, rr, fd, recvParam, typeParams, edits)
-
-	if rr.isCrossFileMove() {
-		recvImportPath := detachedReceiverImportPath(ix, rr, fd, reloByGroup)
-		if recvImportPath != "" {
-			addImportEntry(imports, ix, rr.TargetFile, importEntry{Path: recvImportPath})
-		}
-	}
-
+	detachDeclEdits(ix, rr, fd, typeParams, cc.edits)
 	return detachCallSites(cc, rr, fd)
 }
 
-// detachedReceiverImportPath returns the import path the detached
-// function's target file needs to import in order to reference the
-// receiver type. Returns "" when no import is needed (receiver type
-// resolves to the same package as the detach target).
-func detachedReceiverImportPath(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, reloByGroup map[*mast.Group]*resolvedRelo) string {
-	recvDir, _ := resolvedReceiverLocation(ix, rr, fd, reloByGroup)
-	if recvDir == finalDir(rr) {
-		return ""
+// Move the original field or expression so renames and import edits travel
+// with it. Only discard the surrounding punctuation and whitespace.
+func moveReceiver(edits *ed.Plan, tf *token.File, node ast.Node, remove ed.Span, dest int, prefix, suffix, origin string) {
+	span := ed.Span{Path: remove.Path, Start: tf.Offset(node.Pos()), End: tf.Offset(node.End())}
+	if remove.Start < span.Start {
+		edits.Delete(ed.Span{Path: span.Path, Start: remove.Start, End: span.Start}, origin)
 	}
-	return guessImportPath(recvDir)
-}
-
-// resolvedReceiverLocation returns the directory and post-rename name
-// of the receiver type, accounting for concurrent moves/renames of
-// the type in the same run.
-func resolvedReceiverLocation(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, reloByGroup map[*mast.Group]*resolvedRelo) (dir, newName string) {
-	id := receiverTypeIdent(fd.Recv)
-	if id != nil {
-		if grp := ix.Group(id); grp != nil {
-			if r, ok := reloByGroup[grp]; ok {
-				return filepath.Dir(r.TargetFile), r.TargetName
+	if span.End < remove.End {
+		edits.Delete(ed.Span{Path: span.Path, Start: span.End, End: remove.End}, origin)
+	}
+	edits.Move(span, ed.Anchor{Path: span.Path, Offset: dest}, ed.MoveOptions{
+		GroupKeyword: origin,
+		GroupRender: func(items [][]byte) []byte {
+			var result []byte
+			for _, item := range items {
+				result = append(result, prefix...)
+				result = append(result, item...)
+				result = append(result, suffix...)
 			}
-		}
-	}
-	return rr.SourceDir, ""
+			return result
+		},
+	}, origin)
 }
 
 // receiverTypeIdent returns the *ast.Ident naming the receiver type
@@ -221,12 +204,7 @@ func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl) (strin
 	return "[" + strings.Join(parts, ", ") + "]", nil
 }
 
-// detachDeclEdits emits primitives onto edits that convert a method
-// declaration into a standalone function. recvParam is the receiver
-// text formatted as a function parameter; callers decide whether to
-// qualify it with a package prefix and/or substitute a renamed base
-// type. The declaration rename (if any) is handled by the rename pass.
-func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvParam, typeParams string, edits *ed.Plan) {
+func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typeParams string, edits *ed.Plan) {
 	fset := ix.Fset
 	src := fileContent(rr.File)
 	path := rr.File.Path
@@ -245,38 +223,15 @@ func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvPar
 	for recvEnd < len(src) && src[recvEnd] == ' ' {
 		recvEnd++
 	}
-	edits.Delete(ed.Span{Path: path, Start: recvOpen, End: recvEnd}, "detach-remove-recv")
-
-	// Insert receiver as first parameter.
-	paramsOpen := fset.Position(fd.Type.Params.Opening).Offset
-	hasParams := fd.Type.Params != nil && len(fd.Type.Params.List) > 0
-	insertText := recvParam
-	if hasParams {
-		insertText += ", "
+	suffix := ""
+	if len(fd.Type.Params.List) > 0 {
+		suffix = ", "
 	}
-	edits.Insert(ed.Anchor{Path: path, Offset: paramsOpen + 1}, insertText, ed.SideBefore, "detach-insert-param")
+	tf := fset.File(fd.Pos())
+	moveReceiver(edits, tf, fd.Recv.List[0], ed.Span{Path: path, Start: recvOpen, End: recvEnd},
+		tf.Offset(fd.Type.Params.Opening)+1, "", suffix, "detach-receiver")
 }
 
-// detachRecvParamForTarget returns the receiver text formatted as a
-// parameter for a cross-package detach. When the receiver type is
-// itself being moved or renamed in the same run, the post-operation
-// name and package qualifier are substituted.
-func detachRecvParamForTarget(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, reloByGroup map[*mast.Group]*resolvedRelo) string {
-	recvDir, recvNewName := resolvedReceiverLocation(ix, rr, fd, reloByGroup)
-	var pkgQualifier string
-	if recvDir != finalDir(rr) {
-		if recvImportPath := guessImportPath(recvDir); recvImportPath != "" {
-			pkgQualifier = packageNameForImport(ix, recvImportPath)
-		}
-	}
-	return formatRecvAsParam(fd.Recv, ix.Fset, pkgQualifier, recvNewName)
-}
-
-// detachCallSites rewrites call sites from s.Method(args) so that the
-// receiver expression is removed from the selector and inserted as the
-// first argument, and method expressions T.Method(t, args) so that the
-// type is removed. It only performs structural edits: Delete "recv."
-// in the qualifier region and Insert "recv, " as the first argument.
 // The receiver argument spells out what the selector did implicitly:
 // the embedded fields of a promoted method, and taking the address of
 // or dereferencing the operand. For same-package detaches it adds the
@@ -303,10 +258,7 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 
 		filePath := id.File.Path
 		fset := ix.Fset
-		src := fileContent(id.File)
-
 		xStart := fset.Position(sel.X.Pos()).Offset
-		recvText := cc.receiverText(sel.X, src)
 
 		ms := ix.MethodSel(id.Ident)
 		if ms == nil {
@@ -315,16 +267,13 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 		switch {
 		case ms.Expr && ms.PtrOperand && !ptrRecv:
 			return fmt.Errorf("cannot detach %q: method expression %s at %v takes a pointer, but the method has a value receiver",
-				rr.Group.Name, recvText+"."+id.Ident.Name, fset.Position(sel.Pos()))
+				rr.Group.Name, nodeString(sel, fset), fset.Position(sel.Pos()))
 		case !ms.Expr && call == nil:
 			return fmt.Errorf("cannot detach %q: method value %s at %v; wrap it in a function literal first",
-				rr.Group.Name, recvText+"."+id.Ident.Name, fset.Position(sel.Pos()))
+				rr.Group.Name, nodeString(sel, fset), fset.Position(sel.Pos()))
 		}
 
 		selStart := fset.Position(sel.Sel.Pos()).Offset
-
-		// Delete the qualifier region [xStart, selStart) — removes "recv.".
-		emitEdit(edits, filePath, xStart, selStart, "", "detach-callsite-qualifier")
 
 		// For same-package detaches, add the source package qualifier
 		// at cross-package call sites.
@@ -334,51 +283,28 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 			emitEdit(edits, filePath, selStart, selStart, name+".", "detach-callsite-pkg-qualifier")
 		}
 
+		remove := ed.Span{Path: filePath, Start: xStart, End: selStart}
 		if ms.Expr {
+			edits.Delete(remove, "detach-method-expression")
 			continue // the receiver is already the first argument
 		}
-		arg := recvText
+		var prefix, suffix string
 		for _, f := range ms.Path {
-			arg += "." + f
+			suffix += "." + f
 		}
 		switch {
 		case ptrRecv && !ms.PtrOperand:
-			arg = "&" + arg
+			prefix = "&"
 		case !ptrRecv && ms.PtrOperand:
-			arg = "*" + arg
+			prefix = "*"
 		}
-		lparen := fset.Position(call.Lparen).Offset
 		if len(call.Args) > 0 {
-			arg += ", "
+			suffix += ", "
 		}
-		edits.Insert(ed.Anchor{Path: filePath, Offset: lparen + 1}, arg, ed.SideBefore, "detach-callsite-recv-arg")
+		tf := fset.File(call.Pos())
+		moveReceiver(edits, tf, sel.X, remove, tf.Offset(call.Lparen)+1, prefix, suffix, "detach-argument")
 	}
 	return nil
-}
-
-// The selector deletion also consumes rename edits inside the receiver.
-func (cc *compileCtx) receiverText(expr ast.Expr, src []byte) string {
-	tf := cc.ix.Fset.File(expr.Pos())
-	start := tf.Offset(expr.Pos())
-	var b strings.Builder
-	ast.Inspect(expr, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		name := cc.localNames[id]
-		if rr := cc.reloByGroup[cc.ix.Group(id)]; rr != nil && !cc.hasStub(rr) {
-			name = rr.TargetName
-		}
-		if name != "" && name != id.Name {
-			b.Write(src[start:tf.Offset(id.Pos())])
-			b.WriteString(name)
-			start = tf.Offset(id.End())
-		}
-		return true
-	})
-	b.Write(src[start:tf.Offset(expr.End())])
-	return b.String()
 }
 
 // attachMethod converts a standalone function to a method.
@@ -429,18 +355,7 @@ func attachMethod(cc *compileCtx, rr *resolvedRelo) error {
 		}
 	}
 
-	// Emit declaration edits unconditionally. The cross-file path
-	// strips the receiver type's package qualifier when moving into
-	// that type's package (self-import removal); the decl edits sit
-	// inside the moved span and ride along with the enclosing Move at
-	// apply time.
-	unqualifyPkgPath := ""
-	if rr.isCrossFileMove() {
-		unqualifyPkgPath = finalImportPath(rr)
-	}
-	recvText := attachRecvText(rr.File, ix.Fset, fd, unqualifyPkgPath)
-	attachDeclEdits(ix, rr, fd, recvText, recvParams, edits)
-
+	attachDeclEdits(ix, rr, fd, recvParams, edits)
 	return attachCallSites(cc, rr, firstField.Type, recvParams)
 }
 
@@ -564,11 +479,7 @@ func attachTypeParamsText(fd *ast.FuncDecl, removed []int, fset *token.FileSet) 
 	return "[" + formatTypeParams(kept, fset) + "]"
 }
 
-// attachDeclEdits emits primitives onto edits that convert a function
-// declaration into a method. recvText is the receiver formatted as the
-// field inside the method's receiver parens. The declaration rename
-// (if any) is handled by the rename pass on the ident region.
-func attachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvText string, recvParams []int, edits *ed.Plan) {
+func attachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvParams []int, edits *ed.Plan) {
 	fset := ix.Fset
 	path := rr.File.Path
 	firstField := fd.Type.Params.List[0]
@@ -579,85 +490,16 @@ func attachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvTex
 			attachTypeParamsText(fd, recvParams, fset), "attach-type-params")
 	}
 
-	// Insert receiver before the function name.
-	nameStart := fset.Position(fd.Name.Pos()).Offset
-	edits.Insert(ed.Anchor{Path: path, Offset: nameStart},
-		"("+recvText+") ", ed.SideBefore, "attach-insert-recv")
-
-	// Remove first parameter from parameter list.
-	paramsOpen := fset.Position(fd.Type.Params.Opening).Offset
-	paramEnd := fset.Position(firstField.End()).Offset
-	removeEnd := paramEnd
+	tf := fset.File(fd.Pos())
+	remove := ed.Span{Path: path, Start: tf.Offset(fd.Type.Params.Opening) + 1, End: tf.Offset(firstField.End())}
 	if len(fd.Type.Params.List) > 1 {
-		nextStart := fset.Position(fd.Type.Params.List[1].Pos()).Offset
-		removeEnd = nextStart
+		remove.End = tf.Offset(fd.Type.Params.List[1].Pos())
 	}
-	edits.Delete(ed.Span{Path: path, Start: paramsOpen + 1, End: removeEnd}, "attach-remove-first-param")
-}
-
-// attachRecvText returns the receiver text for an attach declaration.
-// When unqualifyPkgPath is non-empty and matches the first parameter's
-// package qualifier, that qualifier is stripped (self-import removal
-// when moving into the receiver type's package). The default — passing
-// "" — preserves the literal source text.
-func attachRecvText(file *mast.File, fset *token.FileSet, fd *ast.FuncDecl, unqualifyPkgPath string) string {
-	if file == nil {
-		return ""
-	}
-	firstField := fd.Type.Params.List[0]
-	if unqualifyPkgPath != "" {
-		if stripped, ok := strippedRecvText(file, firstField, unqualifyPkgPath); ok {
-			return stripped
-		}
-	}
-	paramStart := fset.Position(firstField.Pos()).Offset
-	paramEnd := fset.Position(firstField.End()).Offset
-	return string(file.Src[paramStart:paramEnd])
-}
-
-// strippedRecvText attempts to rewrite a first-parameter field as a
-// receiver with its package qualifier removed, returning the new text
-// and true when the field's type matches unqualifyPkgPath. Handles
-// both value (`s srv.Server`) and pointer (`s *srv.Server`) receivers.
-func strippedRecvText(file *mast.File, firstField *ast.Field, unqualifyPkgPath string) (string, bool) {
-	nameStr := ""
-	if len(firstField.Names) > 0 {
-		nameStr = firstField.Names[0].Name + " "
-	}
-	typ := firstField.Type
-	prefix := ""
-	if star, ok := typ.(*ast.StarExpr); ok {
-		typ = star.X
-		prefix = "*"
-	}
-	if sel, ok := typ.(*ast.SelectorExpr); ok {
-		if qualIdent, ok := sel.X.(*ast.Ident); ok {
-			if findImportPathForIdent(file, qualIdent.Name) == unqualifyPkgPath {
-				return nameStr + prefix + sel.Sel.Name, true
-			}
-		}
-	}
-	return "", false
-}
-
-// findImportPathForIdent returns the import path associated with a package
-// qualifier ident name in the given file, or "" if not found.
-func findImportPathForIdent(f *mast.File, name string) string {
-	if f == nil {
-		return ""
-	}
-	for _, imp := range f.Syntax.Imports {
-		localName := importLocalName(imp, importPath(imp))
-		if localName == name {
-			return importPath(imp)
-		}
-	}
-	return ""
+	moveReceiver(edits, tf, firstField, remove, tf.Offset(fd.Name.Pos()), "(", ") ", "attach-receiver")
 }
 
 // attachCallSites rewrites call sites from Func(s, args) → s.Method(args).
-// It edits the qualifier region [editStart, identStart) to replace `pkg.`
-// or bare with `recv.`, and emits structural edits to remove the first arg.
+// Move the first argument before the method name and drop any package qualifier.
 // The ident region rename is handled by the rename pass.
 func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvParams []int) error {
 	ix, edits := cc.ix, cc.edits
@@ -694,28 +536,15 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 			return fmt.Errorf("cannot attach %q: missing receiver at %v", rr.Group.Name, fset.Position(call.Pos()))
 		}
 
-		recvText, ok := attachRecvExpr(call.Args[0], src, fset)
-		if !ok {
+		recv, parens := attachRecvExpr(call.Args[0])
+		if recv == nil {
 			return fmt.Errorf("cannot attach %q: the call at %v passes an untyped constant as the receiver",
 				rr.Group.Name, fset.Position(call.Pos()))
 		}
 
 		identStart := fset.Position(id.Ident.Pos()).Offset
-		editStart := identStart
 		if id.Qualifier != nil {
-			editStart = fset.Position(id.Qualifier.Pos()).Offset
-		}
-
-		// Edit qualifier region: replace `pkg.` or bare prefix with `recv.`
-		// A bare call gets an Insert on SideAfter: the new receiver belongs
-		// to the identifier, so an Insert at the same offset that belongs
-		// to the preceding token comes first. In f(g(x)), detaching f
-		// inserts "x, " right after "(" and attaching g inserts "x."
-		// before g, giving f(x, x.g()).
-		if editStart == identStart {
-			edits.Insert(ed.Anchor{Path: filePath, Offset: identStart}, recvText+".", ed.SideAfter, "attach-callsite-qualifier")
-		} else {
-			emitEdit(edits, filePath, editStart, identStart, recvText+".", "attach-callsite-qualifier")
+			edits.Delete(ed.Span{Path: filePath, Start: fset.Position(id.Qualifier.Pos()).Offset, End: identStart}, "attach-callsite-qualifier")
 		}
 
 		// Drop the receiver's type arguments from an explicit
@@ -734,53 +563,47 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 			emitEdit(edits, filePath, identStart+len(id.Ident.Name), fset.Position(call.Fun.End()).Offset, text, "attach-callsite-type-args")
 		}
 
-		lparen := fset.Position(call.Lparen).Offset
+		tf := fset.File(call.Pos())
+		remove := ed.Span{Path: filePath, Start: tf.Offset(call.Lparen) + 1, End: tf.Offset(call.Rparen)}
 		if len(call.Args) > 1 {
-			secondArg := call.Args[1]
-			secondStart := fset.Position(secondArg.Pos()).Offset
-			edits.Delete(ed.Span{Path: filePath, Start: lparen + 1, End: secondStart}, "attach-callsite-strip-recv-arg")
-		} else {
-			rparen := fset.Position(call.Rparen).Offset
-			edits.Delete(ed.Span{Path: filePath, Start: lparen + 1, End: rparen}, "attach-callsite-empty-args")
+			remove.End = tf.Offset(call.Args[1].Pos())
 		}
+		prefix, suffix := "", "."
+		if parens {
+			prefix, suffix = "(", ")."
+		}
+		moveReceiver(edits, tf, recv, remove, identStart, prefix, suffix, "attach-argument")
 	}
 	return nil
 }
 
-// attachRecvExpr returns the text of the call argument arg written as
-// the operand of a selector. An operand that is not a primary
-// expression is parenthesized: abs(-x) becomes (-x).Abs(), not
-// -x.Abs(). inc(&t) becomes t.Inc(), which takes t's address
-// implicitly. Reports false for nil and literal constants, which have
-// no type to carry the method.
-func attachRecvExpr(arg ast.Expr, src []byte, fset *token.FileSet) (string, bool) {
-	text := func(e ast.Expr) string {
-		return string(src[fset.Position(e.Pos()).Offset:fset.Position(e.End()).Offset])
-	}
+// attachRecvExpr returns the selector operand and whether it needs
+// parentheses. An untyped constant has no type to carry a method.
+func attachRecvExpr(arg ast.Expr) (ast.Expr, bool) {
 	switch x := ast.Unparen(arg).(type) {
 	case *ast.BasicLit:
-		return "", false
+		return nil, false
 	case *ast.Ident:
 		if x.Name == "nil" {
-			return "", false
+			return nil, false
 		}
 	case *ast.UnaryExpr:
 		if _, lit := ast.Unparen(x.X).(*ast.BasicLit); lit {
-			return "", false
+			return nil, false
 		}
 		if x.Op == token.AND {
 			switch x.X.(type) {
 			case *ast.Ident, *ast.SelectorExpr:
-				return text(x.X), true
+				return x.X, false
 			}
 		}
 	}
 	switch arg.(type) {
 	case *ast.Ident, *ast.SelectorExpr, *ast.CallExpr, *ast.IndexExpr, *ast.IndexListExpr,
 		*ast.SliceExpr, *ast.TypeAssertExpr, *ast.ParenExpr:
-		return text(arg), true
+		return arg, false
 	}
-	return "(" + text(arg) + ")", true
+	return arg, true
 }
 
 // findFuncDecl returns the FuncDecl whose Name matches ident.
@@ -860,62 +683,6 @@ func enclosingCallOnly(file *ast.File, ident *ast.Ident) *ast.CallExpr {
 		return true
 	})
 	return result
-}
-
-// formatRecvAsParam formats a receiver field list as a parameter string.
-// If pkgQualifier is non-empty, the receiver type is qualified (e.g.,
-// "s *pkg.Server"). If typeNewName is non-empty, the receiver type's
-// base name is replaced (used when the type is being renamed in the
-// same run). Pointer indirection and generic type arguments are
-// preserved.
-func formatRecvAsParam(recv *ast.FieldList, fset *token.FileSet, pkgQualifier, typeNewName string) string {
-	if recv == nil || len(recv.List) == 0 {
-		return ""
-	}
-	field := recv.List[0]
-	var typeStr string
-	if typeNewName != "" {
-		typeStr = formatTypeWithRenamedIdent(field.Type, fset, typeNewName)
-	} else {
-		typeStr = nodeString(field.Type, fset)
-	}
-	if pkgQualifier != "" {
-		typeStr = qualifyTypeStr(typeStr, pkgQualifier)
-	}
-	if len(field.Names) > 0 {
-		return field.Names[0].Name + " " + typeStr
-	}
-	return typeStr
-}
-
-// formatTypeWithRenamedIdent serializes a receiver type expression,
-// replacing the innermost type-name Ident with newName. Pointer wraps
-// and generic type-argument lists are preserved as-is.
-func formatTypeWithRenamedIdent(expr ast.Expr, fset *token.FileSet, newName string) string {
-	switch e := expr.(type) {
-	case *ast.StarExpr:
-		return "*" + formatTypeWithRenamedIdent(e.X, fset, newName)
-	case *ast.Ident:
-		return newName
-	case *ast.IndexExpr:
-		return newName + "[" + nodeString(e.Index, fset) + "]"
-	case *ast.IndexListExpr:
-		parts := make([]string, 0, len(e.Indices))
-		for _, idx := range e.Indices {
-			parts = append(parts, nodeString(idx, fset))
-		}
-		return newName + "[" + strings.Join(parts, ", ") + "]"
-	}
-	return nodeString(expr, fset)
-}
-
-// qualifyTypeStr prepends a package qualifier to a type string,
-// handling pointer indirection (e.g., "*Server" → "*pkg.Server").
-func qualifyTypeStr(typeStr, pkg string) string {
-	if len(typeStr) > 0 && typeStr[0] == '*' {
-		return "*" + pkg + "." + typeStr[1:]
-	}
-	return pkg + "." + typeStr
 }
 
 // typeExprName returns the base type name from a type expression,

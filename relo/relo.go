@@ -187,7 +187,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	}
 
 	// Phase 6: compute rename edits into the shared edit.Plan.
-	cc.edits = &ed.Plan{}
+	cc.edits = &ed.Plan{RejectNestedEdits: true}
 	cc.movedSpans = buildMovedSpanIndex(cc.resolved, cc.spans)
 	computeRenames(cc)
 	if err := computeLocalRenames(cc, locals); err != nil {
