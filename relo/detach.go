@@ -285,7 +285,7 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 
 		remove := ed.Span{Path: filePath, Start: xStart, End: selStart}
 		if ms.Expr {
-			edits.Delete(remove, "detach-method-expression")
+			edits.Discard(remove, "detach-method-expression")
 			continue // the receiver is already the first argument
 		}
 		var prefix, suffix string
@@ -511,8 +511,6 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 
 		filePath := id.File.Path
 		fset := ix.Fset
-		src := fileContent(id.File)
-
 		call := enclosingCallOnly(id.File.Syntax, id.Ident)
 		if call == nil {
 			// A function value needs a method expression with the same signature.
@@ -548,23 +546,30 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 			edits.Delete(ed.Span{Path: filePath, Start: fset.Position(id.Qualifier.Pos()).Offset, End: identStart}, "attach-callsite-qualifier")
 		}
 
-		// Drop the receiver's type arguments from an explicit
-		// instantiation: Apply[int, string](l, f) → l.Apply[string](f).
-		if args := typeArgExprs(call.Fun); len(args) > 0 && len(recvParams) > 0 {
-			var kept []string
-			for i, a := range args {
-				if !slices.Contains(recvParams, i) {
-					kept = append(kept, string(src[fset.Position(a.Pos()).Offset:fset.Position(a.End()).Offset]))
-				}
+		tf := fset.File(call.Pos())
+		// Leave retained type arguments in place so their own edits survive.
+		args := typeArgExprs(call.Fun)
+		for i := 0; i < len(args); {
+			if !slices.Contains(recvParams, i) {
+				i++
+				continue
 			}
-			text := ""
-			if len(kept) > 0 {
-				text = "[" + strings.Join(kept, ", ") + "]"
+			first := i
+			for i < len(args) && slices.Contains(recvParams, i) {
+				i++
 			}
-			emitEdit(edits, filePath, identStart+len(id.Ident.Name), fset.Position(call.Fun.End()).Offset, text, "attach-callsite-type-args")
+			var start, end token.Pos
+			switch {
+			case first == 0 && i == len(args):
+				start, end = id.Ident.End(), call.Fun.End()
+			case i == len(args):
+				start, end = args[first-1].End(), args[i-1].End()
+			default:
+				start, end = args[first].Pos(), args[i].Pos()
+			}
+			edits.Discard(ed.Span{Path: filePath, Start: tf.Offset(start), End: tf.Offset(end)}, "attach-callsite-type-args")
 		}
 
-		tf := fset.File(call.Pos())
 		remove := ed.Span{Path: filePath, Start: tf.Offset(call.Lparen) + 1, End: tf.Offset(call.Rparen)}
 		if len(call.Args) > 1 {
 			remove.End = tf.Offset(call.Args[1].Pos())

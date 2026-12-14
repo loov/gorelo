@@ -561,17 +561,30 @@ type pendingInsert struct {
 // applyToFile applies a batch of Insert/Delete/Replace primitives targeting
 // a single file.
 func (p *Plan) applyToFile(src []byte, prims []Primitive) ([]byte, error) {
+	var discarded []Span
 	resolved := make([]Primitive, 0, len(prims))
 	for _, prim := range prims {
 		if ins, ok := prim.(Insert); ok && ins.Anchor.Offset == -1 {
 			ins.Anchor.Offset = len(src)
 			prim = ins
 		}
+		if d, ok := prim.(Delete); ok && d.discard {
+			discarded = append(discarded, d.Span)
+		}
 		resolved = append(resolved, prim)
 	}
 
 	if err := checkBounds(resolved, len(src)); err != nil {
 		return nil, err
+	}
+	for _, span := range discarded {
+		resolved = slices.DeleteFunc(resolved, func(prim Primitive) bool {
+			if ins, ok := insertOf(prim).(Insert); ok {
+				off := ins.Anchor.Offset
+				return off < span.End && (off > span.Start || off == span.Start && ins.Side == SideAfter)
+			}
+			return spanRelation(*spanOf(prim), span) == relContained
+		})
 	}
 	if err := p.checkConflicts(resolved); err != nil {
 		return nil, err

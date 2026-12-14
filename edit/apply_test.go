@@ -931,3 +931,13 @@ func TestApply_RejectDiscardedRename(t *testing.T) {
 	p.Replace(Span{"a", 0, 1}, "y", "rename")
 	checkApplyConflict(t, &p, map[string][]byte{"a": []byte("x, n")})
 }
+
+func TestApply_DiscardMethodExpressionType(t *testing.T) {
+	t.Parallel()
+	p := Plan{RejectNestedEdits: true}
+	p.Discard(Span{"a", 0, 2}, "remove type")
+	p.Replace(Span{"a", 0, 1}, "U", "rename type")
+	p.Insert(Anchor{"a", 0}, "pkg.", SideAfter, "qualify type")
+	p.Replace(Span{"a", 2, 3}, "F", "rename method")
+	checkApply(t, &p, map[string][]byte{"a": []byte("T.M")}, map[string]string{"a": "F"})
+}

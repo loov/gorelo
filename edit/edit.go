@@ -126,7 +126,8 @@ func (Insert) primitive()                {}
 
 // Delete removes the bytes covered by Span.
 type Delete struct {
-	Span Span
+	Span    Span
+	discard bool
 
 	origin  string
 	callers callers

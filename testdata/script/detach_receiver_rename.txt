@@ -1,8 +1,8 @@
 exec go run .
-stderr '^2$'
-exec gorelo apply 'T.F=!G' Read.x=y
+stderr '^2 3$'
+exec gorelo apply 'T.F=!G' Read.x=y T=U
 exec go run .
-stderr '^2$'
+stderr '^2 3$'
 
 -- go.mod --
 module example.com/m
@@ -18,4 +18,4 @@ func (t T) F() int { return int(t) }
 var x = T(9)
 
 func Read(x T) int { return x.F() }
-func main()        { println(Read(2)) }
+func main()        { println(Read(2), T.F(3)) }

@@ -4,6 +4,7 @@
 # drop the receiver's type arguments.
 
 Apply=List#Apply
+Result=Output
 
 -- input/go.mod --
 module example.com/pkg
@@ -15,6 +16,7 @@ package pkg
 import "strconv"
 
 type List[E any] []E
+type Result string
 
 func Apply[E, F any](l List[E], f func(E) F) List[F] {
 	r := make(List[F], len(l))
@@ -25,6 +27,7 @@ func Apply[E, F any](l List[E], f func(E) F) List[F] {
 }
 
 func use(l List[int]) {
+	_ = Apply[int, Result](l, func(int) Result { return "" })
 	_ = Apply(l, strconv.Itoa)
 	_ = Apply[int](l, strconv.Itoa)
 	_ = Apply[int, string](l, strconv.Itoa)
@@ -35,6 +38,7 @@ package pkg
 import "strconv"
 
 type List[E any] []E
+type Output string
 
 func (l List[E]) Apply[F any](f func(E) F) List[F] {
 	r := make(List[F], len(l))
@@ -45,6 +49,7 @@ func (l List[E]) Apply[F any](f func(E) F) List[F] {
 }
 
 func use(l List[int]) {
+	_ = l.Apply[Output](func(int) Output { return "" })
 	_ = l.Apply(strconv.Itoa)
 	_ = l.Apply(strconv.Itoa)
 	_ = l.Apply[string](strconv.Itoa)

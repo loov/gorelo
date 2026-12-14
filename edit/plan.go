@@ -68,6 +68,15 @@ func (p *Plan) Delete(span Span, origin string) {
 	})
 }
 
+// Discard deletes a span and intentionally drops edits inside it.
+// Use Delete when an inner edit would indicate a conflict.
+func (p *Plan) Discard(span Span, origin string) {
+	p.prims = append(p.prims, Delete{
+		Span: span, discard: true,
+		origin: origin, callers: p.captureCallers(),
+	})
+}
+
 // Replace appends a Replace primitive to the plan.
 func (p *Plan) Replace(span Span, text string, origin string) {
 	p.prims = append(p.prims, Replace{
