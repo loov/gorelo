@@ -4,6 +4,11 @@ stderr 'missing method M'
 stderr '-tags=one,two'
 
 # Inherited tags must not hide the untagged configuration.
+env GOENV=$WORK/goenv
+env GOFLAGS=
+! exec gorelo check U.Default=N
+stderr 'missing method Default'
+
 env GOFLAGS=-tags=one,two
 ! exec gorelo check U.Default=N
 stderr 'missing method Default'
@@ -12,6 +17,8 @@ cp more.txt more.go
 ! exec gorelo check V.M=N
 stderr 'cannot verify all combinations of 7 custom build tags'
 
+-- goenv --
+GOFLAGS=-tags=one,two
 -- more.txt --
 //go:build three && four && five && six && seven
 

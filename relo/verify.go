@@ -105,11 +105,11 @@ func Verify(ix *mast.Index, plan *Plan) error {
 	g.SetLimit(4)
 	for i, c := range configs {
 		g.Go(func() error {
-			after, err := typeErrors(moduleDir, c.env(), overlay, patterns)
+			after, err := typeErrors(moduleDir, c, overlay, patterns)
 			if err != nil || len(after) == 0 {
 				return err
 			}
-			before, err := typeErrors(moduleDir, c.env(), nil, existing)
+			before, err := typeErrors(moduleDir, c, nil, existing)
 			if err != nil {
 				return err
 			}
@@ -185,9 +185,9 @@ func errFile(pos string) string {
 	return pos
 }
 
-// typeErrors loads patterns with the given environment additions and
+// typeErrors loads patterns with the given build configuration and
 // overlay and returns their errors, each once.
-func typeErrors(dir string, env []string, overlay map[string][]byte, patterns []string) ([]packages.Error, error) {
+func typeErrors(dir string, c buildConfig, overlay map[string][]byte, patterns []string) ([]packages.Error, error) {
 	if len(patterns) == 0 {
 		return nil, nil
 	}
@@ -195,9 +195,13 @@ func typeErrors(dir string, env []string, overlay map[string][]byte, patterns []
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
 			packages.NeedImports | packages.NeedTypes | packages.NeedSyntax,
 		Dir:     dir,
-		Env:     append(os.Environ(), env...),
+		Env:     append(os.Environ(), c.env()...),
 		Overlay: overlay,
 		Tests:   true,
+	}
+	if c.goos != "" {
+		// Override -tags even when GOFLAGS comes from the user's GOENV file.
+		cfg.BuildFlags = []string{"-tags=" + strings.Join(c.tags, ",")}
 	}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
@@ -278,9 +282,6 @@ func (c buildConfig) env() []string {
 	if !c.cgo {
 		env = append(env, "CGO_ENABLED=0")
 	}
-	if flags := os.Getenv("GOFLAGS"); len(c.tags) > 0 || strings.Contains(flags, "-tags") {
-		env = append(env, "GOFLAGS="+strings.TrimSpace(flags+" -tags="+strings.Join(c.tags, ",")))
-	}
 	return env
 }
 
@@ -348,7 +349,7 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 		targets = append(targets, sortedKeys(validPlatform)...)
 	}
 	var configs []buildConfig
-	if strings.Contains(os.Getenv("GOFLAGS"), "-tags") {
+	if len(custom) > 0 {
 		// Check the user's build in addition to the explicit empty tag set.
 		configs = append(configs, buildConfig{})
 	}
