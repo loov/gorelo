@@ -95,7 +95,7 @@ func detectConflicts(cc *compileCtx) error {
 	}
 	byTargetDir := make(map[string][]targetEntry)
 	for _, rr := range resolved {
-		if rr.targetKind().TravelsWithType() {
+		if rr.targetKind().TravelsWithType() || (rr.targetKind() == mast.ObjectFunc && rr.TargetName == "init") {
 			continue
 		}
 		dir := rr.TargetDir
@@ -222,6 +222,10 @@ func detectConflicts(cc *compileCtx) error {
 	for _, rr := range resolved {
 		if rr.File == nil || rr.enclosingDecl() == nil {
 			continue
+		}
+		if rr.Group.Kind == mast.ObjectFunc && rr.Group.Name == "init" && rr.TargetName == "init" &&
+			rr.isCrossFileMove() && !rr.isCrossPackageMove() && !isRemoval(rr) && reordersInit(cc, rr) {
+			plan.Warnings.AddAtf(rr, ix, "moving init may change the execution order of init functions")
 		}
 		if rr.Group.Kind == mast.ObjectVar && rr.isCrossFileMove() && !isRemoval(rr) && initializerCalls(rr) {
 			plan.Warnings.AddAtf(rr, ix, "moving var %q may change the initialization order of calls or receives", rr.Group.Name)
@@ -423,6 +427,34 @@ func declDefinesGroup(ix *mast.Index, decl ast.Decl, grp *mast.Group) bool {
 						return true
 					}
 				}
+			}
+		}
+	}
+	return false
+}
+
+// The go command presents files in lexical order. A declaration moved
+// into an existing file runs after its existing init functions.
+func reordersInit(cc *compileCtx, rr *resolvedRelo) bool {
+	for _, file := range packageFiles(cc, rr) {
+		if !constraintsMayOverlap(rr.File.BuildTag, file.BuildTag) {
+			continue
+		}
+		for _, decl := range file.Syntax.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd == rr.Decl || fd.Recv != nil || fd.Name.Name != "init" {
+				continue
+			}
+			target := file.Path
+			if other := cc.reloByGroup[cc.ix.Group(fd.Name)]; other != nil {
+				if other.TargetName != "init" || other.isCrossPackageMove() || isRemoval(other) || other.TargetFile == rr.TargetFile {
+					continue
+				}
+				target = other.TargetFile
+			}
+			before := rr.File.Path < file.Path || (rr.File == file && rr.Decl.Pos() < fd.Pos())
+			if before != (rr.TargetFile < target) {
+				return true
 			}
 		}
 	}

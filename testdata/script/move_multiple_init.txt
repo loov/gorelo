@@ -1,0 +1,12 @@
+exec gorelo apply 'a.go -> b.go'
+grep -count=2 'func init' b.go
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+func init() {}
+func init() {}
