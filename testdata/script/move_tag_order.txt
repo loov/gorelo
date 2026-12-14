@@ -1,0 +1,22 @@
+exec gorelo check 'F -> b_linux.go'
+
+exec gorelo check 'F -> existing_linux.go'
+! exec gorelo check 'F -> b_windows.go'
+stderr 'build constraint'
+
+-- existing_linux.go --
+//go:build linux && amd64
+
+package p
+
+func G() {}
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+//go:build amd64 && linux
+
+package p
+
+func F() {}

@@ -636,8 +636,7 @@ func isGoFileName(name string) bool {
 func BuildTag(path string, src []byte) string {
 	// Files often repeat their name's constraint in the header; keep
 	// each conjunct once.
-	var expr constraint.Expr
-	var seen []string
+	var terms []constraint.Expr
 	var and func(e constraint.Expr)
 	and = func(e constraint.Expr) {
 		if a, ok := e.(*constraint.AndExpr); ok {
@@ -645,22 +644,32 @@ func BuildTag(path string, src []byte) string {
 			and(a.Y)
 			return
 		}
-		if s := e.String(); !slices.Contains(seen, s) {
-			seen = append(seen, s)
-			if expr == nil {
-				expr = e
-			} else {
-				expr = &constraint.AndExpr{X: expr, Y: e}
-			}
-		}
+		terms = append(terms, e)
 	}
 	for _, e := range []constraint.Expr{filenameConstraint(filepath.Base(path)), headerConstraint(src)} {
 		if e != nil {
 			and(e)
 		}
 	}
-	if expr == nil {
+	if len(terms) == 0 {
 		return ""
+	}
+	// Keep GOOS first as in filenames, regardless of the header's order.
+	slices.SortFunc(terms, func(a, b constraint.Expr) int {
+		x, y := a.String(), b.String()
+		if knownGOOS[x] != knownGOOS[y] {
+			if knownGOOS[x] {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(x, y)
+	})
+	expr := terms[0]
+	for i, term := range terms[1:] {
+		if term.String() != terms[i].String() {
+			expr = &constraint.AndExpr{X: expr, Y: term}
+		}
 	}
 	return expr.String()
 }
