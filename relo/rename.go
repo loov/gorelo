@@ -22,10 +22,8 @@ func computeRenames(cc *compileCtx) {
 	movedSpans, plan, edits := cc.movedSpans, cc.plan, cc.edits
 	renamedGroups := make(map[*mast.Group]string)
 
-	// When stubs are enabled, track groups with cross-package moves.
-	// The stubs provide backward-compatible aliases using the old name,
-	// so all references must keep the old name.
-	stubGroups := make(map[*mast.Group]bool)
+	// Only callers outside the destination can keep using the stub.
+	stubGroups := make(map[*mast.Group]*resolvedRelo)
 
 	for _, rr := range resolved {
 		if rr.TargetName != rr.Group.Name {
@@ -33,7 +31,7 @@ func computeRenames(cc *compileCtx) {
 		}
 
 		if cc.hasStub(rr) {
-			stubGroups[rr.Group] = true
+			stubGroups[rr.Group] = rr
 		}
 	}
 
@@ -55,19 +53,19 @@ func computeRenames(cc *compileCtx) {
 				rr.Group.Name, rr.TargetName)
 			for _, fgrp := range ix.EmbeddedFieldGroups(rr.Group) {
 				renamedGroups[fgrp] = rr.TargetName
-				if stubGroups[rr.Group] {
-					stubGroups[fgrp] = true
+				if stubGroups[rr.Group] != nil {
+					stubGroups[fgrp] = rr
 				}
 			}
 		}
 	}
 
 	for grp, newName := range renamedGroups {
-		if stubGroups[grp] {
-			continue
-		}
 		for _, id := range grp.Idents {
 			if id.File == nil {
+				continue
+			}
+			if stub := stubGroups[grp]; stub != nil && !cc.classifyRefFrom(stub.TargetDir, id.File).LocalRef {
 				continue
 			}
 

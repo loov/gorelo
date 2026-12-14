@@ -1,0 +1,40 @@
+exec go run .
+stderr '^1$'
+exec gorelo apply @stubs './a.F -> dst/new.go'
+exec go run .
+stderr '^1$'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a/a.go --
+package a
+
+import (
+	p0 "example.com/m/dst"
+	"example.com/m/third"
+)
+
+var _ = p0.Marker
+
+func F(third.V) int { return 1 }
+-- dst/a.go --
+package dst
+
+const Marker = 1
+-- third/v.go --
+package third
+
+type V struct{}
+
+func (V) F(V) int { return 2 }
+-- main.go --
+package main
+
+import (
+	"example.com/m/a"
+	"example.com/m/third"
+)
+
+func main() { println(a.F(third.V{})) }

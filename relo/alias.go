@@ -63,12 +63,12 @@ func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) al
 	var result aliasResult
 	fset := cc.ix.Fset
 	pkgQualifier := packageNameForImport(cc.ix, targetPath)
+	params, shadowed := stubParams(rrs)
 	for _, rr := range rrs {
 		if rr.Group.Kind == mast.ObjectVar {
 			continue
 		}
 		entry := importEntry{Path: targetPath}
-		shadowed := stubParams(rrs)
 		if shadowed[pkgQualifier] {
 			entry.Alias = "_" + pkgQualifier
 		}
@@ -86,7 +86,7 @@ func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) al
 		case mast.ObjectTypeName:
 			result.Stubs = append(result.Stubs, generateTypeAlias(rr, pkgQualifier, fset))
 		case mast.ObjectFunc:
-			result.Stubs = append(result.Stubs, generateFuncAlias(rr, pkgQualifier, fset))
+			result.Stubs = append(result.Stubs, generateFuncAlias(rr, pkgQualifier, fset, params[rr]))
 		case mast.ObjectConst:
 			result.Stubs = append(result.Stubs, fmt.Sprintf("//go:fix inline\nconst %s = %s.%s",
 				rr.Group.Name, pkgQualifier, rr.TargetName))
@@ -104,8 +104,9 @@ func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) al
 	return result
 }
 
-// stubParams lists names in scope at a stub's forwarding call.
-func stubParams(rrs []*resolvedRelo) map[string]bool {
+// Choose forwarding names before allocating the import they could shadow.
+func stubParams(rrs []*resolvedRelo) (map[*resolvedRelo][]string, map[string]bool) {
+	params := make(map[*resolvedRelo][]string)
 	names := make(map[string]bool)
 	for _, rr := range rrs {
 		fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
@@ -122,7 +123,29 @@ func stubParams(rrs []*resolvedRelo) map[string]bool {
 			}
 		}
 	}
-	return names
+	for _, rr := range rrs {
+		fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
+		if !ok || fd.Type.Params == nil {
+			continue
+		}
+		for _, field := range fd.Type.Params.List {
+			for i := range max(1, len(field.Names)) {
+				name := "_"
+				if len(field.Names) != 0 {
+					name = field.Names[i].Name
+				}
+				if name == "_" {
+					name = fmt.Sprintf("p%d", len(params[rr]))
+					for names[name] {
+						name = "_" + name
+					}
+					names[name] = true
+				}
+				params[rr] = append(params[rr], name)
+			}
+		}
+	}
+	return params, names
 }
 
 func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet) string {
@@ -151,7 +174,7 @@ func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 		rr.Group.Name, targetPkgName, rr.TargetName)
 }
 
-func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet) string {
+func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet, params []string) string {
 	fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
 	if !ok {
 		return fmt.Sprintf("// TODO: alias for %s", rr.Group.Name)
@@ -169,12 +192,12 @@ func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 	}
 
 	buf.WriteString("(")
-	buf.WriteString(formatFieldList(fd.Type.Params, fset, true))
+	buf.WriteString(formatFieldList(fd.Type.Params, fset, params))
 	buf.WriteString(")")
 
 	hasResults := fd.Type.Results != nil && len(fd.Type.Results.List) > 0
 	if hasResults {
-		results := formatFieldList(fd.Type.Results, fset, false)
+		results := formatFieldList(fd.Type.Results, fset, nil)
 		if len(fd.Type.Results.List) > 1 || (len(fd.Type.Results.List) == 1 && len(fd.Type.Results.List[0].Names) > 0) {
 			buf.WriteString(" (")
 			buf.WriteString(results)
@@ -201,7 +224,13 @@ func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 	}
 
 	buf.WriteString("(")
-	buf.WriteString(paramNames(fd.Type.Params))
+	buf.WriteString(strings.Join(params, ", "))
+	if len(params) > 0 {
+		fields := fd.Type.Params.List
+		if _, ok := fields[len(fields)-1].Type.(*ast.Ellipsis); ok {
+			buf.WriteString("...")
+		}
+	}
 	buf.WriteString(") }")
 
 	return buf.String()
@@ -231,77 +260,24 @@ func formatTypeParams(fl *ast.FieldList, fset *token.FileSet) string {
 	return strings.Join(parts, ", ")
 }
 
-// formatFieldList formats an ast.FieldList as a comma-separated
-// string. When nameUnnamed is true, unnamed or underscore parameters
-// get synthetic names (p0, p1, …) so the output is valid in a
-// function signature that needs to forward arguments by name.
-func formatFieldList(fl *ast.FieldList, fset *token.FileSet, nameUnnamed bool) string {
-	if fl == nil || len(fl.List) == 0 {
-		return ""
-	}
+func formatFieldList(fl *ast.FieldList, fset *token.FileSet, params []string) string {
 	var parts []string
-	paramIdx := 0
 	for _, field := range fl.List {
-		typeStr := nodeString(field.Type, fset)
-		if len(field.Names) == 0 {
-			if nameUnnamed {
-				name := fmt.Sprintf("p%d", paramIdx)
-				parts = append(parts, name+" "+typeStr)
-			} else {
-				parts = append(parts, typeStr)
+		text := nodeString(field.Type, fset)
+		if len(params) > 0 {
+			n := max(1, len(field.Names))
+			text = strings.Join(params[:n], ", ") + " " + text
+			params = params[n:]
+		} else if len(field.Names) > 0 {
+			var names []string
+			for _, name := range field.Names {
+				names = append(names, name.Name)
 			}
-			paramIdx++
-		} else {
-			names := make([]string, len(field.Names))
-			for i, n := range field.Names {
-				if nameUnnamed && n.Name == "_" {
-					names[i] = fmt.Sprintf("p%d", paramIdx)
-				} else {
-					names[i] = n.Name
-				}
-				paramIdx++
-			}
-			parts = append(parts, strings.Join(names, ", ")+" "+typeStr)
+			text = strings.Join(names, ", ") + " " + text
 		}
+		parts = append(parts, text)
 	}
 	return strings.Join(parts, ", ")
-}
-
-func paramNames(fl *ast.FieldList) string {
-	if fl == nil || len(fl.List) == 0 {
-		return ""
-	}
-	var names []string
-	paramIdx := 0
-	for _, field := range fl.List {
-		isVariadic := false
-		if _, ok := field.Type.(*ast.Ellipsis); ok {
-			isVariadic = true
-		}
-		if len(field.Names) == 0 {
-			name := fmt.Sprintf("p%d", paramIdx)
-			paramIdx++
-			if isVariadic {
-				names = append(names, name+"...")
-			} else {
-				names = append(names, name)
-			}
-		} else {
-			for _, n := range field.Names {
-				name := n.Name
-				if name == "_" {
-					name = fmt.Sprintf("p%d", paramIdx)
-				}
-				if isVariadic {
-					names = append(names, name+"...")
-				} else {
-					names = append(names, name)
-				}
-				paramIdx++
-			}
-		}
-	}
-	return strings.Join(names, ", ")
 }
 
 func nodeString(node ast.Node, fset *token.FileSet) string {
