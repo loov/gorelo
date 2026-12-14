@@ -513,6 +513,20 @@ func checkMemberCollisions(cc *compileCtx) error {
 		var typeName string
 		var fields *ast.FieldList
 		switch rr.targetKind() {
+		case mast.ObjectTypeName:
+			// A renamed embedded type also renames its implicit struct field.
+			embeds.init(cc)
+			for _, owner := range embeds.embedders[rr.Group] {
+				if !slices.ContainsFunc(embeds.types[owner].members, func(id *ast.Ident) bool {
+					return cc.ix.Group(id) == rr.Group
+				}) {
+					continue
+				}
+				if err := checkPromotedCollisions(cc, &embeds, rr, owner); err != nil {
+					return err
+				}
+			}
+			continue
 		case mast.ObjectMethod:
 			typeName = rr.Relo.MethodOf
 			if typeName == "" {
@@ -565,7 +579,7 @@ func checkMemberCollisions(cc *compileCtx) error {
 			}
 		}
 		if typeName != "" {
-			if err := checkPromotedCollisions(cc, &embeds, rr, typeName); err != nil {
+			if err := checkPromotedCollisions(cc, &embeds, rr, findTypeGroup(cc, rr.Group.Pkg, typeName)); err != nil {
 				return err
 			}
 		}
@@ -679,8 +693,7 @@ func checkInterfaceMethodRenames(cc *compileCtx) error {
 // promoted member would shadow, or be ambiguous with, a member of the
 // same name the embedder already reaches. Both apply to embedded
 // interfaces too.
-func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, typeName string) error {
-	owner := findTypeGroup(cc, rr.Group.Pkg, typeName)
+func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, owner *mast.Group) error {
 	if owner == nil {
 		return nil
 	}
@@ -706,7 +719,7 @@ func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, t
 			if !(skipStart && t == start) {
 				for _, id := range info.members {
 					if cc.ix.Group(id) != rr.Group && memberName(cc, id) == rr.TargetName &&
-						(token.IsExported(rr.TargetName) || t.Pkg == rr.Group.Pkg) {
+						(token.IsExported(rr.TargetName) || t.Pkg == owner.Pkg) {
 						return t
 					}
 				}
@@ -718,7 +731,7 @@ func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, t
 
 	if from := clash(owner, nil, true); from != nil {
 		return fmt.Errorf("name collision: %q on type %q would shadow the %q promoted from %q",
-			rr.TargetName, typeName, rr.TargetName, from.Name)
+			rr.TargetName, owner.Name, rr.TargetName, from.Name)
 	}
 
 	seen := map[*mast.Group]bool{owner: true}
@@ -732,7 +745,7 @@ func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, t
 		seen[outer] = true
 		if from := clash(outer, owner, false); from != nil {
 			return fmt.Errorf("name collision: %q promoted from %q would clash with %q in embedding type %q",
-				rr.TargetName, typeName, from.Name+"."+rr.TargetName, outer.Name)
+				rr.TargetName, owner.Name, from.Name+"."+rr.TargetName, outer.Name)
 		}
 		queue = append(queue, ei.embedders[outer]...)
 	}

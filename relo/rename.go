@@ -244,7 +244,7 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 			if _, ok := sw.actions[fgrp]; ok {
 				continue
 			}
-			sw.actions[fgrp] = &groupAction{targetName: r.TargetName}
+			sw.actions[fgrp] = &groupAction{targetName: r.TargetName, ref: qualifyEdit{LocalRef: true}}
 		}
 	}
 

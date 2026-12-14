@@ -1,0 +1,15 @@
+exec gorelo apply Alias=Other 'Get -> b.go'
+grep 's\.Other' b.go
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+type A int
+type Alias = A
+type S struct{ Alias }
+
+func Get(s S) Alias { return s.Alias }

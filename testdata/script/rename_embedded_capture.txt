@@ -1,0 +1,21 @@
+! exec gorelo check A=Number
+stderr 'would shadow.*Number.*Base'
+exec gorelo check A=Other
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package main
+
+type Base struct{ Number int }
+type Orig int
+type A = Orig
+type S struct {
+	Base
+	A
+}
+
+func Get(s S) int { return int(s.Number) }
+func main()       { println(Get(S{Base{11}, 2})) }
