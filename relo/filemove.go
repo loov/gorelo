@@ -84,14 +84,18 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 	skipIdent := make(map[*ast.Ident]bool)
 	for i := range userRelos {
 		r := &userRelos[i]
-		if r.Ident == nil {
+		grp := ix.Group(r.Ident)
+		if grp == nil || grp.Kind == mast.ObjectField {
 			continue
 		}
-		defFile := defIdentFile(ix, r.Ident)
-		if defFile == nil {
+		def := grp.FindIdent(r.Ident, mast.IdentDef)
+		if def == nil {
+			def = grp.DefIdent()
+		}
+		if def == nil || def.File == nil {
 			continue
 		}
-		ctx, ok := byFile[defFile.Path]
+		ctx, ok := byFile[def.File.Path]
 		if !ok {
 			continue
 		}
@@ -125,19 +129,6 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 		return infos[i].move.From < infos[j].move.From
 	})
 	return relos, infos, nil
-}
-
-// defIdentFile returns the mast.File containing the def ident for id's group,
-// or nil if the ident is not tracked or has no def.
-func defIdentFile(ix *mast.Index, id *ast.Ident) *mast.File {
-	grp := ix.Group(id)
-	if grp == nil {
-		return nil
-	}
-	if def := grp.DefIdent(); def != nil {
-		return def.File
-	}
-	return nil
 }
 
 // topLevelDefIdents returns the defining identifiers for a top-level

@@ -1,0 +1,11 @@
+exec gorelo apply 'a.go -> b.go' S.A=B
+grep 'B int' b.go
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+type S struct{ A int }

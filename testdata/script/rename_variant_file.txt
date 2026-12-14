@@ -1,0 +1,16 @@
+exec gorelo apply 'a_windows.go -> b_windows.go' a_windows.go:Foo=Bar
+grep 'var Bar' b_windows.go
+grep 'var Bar' a_linux.go
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a_linux.go --
+package p
+
+var Foo = 1
+-- a_windows.go --
+package p
+
+var Foo = 2
