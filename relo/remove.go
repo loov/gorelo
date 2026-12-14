@@ -55,6 +55,29 @@ func isRemoval(rr *resolvedRelo) bool {
 	return filepath.Base(rr.TargetFile) == removedFile
 }
 
+// Prefer the definition with the same constraint, then the only possible
+// definition. An ambiguous reference must not trigger method deletion.
+func variantDef(grp *mast.Group, file *mast.File) *mast.File {
+	var match *mast.File
+	ambiguous := false
+	for _, id := range grp.Idents {
+		if id.Kind != mast.IdentDef || id.File == nil {
+			continue
+		}
+		if id.File.BuildTag == file.BuildTag {
+			return id.File
+		}
+		if constraintsMayOverlap(id.File.BuildTag, file.BuildTag) {
+			ambiguous = ambiguous || match != nil
+			match = id.File
+		}
+	}
+	if ambiguous {
+		return nil
+	}
+	return match
+}
+
 // checkRemovals refuses the plan when code that stays still refers to a
 // removed declaration. It cannot see a method that is only needed to
 // satisfy an interface.
@@ -82,6 +105,9 @@ func checkRemovals(cc *compileCtx) error {
 		}
 		for _, id := range rr.Group.Idents {
 			if id.Kind == mast.IdentUse && id.File != nil && !inRemoved(id) {
+				if def := variantDef(rr.Group, id.File); def != nil && def != rr.File {
+					continue
+				}
 				return fmt.Errorf("cannot remove %q: still referenced at %v",
 					rr.Group.Name, cc.ix.Fset.Position(id.Ident.Pos()))
 			}

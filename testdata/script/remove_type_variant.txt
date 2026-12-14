@@ -1,0 +1,36 @@
+exec gorelo apply a_linux.go:T=-
+! exists a_linux.go
+grep 'func .* M' a_windows.go
+
+exec gorelo apply a_linux_amd64.go:U=-
+! exists a_linux_amd64.go
+grep 'func .* M' a_windows_amd64.go
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a_linux.go --
+package p
+
+type T int
+
+func (T) M() int { return 1 }
+-- a_windows.go --
+package p
+
+type T float64
+
+func (T) M() int { return 2 }
+-- a_linux_amd64.go --
+package p
+
+type U int
+
+func (U) M() int { return 1 }
+-- a_windows_amd64.go --
+package p
+
+type U float64
+
+func (U) M() int { return 2 }

@@ -80,6 +80,7 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 	// Phase 0: validate each relo.
 	seen := make(map[seenKey]*resolvedRelo)
 	var resolved []*resolvedRelo
+	renames := make(map[*mast.Group]string)
 
 	for _, r := range relos {
 		if r.Ident == nil {
@@ -156,6 +157,14 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 			continue
 		}
 
+		// Destinations are per file, but a rename applies to the whole group.
+		if r.Rename != "" {
+			if prev := renames[grp]; prev != "" && prev != r.Rename {
+				return nil, fmt.Errorf("conflicting renames for %q: %q and %q", grp.Name, prev, r.Rename)
+			}
+			renames[grp] = r.Rename
+		}
+
 		rr := &resolvedRelo{
 			Relo:       r,
 			Group:      grp,
@@ -199,6 +208,12 @@ func resolve(ix *mast.Index, relos []Relo, fmInfos []*fileMoveInfo, plan *Plan) 
 
 		seen[sk] = rr
 		resolved = append(resolved, rr)
+	}
+
+	for _, rr := range resolved {
+		if name := renames[rr.Group]; name != "" {
+			rr.TargetName = name
+		}
 	}
 
 	// Phase 1: synthesize additional relos.
@@ -257,6 +272,19 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[seenKey]*reso
 				typeRelo, ok := movedTypes[typeKey]
 				if !ok || !typeRelo.isCrossFileMove() || (typeRelo.FromFileMove != nil && !typeRelo.isCrossPackageMove()) {
 					continue
+				}
+
+				if isRemoval(typeRelo) {
+					owner := variantDef(typeRelo.Group, file)
+					if owner == nil {
+						continue // checkRemovals rejects ambiguous remaining uses.
+					}
+					if owner != typeRelo.File {
+						typeRelo = seen[seenKey{Group: typeRelo.Group, File: owner.Path}]
+						if typeRelo == nil || !isRemoval(typeRelo) {
+							continue
+						}
+					}
 				}
 
 				// Find the group for this method's name ident.

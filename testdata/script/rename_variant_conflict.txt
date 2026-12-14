@@ -1,0 +1,16 @@
+! exec gorelo check a_linux.go:F=G a_windows.go:F=H
+stderr 'conflicting renames'
+exec gorelo check a_linux.go:F=G a_windows.go:F=G
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a_linux.go --
+package p
+
+var F = 1
+-- a_windows.go --
+package p
+
+var F = 2
