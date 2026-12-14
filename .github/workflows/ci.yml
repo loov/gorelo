@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go test -race ./...
+      # The relo integration tests run go vet per fixture and can exceed 10m on hosted runners.
+      - run: go test -race -timeout=20m ./...
 
   lint:
     name: Lint
