@@ -261,7 +261,7 @@ func printDeclSummary(w io.Writer, ix *mast.Index, relos []relo.Relo, fileMoves 
 		name := grp.Name
 		kind := objectKindString(grp.Kind)
 
-		srcFile := relPath(absDir, ix.Fset.PositionFor(r.Ident.Pos(), false).Filename)
+		srcFile := physicalLocation(ix, absDir, r.Ident).File
 
 		// Describe the action.
 		switch {

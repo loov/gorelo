@@ -1,5 +1,6 @@
 exec gorelo refs Call
 stdout 'a.go:4'
+stdout 'a.go:5:21'
 exec gorelo deps Call
 stdout 'a.go:4'
 exec gorelo coverage --for API Call

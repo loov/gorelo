@@ -75,18 +75,24 @@ func (c *cmdRefs) Execute(ctx context.Context) error {
 }
 
 type refsResult struct {
-	Name    string    `json:"name"`
-	Kind    string    `json:"kind"`
-	DefFile string    `json:"def_file"`
-	DefLine int       `json:"def_line"`
-	Defs    []refsLoc `json:"defs"` // one per build-tag variant
-	Refs    []refsLoc `json:"refs"`
+	Name    string      `json:"name"`
+	Kind    string      `json:"kind"`
+	DefFile string      `json:"def_file"`
+	DefLine int         `json:"def_line"`
+	Defs    []sourceLoc `json:"defs"` // one per build-tag variant
+	Refs    []sourceLoc `json:"refs"`
 }
 
-type refsLoc struct {
+type sourceLoc struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
 	Col  int    `json:"col"`
+}
+
+// Pair a path on disk with its physical coordinates, even after //line.
+func physicalLocation(ix *mast.Index, absDir string, id *ast.Ident) sourceLoc {
+	pos := ix.Fset.PositionFor(id.Pos(), false)
+	return sourceLoc{File: relPath(absDir, pos.Filename), Line: pos.Line, Col: pos.Column}
 }
 
 func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) {
@@ -111,17 +117,12 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 	}
 
 	// A declaration with one copy per build tag has several definitions.
-	var defs []refsLoc
+	var defs []sourceLoc
 	for _, ident := range grp.Idents {
 		if ident.Kind != mast.IdentDef || ident.File == nil {
 			continue
 		}
-		pos := ix.Fset.PositionFor(ident.Ident.Pos(), false)
-		defs = append(defs, refsLoc{
-			File: relPath(absDir, ident.File.Path),
-			Line: pos.Line,
-			Col:  pos.Column,
-		})
+		defs = append(defs, physicalLocation(ix, absDir, ident.Ident))
 	}
 	sortLocs(defs)
 	var defFile string
@@ -141,17 +142,12 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 	if fg := ix.EmbeddedFieldGroup(id); item.Field != "" && fg != nil {
 		uses = append(slices.Clip(uses), fg.Idents...)
 	}
-	var refs []refsLoc
+	var refs []sourceLoc
 	for _, ident := range uses {
 		if ident.Kind != mast.IdentUse || ident.File == nil {
 			continue
 		}
-		pos := ix.Fset.PositionFor(ident.Ident.Pos(), false)
-		refs = append(refs, refsLoc{
-			File: relPath(absDir, ident.File.Path),
-			Line: pos.Line,
-			Col:  pos.Column,
-		})
+		refs = append(refs, physicalLocation(ix, absDir, ident.Ident))
 	}
 
 	sortLocs(refs)
@@ -166,7 +162,7 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 	}, nil
 }
 
-func sortLocs(locs []refsLoc) {
+func sortLocs(locs []sourceLoc) {
 	sort.Slice(locs, func(i, j int) bool {
 		if locs[i].File != locs[j].File {
 			return locs[i].File < locs[j].File

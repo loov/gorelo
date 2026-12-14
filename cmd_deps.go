@@ -145,11 +145,12 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 			return true
 		}
 
+		pos := physicalLocation(ix, absDir, def.Ident)
 		deps = append(deps, depsEntry{
 			Name: ref.Name,
 			Kind: objectKindString(ref.Kind),
-			File: relPath(absDir, def.File.Path),
-			Line: ix.Fset.PositionFor(def.Ident.Pos(), false).Line,
+			File: pos.File,
+			Line: pos.Line,
 		})
 		return true
 	}
@@ -169,11 +170,12 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		name = item.Name + "." + item.Field
 	}
 
+	pos := physicalLocation(ix, absDir, defIdent.Ident)
 	return depsResult{
 		Name:    name,
 		Kind:    objectKindString(grp.Kind),
-		DefFile: relPath(absDir, defIdent.File.Path),
-		DefLine: ix.Fset.PositionFor(defIdent.Ident.Pos(), false).Line,
+		DefFile: pos.File,
+		DefLine: pos.Line,
 		Deps:    deps,
 	}, nil
 }

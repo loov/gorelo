@@ -126,8 +126,8 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 			Entries: make([]coverageLoc, 0, len(methodHits[m])),
 		}
 		if def != nil && def.File != nil {
-			entry.File = relPath(absDir, def.File.Path)
-			entry.Line = ix.Fset.PositionFor(def.Ident.Pos(), false).Line
+			pos := physicalLocation(ix, absDir, def.Ident)
+			entry.File, entry.Line = pos.File, pos.Line
 		}
 		entry.Entries = append(entry.Entries, methodHits[m]...)
 		sort.Slice(entry.Entries, func(i, j int) bool { return entry.Entries[i].Name < entry.Entries[j].Name })
@@ -195,8 +195,8 @@ func groupLoc(ix *mast.Index, absDir string, grp *mast.Group) coverageLoc {
 	loc := coverageLoc{Name: grp.Name}
 	def := grp.DefIdent()
 	if def != nil && def.File != nil {
-		loc.File = relPath(absDir, def.File.Path)
-		loc.Line = ix.Fset.PositionFor(def.Ident.Pos(), false).Line
+		pos := physicalLocation(ix, absDir, def.Ident)
+		loc.File, loc.Line = pos.File, pos.Line
 	}
 	return loc
 }

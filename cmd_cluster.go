@@ -298,10 +298,11 @@ func collectMethods(ix *mast.Index, typeGrp *mast.Group, absDir string) []method
 				if methodGrp == nil || methodGrp.Pkg != typeGrp.Pkg || isTestFile(file.Path) || !methodWithType(typeGrp, methodGrp) {
 					continue
 				}
+				pos := physicalLocation(ix, absDir, fd.Name)
 				methods = append(methods, methodInfo{
 					name: fd.Name.Name,
-					file: relPath(absDir, file.Path),
-					line: ix.Fset.PositionFor(fd.Name.Pos(), false).Line,
+					file: pos.File,
+					line: pos.Line,
 				})
 			}
 		}
@@ -331,7 +332,7 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 	var nodes []nodeInfo
 
 	// Keep one node per group but count references from every build variant.
-	add := func(file *mast.File, name *ast.Ident, kind string, decl ast.Node) {
+	add := func(name *ast.Ident, kind string, decl ast.Node) {
 		grp := ix.Group(name)
 		if grp == nil || !grp.IsPackageScope() {
 			return
@@ -340,9 +341,10 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 		if !ok {
 			id = len(nodes)
 			groupToNode[grp] = id
+			pos := physicalLocation(ix, absDir, name)
 			nodes = append(nodes, nodeInfo{
 				id: id, group: grp, label: name.Name, kind: kind,
-				file: relPath(absDir, file.Path), line: ix.Fset.PositionFor(name.Pos(), false).Line,
+				file: pos.File, line: pos.Line,
 			})
 		}
 		nodes[id].declNodes = append(nodes[id].declNodes, decl)
@@ -355,16 +357,16 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
 				if d.Recv == nil && d.Name.Name != "init" {
-					add(file, d.Name, "func", d)
+					add(d.Name, "func", d)
 				}
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
 					switch s := spec.(type) {
 					case *ast.TypeSpec:
-						add(file, s.Name, "type", s)
+						add(s.Name, "type", s)
 					case *ast.ValueSpec:
 						for _, name := range s.Names {
-							add(file, name, genDeclKind(d.Tok), s)
+							add(name, genDeclKind(d.Tok), s)
 						}
 					}
 				}
@@ -411,13 +413,14 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 					// Cross-file: create a separate node, link later.
 					id := len(nodes)
 					groupToNode[methodGrp] = id
+					pos := physicalLocation(ix, absDir, fd.Name)
 					nodes = append(nodes, nodeInfo{
 						id:        id,
 						group:     methodGrp,
 						label:     recvName + "." + fd.Name.Name,
 						kind:      "method",
-						file:      relPath(absDir, file.Path),
-						line:      ix.Fset.PositionFor(fd.Name.Pos(), false).Line,
+						file:      pos.File,
+						line:      pos.Line,
 						declNodes: []ast.Node{fd},
 					})
 					methodEdges = append(methodEdges, deferredEdge{from: id, to: ni.id})
