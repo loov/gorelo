@@ -911,3 +911,13 @@ func TestApply_MoveToEndOfFileAfterInsertAtEnd(t *testing.T) {
 		"b.go": "xyz!BC",
 	})
 }
+
+func TestApply_MoveWithinMovedSpan(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Move(Span{"a", 1, 5}, Anchor{"b", 0}, MoveOptions{}, "outer")
+	p.Move(Span{"a", 3, 4}, Anchor{"a", 1}, MoveOptions{}, "inner")
+	p.Replace(Span{"a", 3, 4}, "y", "rename")
+	p.Insert(Anchor{"a", 3}, "pkg.", SideAfter, "qualify")
+	checkApply(t, &p, map[string][]byte{"a": []byte("[F(x)]")}, map[string]string{"a": "[]", "b": "pkg.yF()"})
+}

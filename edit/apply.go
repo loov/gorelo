@@ -3,6 +3,7 @@ package edit
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -62,21 +63,10 @@ func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
 		return nil, err
 	}
 
-	children := make(map[int][]int, len(p.prims))
-	for i := range p.prims {
-		children[parent[i]] = append(children[parent[i]], i)
-	}
-
-	realized, err := computeRealizedContent(p.prims, children, files)
+	topLevel, err := lowerMoves(p.prims, parent, files)
 	if err != nil {
 		return nil, err
 	}
-
-	topLevel, groupInserts, err := lowerMoves(p.prims, parent, realized, files)
-	if err != nil {
-		return nil, err
-	}
-	topLevel = append(topLevel, groupInserts...)
 
 	byFile := make(map[string][]Primitive)
 	for _, prim := range topLevel {
@@ -269,7 +259,7 @@ func relateToMove(prim Primitive, mv Move) (spanRel, error) {
 			return relDisjoint, nil
 		}
 		off := x.Anchor.Offset
-		if off <= mv.Span.Start || off >= mv.Span.End {
+		if off < mv.Span.Start || off >= mv.Span.End || (off == mv.Span.Start && x.Side != SideAfter) {
 			return relDisjoint, nil
 		}
 		return relContained, nil
@@ -295,94 +285,72 @@ func classifySpanIntoMove(sp Span, mv Move) (spanRel, error) {
 	return relDisjoint, nil
 }
 
-// computeRealizedContent produces the emitted bytes for each Move,
-// indexed by the Move's position in prims. Carried non-Move primitives
-// are applied in span-relative coordinates; carried Moves contribute a
-// Delete for their source range (their bytes relocate separately).
-func computeRealizedContent(prims []Primitive, children map[int][]int, files map[string][]byte) (map[int][]byte, error) {
-	realized := make(map[int][]byte)
+// Lower inner moves first so their destination edits travel with the
+// enclosing move when both ends are inside it. Index -1 denotes the file.
+func lowerMoves(prims []Primitive, parent []int, files map[string][]byte) ([]Primitive, error) {
+	edits := make(map[int][]Primitive)
+	pending := make(map[int][]pendingInsert)
+	var moves []int
 	for i, prim := range prims {
-		mv, ok := prim.(Move)
-		if !ok {
-			continue
+		if mv, ok := prim.(Move); ok {
+			moves = append(moves, i)
+			prim = Delete{Span: mv.Span, origin: mv.origin, callers: mv.callers}
 		}
-		src := files[mv.Span.Path]
-		span := src[mv.Span.Start:mv.Span.End]
-
-		var rel []Primitive
-		for _, ci := range children[i] {
-			switch x := prims[ci].(type) {
-			case Insert:
-				x.Anchor = Anchor{Path: "<carry>", Offset: x.Anchor.Offset - mv.Span.Start}
-				rel = append(rel, x)
-			case Delete:
-				x.Span = Span{Path: "<carry>", Start: x.Span.Start - mv.Span.Start, End: x.Span.End - mv.Span.Start}
-				rel = append(rel, x)
-			case Replace:
-				x.Span = Span{Path: "<carry>", Start: x.Span.Start - mv.Span.Start, End: x.Span.End - mv.Span.Start}
-				rel = append(rel, x)
-			case Move:
-				rel = append(rel, Delete{
-					Span:   Span{Path: "<carry>", Start: x.Span.Start - mv.Span.Start, End: x.Span.End - mv.Span.Start},
-					origin: x.origin,
-				})
-			}
-		}
-
-		out, err := applyToFile(span, rel)
+		edits[parent[i]] = append(edits[parent[i]], prim)
+	}
+	slices.SortFunc(moves, func(a, b int) int {
+		return spanArea(prims[a].(Move).Span) - spanArea(prims[b].(Move).Span)
+	})
+	for _, i := range moves {
+		mv := prims[i].(Move)
+		inserts, err := mergeMoveInserts(pending[i], files)
 		if err != nil {
 			return nil, err
 		}
-		realized[i] = applyMoveOptions(out, mv.Options, lineEnding(files[mv.Dest.Path], src))
-	}
-	return realized, nil
-}
-
-// lowerMoves converts Moves into (top-level Delete at source, top-level
-// grouped Insert at destination) pairs and returns the remaining
-// top-level non-Move primitives alongside the synthesized Inserts.
-//
-// Nested Moves do not emit a source-side Delete (the enclosing Move
-// already covers their source range) but do emit a destination-side
-// Insert.
-//
-// Destination anchors at end-of-file (-1) are resolved to the file's
-// length so they group with explicit anchors at the same offset.
-func lowerMoves(prims []Primitive, parent []int, realized map[int][]byte, files map[string][]byte) ([]Primitive, []Primitive, error) {
-	var topLevel []Primitive
-	var pending []pendingInsert
-
-	for i, prim := range prims {
-		if mv, ok := prim.(Move); ok {
-			dest := mv.Dest
-			if dest.Offset == -1 {
-				dest.Offset = len(files[dest.Path])
+		carried := append(edits[i], inserts...)
+		for j, prim := range carried {
+			switch x := prim.(type) {
+			case Insert:
+				x.Anchor.Offset -= mv.Span.Start
+				carried[j] = x
+			case Delete:
+				x.Span.Start -= mv.Span.Start
+				x.Span.End -= mv.Span.Start
+				carried[j] = x
+			case Replace:
+				x.Span.Start -= mv.Span.Start
+				x.Span.End -= mv.Span.Start
+				carried[j] = x
 			}
-			pending = append(pending, pendingInsert{
-				dest:       dest,
-				eof:        mv.Dest.Offset == -1,
-				keyword:    mv.Options.GroupKeyword,
-				content:    realized[i],
-				origin:     mv.origin,
-				sourceSpan: mv.Span,
-				render:     mv.Options.GroupRender,
-				order:      mv.Options.Order,
-			})
-			if parent[i] == -1 {
-				topLevel = append(topLevel, Delete{Span: mv.Span, origin: mv.origin})
-			}
-			continue
 		}
-		if parent[i] == -1 {
-			topLevel = append(topLevel, prim)
+		src := files[mv.Span.Path]
+		out, err := applyToFile(src[mv.Span.Start:mv.Span.End], carried)
+		if err != nil {
+			return nil, err
 		}
-	}
 
-	groupInserts, err := mergeMoveInserts(pending, files)
-	if err != nil {
-		return nil, nil, err
+		dest := mv.Dest
+		if dest.Offset == -1 {
+			dest.Offset = len(files[dest.Path])
+		}
+		owner := parent[i]
+		for owner >= 0 {
+			span := prims[owner].(Move).Span
+			if dest.Path == span.Path && span.Start <= dest.Offset && dest.Offset < span.End {
+				break
+			}
+			owner = parent[owner]
+		}
+		pending[owner] = append(pending[owner], pendingInsert{
+			dest: dest, eof: mv.Dest.Offset == -1,
+			keyword: mv.Options.GroupKeyword,
+			content: applyMoveOptions(out, mv.Options, lineEnding(files[dest.Path], src)),
+			origin:  mv.origin, sourceSpan: mv.Span,
+			render: mv.Options.GroupRender, order: mv.Options.Order,
+		})
 	}
-	return topLevel, groupInserts, nil
+	inserts, err := mergeMoveInserts(pending[-1], files)
+	return append(edits[-1], inserts...), err
 }
 
 // mergeMoveInserts consolidates pending Move-destination Inserts into one

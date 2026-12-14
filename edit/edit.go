@@ -30,7 +30,8 @@ type Span struct {
 
 // Side disambiguates the ordering of two Inserts that share an Anchor.
 // An Insert with Side=Before lands immediately before any Insert with
-// Side=After at the same offset.
+// Side=After at the same offset. At the start of a Move, SideAfter
+// travels with the moved text and SideBefore stays behind.
 type Side int
 
 const (
