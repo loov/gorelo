@@ -1041,16 +1041,17 @@ func discoverMissedDirs(dir string, loadedDirs map[string]bool) []string {
 	return missed
 }
 
-// discoverPkgName parses the package clause from the first non-test .go file
-// in dir to determine the package name.
+// A directory may contain only tagged tests. Prefer a production file
+// when present, then fall back to the test package's base name.
 func discoverPkgName(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
 	}
+	var testPkg string
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !isGoFileName(name) || strings.HasSuffix(name, "_test.go") {
+		if e.IsDir() || !isGoFileName(name) {
 			continue
 		}
 		path := filepath.Join(dir, name)
@@ -1066,9 +1067,13 @@ func discoverPkgName(dir string) string {
 		if err != nil || f.Name == nil {
 			continue
 		}
+		if strings.HasSuffix(name, "_test.go") {
+			testPkg = strings.TrimSuffix(f.Name.Name, "_test")
+			continue
+		}
 		return f.Name.Name
 	}
-	return ""
+	return testPkg
 }
 
 // ReadModulePath reads the module path from the go.mod file in dir.

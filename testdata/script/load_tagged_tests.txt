@@ -1,0 +1,28 @@
+exec go test -tags=special ./...
+exec gorelo apply M=N
+exec go test -tags=special ./...
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package p
+
+func M() {}
+-- b/b_test.go --
+//go:build special
+
+package b
+
+import "example.com/m"
+
+func Check() { p.M() }
+-- c/c_test.go --
+//go:build special
+
+package c_test
+
+import "example.com/m"
+
+func Check() { p.M() }
