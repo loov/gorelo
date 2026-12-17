@@ -1,0 +1,44 @@
+# grep scopes and coverage entries select a set of declarations, so a
+# name that matches several of them is not an error.
+exec gorelo grep panic ./p.Close
+stdout 'A\.Close'
+stdout 'B\.Close'
+
+exec gorelo coverage -for ./p.DB TestGet
+stdout 'TestGet.*Get'
+stdout '2 of 2 entries'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p/p.go --
+package p
+
+type A struct{}
+
+func (A) Close() { panic("a") }
+
+type B struct{}
+
+func (B) Close() { panic("b") }
+
+type DB struct{}
+
+func (DB) Get() {}
+-- p/p_test.go --
+package p
+
+import "testing"
+
+func TestGet(t *testing.T) { DB{}.Get() }
+-- q/q_test.go --
+package q
+
+import (
+	"testing"
+
+	"example.com/m/p"
+)
+
+func TestGet(t *testing.T) { p.DB{}.Get() }

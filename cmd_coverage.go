@@ -380,7 +380,8 @@ func collectEntries(ix *mast.Index, absDir string, args []string) ([]*mast.Group
 		// Pre-resolve a non-glob source so "./pkg" turns into a package path.
 		resolvedSource := item.Source
 		if !hasGlob(item.Source) {
-			item, resolvedSource, err = relo.ResolveItem(ix, item, absDir)
+			// Entries form a set, so a name in several packages is fine.
+			item, resolvedSource, err = relo.ResolveItemSource(ix, item, absDir)
 			if err != nil {
 				return nil, err
 			}

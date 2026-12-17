@@ -267,26 +267,22 @@ func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, er
 			return nil, fmt.Errorf("grep specifier %q must not contain '=' or a rename/attach", arg)
 		}
 
-		if item.Source != "" && !hasGlob(item.Source) && !hasGlob(item.Name) && !hasGlob(item.Field) {
-			item, _, err = relo.ResolveItem(ix, item, absDir)
-			if err != nil {
-				return nil, err
+		// A scope selects a set, so a name matching several declarations
+		// is not ambiguous here.
+		source := item.Source
+		if source != "" && !hasGlob(source) {
+			if !hasGlob(item.Name) && !hasGlob(item.Field) {
+				item, source, err = relo.ResolveItemSource(ix, item, absDir)
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				source = relo.ResolveSource(ix, source, absDir)
 			}
 		}
-		spec := grepSpec{
-			source: item.Source,
-			name:   item.Name,
-			field:  item.Field,
-		}
-		if item.IsFileMove { // bare "file.go": scope to that file, any name
-			spec.source = item.Source
+		spec := grepSpec{source: source, name: item.Name, field: item.Field}
+		if spec.name == "" { // bare "file.go": scope to that file, any name
 			spec.name = "*"
-		}
-		if spec.name == "" {
-			spec.name = "*"
-		}
-		if spec.source != "" && !hasGlob(spec.source) {
-			spec.source = relo.ResolveSource(ix, spec.source, absDir)
 		}
 		// DWIM: a bare, literal name that resolves to a type means "this
 		// type's methods", so "./pkg.DB" behaves like "./pkg.DB#*". Without
