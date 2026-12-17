@@ -316,10 +316,7 @@ func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typePar
 // take the receiver argument, and is refused.
 func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 	ix, edits, imports := cc.ix, cc.edits, cc.imports
-	var srcImportPath string
-	if !rr.isCrossPackageMove() && rr.File != nil {
-		srcImportPath = guessImportPath(rr.SourceDir)
-	}
+	sameSrcPkg := !rr.isCrossPackageMove() && rr.File != nil
 	_, ptrRecv := fd.Recv.List[0].Type.(*ast.StarExpr)
 
 	for _, id := range rr.Group.Idents {
@@ -353,7 +350,12 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 
 		// For same-package detaches, add the source package qualifier
 		// at cross-package call sites.
-		if srcImportPath != "" && id.File.Pkg != rr.File.Pkg {
+		if sameSrcPkg && id.File.Pkg != rr.File.Pkg {
+			srcImportPath := cc.cachedImportPath(rr.SourceDir)
+			if srcImportPath == "" {
+				return fmt.Errorf("cannot detach %q: cannot determine the import path of %s for the call at %v",
+					rr.Group.Name, rr.SourceDir, fset.Position(sel.Pos()))
+			}
 			site := cc.siteNames(id.File.Syntax, id.Ident.Pos())
 			name := addImportEntryAt(imports, ix, filePath, importEntry{Path: srcImportPath}, site)
 			emitEdit(edits, filePath, selStart, selStart, name+".", "detach-callsite-pkg-qualifier")
