@@ -1,14 +1,18 @@
 "use strict";
 
 // Theme toggle: cycles system -> light -> dark -> system.
-// Persists choice in localStorage and syncs across frames.
+// Persists choice in localStorage; other frames follow via the storage event.
 
 var STORAGE_KEY = "mast-browser-theme";
 var THEMES = ["system", "light", "dark"];
 var LABELS = { system: "auto", light: "light", dark: "dark" };
 
+function validTheme(theme) {
+	return THEMES.indexOf(theme) >= 0 ? theme : "system";
+}
+
 function currentTheme() {
-	return localStorage.getItem(STORAGE_KEY) || "system";
+	return validTheme(localStorage.getItem(STORAGE_KEY));
 }
 
 function applyTheme(theme) {
@@ -29,16 +33,6 @@ function cycleTheme() {
 	var next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
 	localStorage.setItem(STORAGE_KEY, next);
 	applyTheme(next);
-
-	// Sync to iframe if present.
-	var iframe = document.querySelector("iframe[name=src]");
-	if (iframe && iframe.contentDocument) {
-		var iframeRoot = iframe.contentDocument.documentElement;
-		iframeRoot.removeAttribute("data-theme");
-		if (next === "light" || next === "dark") {
-			iframeRoot.setAttribute("data-theme", next);
-		}
-	}
 }
 
 // Apply on load.
@@ -47,7 +41,7 @@ applyTheme(currentTheme());
 // Listen for storage changes from other frames.
 window.addEventListener("storage", function (e) {
 	if (e.key === STORAGE_KEY) {
-		applyTheme(e.newValue || "system");
+		applyTheme(validTheme(e.newValue));
 	}
 });
 

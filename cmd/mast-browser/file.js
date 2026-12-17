@@ -15,11 +15,19 @@ function openRefsPanel(gid) {
 	highlightGroup(gid);
 	fetch("/group?id=" + encodeURIComponent(gid))
 		.then(function (r) {
+			if (!r.ok) throw new Error("/group: " + r.status + " " + r.statusText);
 			return r.json();
 		})
 		.then(function (data) {
 			if (activeGroupId !== gid) return;
+			data.files = data.files || [];
 			renderRefs(data);
+			refsPane.classList.add("open");
+		})
+		.catch(function (err) {
+			if (activeGroupId !== gid) return;
+			refsTitle.textContent = String(err);
+			while (refsBody.firstChild) refsBody.removeChild(refsBody.firstChild);
 			refsPane.classList.add("open");
 		});
 }
@@ -51,7 +59,7 @@ function clearHighlights() {
 
 document.getElementById("refs-close").addEventListener("click", closeRefsPanel);
 
-sourcePane.addEventListener("click", function (e) {
+function onIdentActivate(e) {
 	var el = e.target;
 	while (el && !el.classList.contains("ident")) {
 		if (el === sourcePane) return;
@@ -64,6 +72,17 @@ sourcePane.addEventListener("click", function (e) {
 		closeRefsPanel();
 	} else {
 		openRefsPanel(gid);
+	}
+}
+
+sourcePane.addEventListener("click", onIdentActivate);
+sourcePane.addEventListener("keydown", function (e) {
+	if (
+		(e.key === "Enter" || e.key === " ") &&
+		e.target.classList.contains("ident")
+	) {
+		e.preventDefault();
+		onIdentActivate(e);
 	}
 });
 
@@ -83,8 +102,8 @@ sourcePane.addEventListener("click", function (e) {
 //         context: [string], // source lines surrounding the references
 //         highlights: [{
 //           line: int,       // 1-based line number
-//           col:  int,       // 1-based byte column
-//           len:  int,       // identifier length in bytes
+//           col:  int,       // 1-based column in UTF-16 code units
+//           len:  int,       // identifier length in UTF-16 code units
 //           kind: string     // "def" or "use"
 //         }]
 //       }]

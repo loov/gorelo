@@ -34,25 +34,28 @@
 	--hue-def: 55;
 	--hue-use: 160;
 
-	--bg: var(--color-16);
-	--bg-surface: var(--color-15);
-	--bg-highlight: var(--color-12);
+	/* Light and dark palettes; color-scheme picks one. */
+	color-scheme: light dark;
 
-	--border: var(--color-14);
+	--bg: light-dark(var(--color-1), var(--color-16));
+	--bg-surface: light-dark(var(--color-2), var(--color-15));
+	--bg-highlight: light-dark(var(--color-4), var(--color-12));
 
-	--text: var(--color-2);
-	--text-muted: var(--color-5);
-	--text-dim: var(--color-9);
+	--border: light-dark(var(--color-3), var(--color-14));
 
-	--accent: oklch(72% 0.14 var(--hue-accent));
+	--text: light-dark(var(--color-15), var(--color-2));
+	--text-muted: light-dark(var(--color-11), var(--color-5));
+	--text-dim: light-dark(var(--color-8), var(--color-9));
 
-	--def: oklch(78% 0.14 var(--hue-def));
-	--def-bg: oklch(40% 0.06 var(--hue-def) / 0.5);
-	--def-highlight: oklch(32% 0.08 var(--hue-def));
+	--accent: light-dark(oklch(45% 0.18 var(--hue-accent)), oklch(72% 0.14 var(--hue-accent)));
 
-	--use: oklch(78% 0.1 var(--hue-use));
-	--use-bg: oklch(40% 0.05 var(--hue-use) / 0.5);
-	--use-highlight: oklch(32% 0.06 var(--hue-use));
+	--def: light-dark(oklch(45% 0.14 var(--hue-def)), oklch(78% 0.14 var(--hue-def)));
+	--def-bg: light-dark(oklch(88% 0.06 var(--hue-def) / 0.6), oklch(40% 0.06 var(--hue-def) / 0.5));
+	--def-highlight: light-dark(oklch(82% 0.08 var(--hue-def)), oklch(32% 0.08 var(--hue-def)));
+
+	--use: light-dark(oklch(40% 0.1 var(--hue-use)), oklch(78% 0.1 var(--hue-use)));
+	--use-bg: light-dark(oklch(88% 0.05 var(--hue-use) / 0.6), oklch(40% 0.05 var(--hue-use) / 0.5));
+	--use-highlight: light-dark(oklch(82% 0.06 var(--hue-use)), oklch(32% 0.06 var(--hue-use)));
 
 	--sidebar-width: var(--size-14);
 	--refs-width: 45%;
@@ -60,54 +63,12 @@
 	--ref-line-num-width: 45px;
 }
 
-/* --- light theme --- */
-@media (prefers-color-scheme: light) {
-	:root:not([data-theme="dark"]) {
-		color-scheme: light;
-
-		--bg: var(--color-1);
-		--bg-surface: var(--color-2);
-		--bg-highlight: var(--color-4);
-
-		--border: var(--color-3);
-
-		--text: var(--color-15);
-		--text-muted: var(--color-11);
-		--text-dim: var(--color-8);
-
-		--accent: oklch(45% 0.18 var(--hue-accent));
-
-		--def: oklch(45% 0.14 var(--hue-def));
-		--def-bg: oklch(88% 0.06 var(--hue-def) / 0.6);
-		--def-highlight: oklch(82% 0.08 var(--hue-def));
-
-		--use: oklch(40% 0.1 var(--hue-use));
-		--use-bg: oklch(88% 0.05 var(--hue-use) / 0.6);
-		--use-highlight: oklch(82% 0.06 var(--hue-use));
-	}
-}
+/* An explicit choice from the theme toggle overrides the system scheme. */
 :root[data-theme="light"] {
 	color-scheme: light;
-
-	--bg: var(--color-1);
-	--bg-surface: var(--color-2);
-	--bg-highlight: var(--color-4);
-
-	--border: var(--color-3);
-
-	--text: var(--color-15);
-	--text-muted: var(--color-11);
-	--text-dim: var(--color-8);
-
-	--accent: oklch(45% 0.18 var(--hue-accent));
-
-	--def: oklch(45% 0.14 var(--hue-def));
-	--def-bg: oklch(88% 0.06 var(--hue-def) / 0.6);
-	--def-highlight: oklch(82% 0.08 var(--hue-def));
-
-	--use: oklch(40% 0.1 var(--hue-use));
-	--use-bg: oklch(88% 0.05 var(--hue-use) / 0.6);
-	--use-highlight: oklch(82% 0.06 var(--hue-use));
+}
+:root[data-theme="dark"] {
+	color-scheme: dark;
 }
 
 /* --- reset --- */
