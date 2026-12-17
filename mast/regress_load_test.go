@@ -3,6 +3,7 @@ package mast_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/loov/gorelo/mast"
@@ -160,5 +161,37 @@ func TestForeignPackageClauseLinked(t *testing.T) {
 	}
 	if groupAt(t, ix, "a.go", "F", 0) != groupAt(t, ix, "gen.go", "F", 0) {
 		t.Error("m.F in gen.go is not in F's group")
+	}
+}
+
+// TestLoadPatternScope verifies that the walk for constraint-excluded
+// directories stays within the directories the patterns name.
+func TestLoadPatternScope(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"a.go":         "package m\n",
+		"b/b.go":       "package b\n",
+		"p/p_plan9.go": "package p\n",
+		"p/q/q.go":     "package q\n",
+	})
+	for _, tt := range []struct {
+		pattern string
+		want    []string
+	}{
+		{".", []string{"m"}},
+		{"./p", []string{"m/p"}},
+		{"./p/...", []string{"m/p", "m/p/q"}},
+		{"./...", []string{"m", "m/b", "m/p", "m/p/q"}},
+		{"./nope", nil},
+	} {
+		ix, _ := mast.Load(&mast.Config{Dir: dir}, tt.pattern)
+		var got []string
+		for _, pkg := range ix.Pkgs {
+			got = append(got, pkg.Path)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("Load(%q) = %v, want %v", tt.pattern, got, tt.want)
+		}
 	}
 }

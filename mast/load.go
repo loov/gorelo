@@ -3,6 +3,7 @@ package mast
 import (
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
@@ -31,16 +32,15 @@ type parsedFile struct {
 // load implements the hybrid loading strategy.
 func load(cfg *Config, patterns ...string) (*Index, error) {
 	// Module dirs reported by packages.Load are absolute; the missed-dir
-	// walk must produce comparable paths.
-	if cfg.Dir != "" {
-		abs, err := filepath.Abs(cfg.Dir)
-		if err != nil {
-			return nil, err
-		}
-		c := *cfg
-		c.Dir = abs
-		cfg = &c
+	// walk must produce comparable paths. An empty Dir is the working
+	// directory, which Abs resolves.
+	abs, err := filepath.Abs(cfg.Dir)
+	if err != nil {
+		return nil, err
 	}
+	c := *cfg
+	c.Dir = abs
+	cfg = &c
 
 	ix := &Index{
 		Fset:           token.NewFileSet(),
@@ -100,49 +100,26 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	// (e.g., //go:build linux files on Windows), packages.Load skips the
 	// directory entirely. Walk the filesystem to find these directories and
 	// load them manually.
-	if cfg.Dir != "" {
-		// The walk skips nested modules, so each loaded module that
-		// does not hold cfg.Dir (a go.work member) gets a walk of its own.
-		roots := []string{cfg.Dir}
-		// A workspace member with no host files has no initial package.
-		for _, pattern := range patterns {
-			if dir, ok := strings.CutSuffix(pattern, "/..."); ok && strings.HasPrefix(dir, "./") {
-				root := filepath.Join(cfg.Dir, filepath.FromSlash(dir))
-				if !slices.Contains(roots, root) && ReadModulePath(root) != "" {
-					roots = append(roots, root)
-				}
-			}
+	for _, dir := range discoverMissedDirs(walkRoots(cfg.Dir, patterns, initial), loadedDirs) {
+		pkgPath := ImportPath(dir)
+		if pkgPath == "" {
+			continue
 		}
-		for _, pkg := range initial {
-			if m := pkg.Module; m != nil && m.Dir != "" && !slices.Contains(roots, m.Dir) && !isWithin(cfg.Dir, m.Dir) {
-				roots = append(roots, m.Dir)
-			}
-		}
-		var missed []string
-		for _, root := range roots {
-			missed = append(missed, discoverMissedDirs(root, loadedDirs)...)
-		}
-		for _, dir := range missed {
-			pkgPath := ImportPath(dir)
-			if pkgPath == "" {
-				continue
-			}
 
-			name := discoverPkgName(dir)
-			if name == "" {
-				continue
-			}
-
-			synth := &packages.Package{
-				PkgPath: pkgPath,
-				Name:    name,
-				GoFiles: []string{filepath.Join(dir, "_.go")},
-			}
-
-			pkgs, errs := loadPackage(ix, synth, pkgsCfg, depPkgs)
-			ix.Pkgs = append(ix.Pkgs, pkgs...)
-			ix.Errors = append(ix.Errors, errs...)
+		name := discoverPkgName(dir)
+		if name == "" {
+			continue
 		}
+
+		synth := &packages.Package{
+			PkgPath: pkgPath,
+			Name:    name,
+			GoFiles: []string{filepath.Join(dir, "_.go")},
+		}
+
+		pkgs, errs := loadPackage(ix, synth, pkgsCfg, depPkgs)
+		ix.Pkgs = append(ix.Pkgs, pkgs...)
+		ix.Errors = append(ix.Errors, errs...)
 	}
 
 	// Resolve idents that were untracked due to build-tag partitioning.
@@ -945,49 +922,110 @@ func hasConflictingDefinitions(tagGroups map[string][]parsedFile, tagOrder []str
 	return false
 }
 
-// discoverMissedDirs walks dir recursively and returns directories containing
-// .go files that are not in loadedDirs. It skips directories starting with
-// "." or "_", "vendor" and "testdata" directories, and directories holding
-// a nested module's go.mod, matching the behavior of Go's "./..." pattern.
-func discoverMissedDirs(dir string, loadedDirs map[string]bool) []string {
+// walkRoot is a directory a pattern names, and whether the pattern
+// covers the directories below it too.
+type walkRoot struct {
+	dir       string
+	recursive bool
+}
+
+// walkRoots returns the directories the filesystem patterns name, so the
+// missed-dir walk stays within them. "dir/..." covers dir and what lies
+// below; a plain directory pattern covers only that directory. A wildcard
+// elsewhere ("./a...", "./x/.../y") covers the whole directory before it,
+// which may load more than go list would. Import path patterns are not
+// walked.
+//
+// In a workspace "./..." also matches the member modules below the
+// directory, which the walk would skip as nested modules, so each member
+// module of an initial package below a recursive root is a root too.
+func walkRoots(dir string, patterns []string, initial []*packages.Package) []walkRoot {
+	var roots []walkRoot
+	add := func(r walkRoot) {
+		if !slices.Contains(roots, r) {
+			roots = append(roots, r)
+		}
+	}
+	for _, p := range patterns {
+		if !build.IsLocalImport(p) && !filepath.IsAbs(p) {
+			continue
+		}
+		r := walkRoot{dir: p}
+		if i := strings.Index(p, "..."); i >= 0 {
+			r = walkRoot{dir: p[:strings.LastIndex(p[:i], "/")+1], recursive: true}
+		}
+		if !filepath.IsAbs(r.dir) {
+			r.dir = filepath.Join(dir, filepath.FromSlash(r.dir))
+		}
+		add(r)
+	}
+	for _, pkg := range initial {
+		m := pkg.Module
+		if m == nil || m.Dir == "" {
+			continue
+		}
+		for _, r := range roots {
+			if r.recursive && isWithin(m.Dir, r.dir) {
+				add(walkRoot{dir: m.Dir, recursive: true})
+				break
+			}
+		}
+	}
+	return roots
+}
+
+// discoverMissedDirs returns the directories under roots that contain
+// .go files and are not in loadedDirs. Recursive walks skip directories
+// starting with "." or "_", "vendor" and "testdata" directories, and
+// directories holding a nested module's go.mod, matching the behavior of
+// Go's "./..." pattern.
+func discoverMissedDirs(roots []walkRoot, loadedDirs map[string]bool) []string {
 	var missed []string
-	// The walk is best-effort: it only recovers directories that
-	// packages.Load already skipped, and a directory we cannot read
-	// cannot be loaded as a package either. The callback skips errored
-	// entries instead of aborting, so WalkDir never returns an error.
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
+	seen := maps.Clone(loadedDirs)
+	check := func(path string) {
+		if seen[path] {
+			return
 		}
-		if !d.IsDir() {
-			return nil
-		}
-		if path != dir {
-			name := d.Name()
-			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") ||
-				name == "vendor" || name == "testdata" {
-				return filepath.SkipDir
-			}
-			// A nested module is not part of this one.
-			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
-				return filepath.SkipDir
-			}
-		}
-		if loadedDirs[path] {
-			return nil
-		}
+		seen[path] = true
 		entries, err := os.ReadDir(path)
 		if err != nil {
-			return nil
+			return
 		}
 		for _, e := range entries {
 			if !e.IsDir() && isGoFileName(e.Name()) {
 				missed = append(missed, path)
-				return nil
+				return
 			}
 		}
-		return nil
-	})
+	}
+	for _, root := range roots {
+		if !root.recursive {
+			check(root.dir)
+			continue
+		}
+		// The walk is best-effort: it only recovers directories that
+		// packages.Load already skipped, and a directory we cannot read
+		// cannot be loaded as a package either. The callback skips errored
+		// entries instead of aborting, so WalkDir never returns an error.
+		_ = filepath.WalkDir(root.dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			if path != root.dir {
+				name := d.Name()
+				if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") ||
+					name == "vendor" || name == "testdata" {
+					return filepath.SkipDir
+				}
+				// A nested module is not part of this one.
+				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+					return filepath.SkipDir
+				}
+			}
+			check(path)
+			return nil
+		})
+	}
 	return missed
 }
 
