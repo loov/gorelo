@@ -1,0 +1,47 @@
+# deps works on declarations and methods, not fields.
+! exec gorelo deps ./q.T.F
+stderr 'deps works on declarations and methods, not fields'
+
+# With several names and values, each name depends on its own value.
+exec gorelo deps ./q.A
+stdout 'func +f '
+! stdout 'func +g '
+exec gorelo deps ./q.B
+stdout 'func +g '
+! stdout 'func +f '
+
+# deps and ls --deps list the same things: methods as Type.Method, and
+# a name two packages share with its package path.
+exec gorelo deps ./q.Use
+stdout 'type +example\.com/m/p\.Plan '
+stdout 'type +example\.com/m/q\.Plan '
+stdout 'method +T\.M '
+! stdout 'field'
+exec gorelo ls --deps ./q.Use
+stdout 'deps: T, T\.M, example\.com/m/p\.Plan, example\.com/m/q\.Plan$'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p/p.go --
+package p
+
+type Plan struct{}
+-- q/q.go --
+package q
+
+import "example.com/m/p"
+
+type Plan struct{}
+
+type T struct{ F int }
+
+func (T) M() {}
+
+func f() int { return 1 }
+func g() int { return 2 }
+
+var A, B = f(), g()
+
+func Use(_ p.Plan, _ Plan, t T) { t.M(); _ = t.F }

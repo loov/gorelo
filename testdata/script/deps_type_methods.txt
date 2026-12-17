@@ -1,10 +1,10 @@
 exec gorelo deps S
 stdout 'type +T '
-stdout -count=1 'method +Do '
+stdout -count=1 'method +T\.Do '
 ! stdout 'field +A '
-! stdout 'method +Use '
+! stdout 'method +S\.Use '
 exec gorelo deps S.Use
-stdout 'method +Do '
+stdout 'method +T\.Do '
 
 -- go.mod --
 module example.com/m

@@ -344,27 +344,7 @@ func countRefs(grp *mast.Group) int {
 }
 
 func collectDeclDeps(ix *mast.Index, node ast.Node, self *mast.Group) []string {
-	seen := map[*mast.Group]bool{self: true}
-	var names []string
-
-	ast.Inspect(node, func(n ast.Node) bool {
-		ident, ok := n.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		ref := packageReference(ix, ident)
-		if ref == nil || seen[ref] {
-			return true
-		}
-		// Only include types, funcs, vars, consts — skip fields and methods.
-		switch ref.Kind {
-		case mast.ObjectTypeName, mast.ObjectFunc, mast.ObjectVar, mast.ObjectConst:
-			seen[ref] = true
-			names = append(names, ref.Name)
-		}
-		return true
-	})
-
+	names := depNames(declDeps(ix, []ast.Node{node}, map[*mast.Group]bool{self: true}))
 	sort.Strings(names)
 	return names
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"maps"
 	"sort"
 	"strconv"
 
@@ -115,47 +116,34 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 
 	nodes := declNodes(grp)
 	if len(nodes) == 0 {
-		return depsResult{}, fmt.Errorf("could not find declaration node for %q", arg)
+		return depsResult{}, fmt.Errorf("deps works on declarations and methods, not fields or interface methods: %q", arg)
 	}
 
 	// Walk the declarations of every build-tag variant and collect
 	// referenced groups.
-	seen := map[*mast.Group]bool{grp: true} // exclude self
+	skip := map[*mast.Group]bool{grp: true} // exclude self
 	if grp.Kind == mast.ObjectTypeName {
 		for _, method := range collectTypeMethods(ix, grp) {
-			seen[method] = true
+			skip[method] = true
 			nodes = append(nodes, declNodes(method)...)
 		}
 	}
-	var deps []depsEntry
-
-	inspect := func(n ast.Node) bool {
-		ident, ok := n.(*ast.Ident)
-		if !ok {
-			return true
+	var refs []*mast.Group
+	for _, ref := range declDeps(ix, nodes, skip) {
+		if def := ref.DefIdent(); def != nil && def.File != nil {
+			refs = append(refs, ref)
 		}
-		ref := packageReference(ix, ident)
-		if ref == nil || seen[ref] {
-			return true
-		}
-		seen[ref] = true
-
-		def := ref.DefIdent()
-		if def == nil || def.File == nil {
-			return true
-		}
-
-		pos := physicalLocation(ix, absDir, def.Ident)
+	}
+	names := depNames(refs)
+	deps := make([]depsEntry, 0, len(refs))
+	for i, ref := range refs {
+		pos := physicalLocation(ix, absDir, ref.DefIdent().Ident)
 		deps = append(deps, depsEntry{
-			Name: ref.Name,
+			Name: names[i],
 			Kind: objectKindString(ref.Kind),
 			File: pos.File,
 			Line: pos.Line,
 		})
-		return true
-	}
-	for _, node := range nodes {
-		ast.Inspect(node, inspect)
 	}
 
 	sort.Slice(deps, func(i, j int) bool {
@@ -199,6 +187,64 @@ func packageReference(ix *mast.Index, id *ast.Ident) *mast.Group {
 	return nil
 }
 
+// declDeps returns the groups that nodes use, as packageReference
+// selects them, each once and in order of first use, skipping those in
+// skip. deps and ls --deps share it so they agree.
+func declDeps(ix *mast.Index, nodes []ast.Node, skip map[*mast.Group]bool) []*mast.Group {
+	seen := maps.Clone(skip)
+	if seen == nil {
+		seen = make(map[*mast.Group]bool)
+	}
+	var refs []*mast.Group
+	for _, node := range nodes {
+		ast.Inspect(node, func(n ast.Node) bool {
+			ident, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if ref := packageReference(ix, ident); ref != nil && !seen[ref] {
+				seen[ref] = true
+				refs = append(refs, ref)
+			}
+			return true
+		})
+	}
+	return refs
+}
+
+// depNames names each group for a list of dependencies: a method as
+// Type.Method, and a name that several groups share with its package
+// path in front.
+func depNames(groups []*mast.Group) []string {
+	names := make([]string, len(groups))
+	count := make(map[string]int)
+	for i, g := range groups {
+		names[i] = memberName(g)
+		count[names[i]]++
+	}
+	for i, g := range groups {
+		if count[names[i]] > 1 {
+			names[i] = g.Pkg + "." + names[i]
+		}
+	}
+	return names
+}
+
+// memberName returns g's name, as Type.Method when g is a method.
+func memberName(g *mast.Group) string {
+	def := g.DefIdent()
+	if g.Kind != mast.ObjectMethod || def == nil || def.File == nil {
+		return g.Name
+	}
+	if fd, ok := findDeclNode(def.File.Syntax, def.Ident).(*ast.FuncDecl); ok && fd.Recv != nil {
+		return mast.ReceiverTypeName(fd.Recv) + "." + g.Name
+	}
+	if owner := ownerIdent(def.File.Syntax, def.Ident); owner != nil { // interface method
+		return owner.Name + "." + g.Name
+	}
+	return g.Name
+}
+
 // declNodes returns the top-level declaration node of every definition in
 // g. Build-tag variants of one declaration share a group, so there is one
 // node per variant.
@@ -216,6 +262,8 @@ func declNodes(g *mast.Group) []ast.Node {
 }
 
 // findDeclNode finds the top-level declaration node containing ident.
+// For one of several names with a value each, as in var a, b = f(), g(),
+// it returns a spec holding only that name's value.
 func findDeclNode(file *ast.File, ident *ast.Ident) ast.Node {
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
@@ -231,10 +279,14 @@ func findDeclNode(file *ast.File, ident *ast.Ident) ast.Node {
 						return s
 					}
 				case *ast.ValueSpec:
-					for _, name := range s.Names {
-						if name == ident {
-							return s
+					for i, name := range s.Names {
+						if name != ident {
+							continue
 						}
+						if len(s.Names) > 1 && len(s.Values) == len(s.Names) {
+							return &ast.ValueSpec{Names: []*ast.Ident{name}, Type: s.Type, Values: []ast.Expr{s.Values[i]}}
+						}
+						return s
 					}
 				}
 			}
