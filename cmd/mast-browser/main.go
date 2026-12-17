@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf16"
 
@@ -115,56 +116,19 @@ func run(dir, listen, cpuprofile string) (err error) {
 	}
 	slog.Info("loaded packages", "count", len(ix.Pkgs))
 
-	s := &server{
-		ix:       ix,
-		dir:      absDir,
-		groupIDs: map[*mast.Group]int{},
-		groups:   map[int]*mast.Group{},
-	}
-	// Assign stable global IDs to every group.
-	nextID := 1
-	for _, pkg := range ix.Pkgs {
-		for _, f := range pkg.Files {
-			ast.Inspect(f.Syntax, func(n ast.Node) bool {
-				id, ok := n.(*ast.Ident)
-				if !ok {
-					return true
-				}
-				g := ix.Group(id)
-				if g == nil {
-					return true
-				}
-				if _, exists := s.groupIDs[g]; !exists {
-					s.groupIDs[g] = nextID
-					s.groups[nextID] = g
-					nextID++
-				}
-				return true
-			})
-		}
-	}
-	// Cache file lines for context snippets.
-	s.fileLines = map[string][]string{}
-	for _, pkg := range ix.Pkgs {
-		for _, f := range pkg.Files {
-			if _, ok := s.fileLines[f.Path]; ok {
-				continue
-			}
-			s.fileLines[f.Path] = strings.Split(string(f.Src), "\n")
-		}
-	}
+	s := newServer(ix, absDir)
 
 	// Response write errors below are ignored: a failed write means the
 	// client went away, which is not actionable on a local dev server.
-	http.HandleFunc("/style.css", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write(styleCSS)
 	})
-	http.HandleFunc("/file.js", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("GET /file.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		_, _ = w.Write(fileJS)
 	})
-	http.HandleFunc("/theme.js", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("GET /theme.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		_, _ = w.Write(themeJS)
 	})
@@ -175,11 +139,11 @@ func run(dir, listen, cpuprofile string) (err error) {
 			_, _ = w.Write(data)
 		}
 	}
-	http.HandleFunc("/fonts/JetBrainsMono-Regular.woff2", serveFont(fontRegular))
-	http.HandleFunc("/fonts/JetBrainsMono-Bold.woff2", serveFont(fontBold))
-	http.HandleFunc("/", s.handleIndex)
-	http.HandleFunc("/file", s.handleFile)
-	http.HandleFunc("/group", s.handleGroup)
+	http.HandleFunc("GET /fonts/JetBrainsMono-Regular.woff2", serveFont(fontRegular))
+	http.HandleFunc("GET /fonts/JetBrainsMono-Bold.woff2", serveFont(fontBold))
+	http.HandleFunc("GET /{$}", s.handleIndex)
+	http.HandleFunc("GET /file", s.handleFile)
+	http.HandleFunc("GET /group", s.handleGroup)
 
 	// The Host check guards a loopback server against DNS rebinding. A
 	// non-loopback listen address is a request for remote access, which
@@ -198,7 +162,7 @@ func run(dir, listen, cpuprofile string) (err error) {
 		IdleTimeout:  2 * time.Minute,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	g, ctx := errgroup.WithContext(ctx)
@@ -223,7 +187,52 @@ type server struct {
 	dir       string
 	groupIDs  map[*mast.Group]int
 	groups    map[int]*mast.Group
-	fileLines map[string][]string // path → lines
+	idents    map[*ast.Ident]*mast.Ident
+	files     map[string]*mast.File // relative path → file
+	fileLines map[string][]string   // absolute path → lines
+}
+
+func newServer(ix *mast.Index, dir string) *server {
+	s := &server{
+		ix:        ix,
+		dir:       dir,
+		groupIDs:  map[*mast.Group]int{},
+		groups:    map[int]*mast.Group{},
+		idents:    map[*ast.Ident]*mast.Ident{},
+		files:     map[string]*mast.File{},
+		fileLines: map[string][]string{},
+	}
+	// Assign stable global IDs to every group, in source order.
+	nextID := 1
+	for _, pkg := range ix.Pkgs {
+		for _, f := range pkg.Files {
+			rel := relativePath(dir, f.Path)
+			if _, ok := s.files[rel]; !ok {
+				s.files[rel] = f
+				s.fileLines[f.Path] = strings.Split(string(f.Src), "\n")
+			}
+			ast.Inspect(f.Syntax, func(n ast.Node) bool {
+				id, ok := n.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				g := ix.Group(id)
+				if g == nil {
+					return true
+				}
+				if _, exists := s.groupIDs[g]; !exists {
+					s.groupIDs[g] = nextID
+					s.groups[nextID] = g
+					nextID++
+					for _, ident := range g.Idents {
+						s.idents[ident.Ident] = ident
+					}
+				}
+				return true
+			})
+		}
+	}
+	return s
 }
 
 type indexPkg struct {
@@ -267,19 +276,7 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Find the file in the index.
-	var file *mast.File
-	for _, pkg := range s.ix.Pkgs {
-		for _, f := range pkg.Files {
-			if relativePath(s.dir, f.Path) == relPath {
-				file = f
-				break
-			}
-		}
-		if file != nil {
-			break
-		}
-	}
+	file := s.files[relPath]
 	if file == nil {
 		http.Error(w, "file not found in index", http.StatusNotFound)
 		return
@@ -291,6 +288,7 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 
 	// Collect ident spans sorted by position.
 	type identSpan struct {
+		id        *ast.Ident
 		start     int // byte offset in src
 		end       int
 		group     int // global group ID (0 = untracked)
@@ -300,8 +298,6 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 
 	// Collect qualifier idents: maps qualifier *ast.Ident → group ID of the qualified name.
 	qualifierGroup := map[*ast.Ident]int{}
-	// Map byte offset → *ast.Ident for resolving qualifier spans.
-	identByOffset := map[int]*ast.Ident{}
 
 	var spans []identSpan
 	ast.Inspect(file.Syntax, func(n ast.Node) bool {
@@ -319,24 +315,19 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 
-		identByOffset[start] = id
-
 		g := s.ix.Group(id)
-		sp := identSpan{start: start, end: end}
+		sp := identSpan{id: id, start: start, end: end}
 		if g == nil {
 			sp.kind = "untracked"
 		} else {
 			sp.group = s.groupIDs[g]
 			sp.kind = "use"
-			for _, ident := range g.Idents {
-				if ident.Ident == id {
-					if ident.Kind == mast.IdentDef {
-						sp.kind = "def"
-					}
-					if ident.Qualifier != nil {
-						qualifierGroup[ident.Qualifier] = sp.group
-					}
-					break
+			if ident := s.idents[id]; ident != nil {
+				if ident.Kind == mast.IdentDef {
+					sp.kind = "def"
+				}
+				if ident.Qualifier != nil {
+					qualifierGroup[ident.Qualifier] = sp.group
 				}
 			}
 		}
@@ -346,13 +337,11 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 
 	// Mark qualifier spans and extend them to include the "." separator.
 	for i := range spans {
-		if id, ok := identByOffset[spans[i].start]; ok {
-			if gid, ok := qualifierGroup[id]; ok {
-				spans[i].qualifier = true
-				spans[i].group = gid
-				if spans[i].end < len(src) && src[spans[i].end] == '.' {
-					spans[i].end++
-				}
+		if gid, ok := qualifierGroup[spans[i].id]; ok {
+			spans[i].qualifier = true
+			spans[i].group = gid
+			if spans[i].end < len(src) && src[spans[i].end] == '.' {
+				spans[i].end++
 			}
 		}
 	}
@@ -497,28 +486,29 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 		len  int // length in UTF-16 code units
 		kind string
 	}
-	byFile := map[string][]identInfo{}
-	filePkg := map[string]string{} // rel path → package path
+	byFile := map[string][]identInfo{} // absolute path → idents
+	filePkg := map[string]string{}     // absolute path → package path
 	var fileOrder []string
 	for _, ident := range g.Idents {
 		// Unadjusted so //line directives cannot point outside fileLines.
 		pos := s.ix.Fset.PositionFor(ident.Ident.Pos(), false)
-		rel := relativePath(s.dir, ident.File.Path)
-		var lineText string
-		if lines := s.fileLines[ident.File.Path]; pos.Line >= 1 && pos.Line <= len(lines) {
-			lineText = lines[pos.Line-1]
+		path := ident.File.Path
+		lines := s.fileLines[path]
+		if pos.Line < 1 || pos.Line > len(lines) {
+			continue
 		}
+		lineText := lines[pos.Line-1]
 		kind := "use"
 		if ident.Kind == mast.IdentDef {
 			kind = "def"
 		}
-		if _, seen := byFile[rel]; !seen {
-			fileOrder = append(fileOrder, rel)
+		if _, seen := byFile[path]; !seen {
+			fileOrder = append(fileOrder, path)
 			if ident.File.Pkg != nil {
-				filePkg[rel] = ident.File.Pkg.Path
+				filePkg[path] = ident.File.Pkg.Path
 			}
 		}
-		byFile[rel] = append(byFile[rel], identInfo{
+		byFile[path] = append(byFile[path], identInfo{
 			line: pos.Line,
 			col:  utf16Len(lineText[:min(max(pos.Column-1, 0), len(lineText))]) + 1,
 			len:  utf16Len(ident.Ident.Name),
@@ -532,29 +522,13 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 		Pkg:  g.Pkg,
 	}
 
-	for _, rel := range fileOrder {
-		idents := byFile[rel]
+	for _, path := range fileOrder {
+		idents := byFile[path]
 		sort.Slice(idents, func(i, j int) bool { return idents[i].line < idents[j].line })
-
-		// Find file lines for context.
-		var fileLines []string
-		for _, pkg := range s.ix.Pkgs {
-			for _, f := range pkg.Files {
-				if relativePath(s.dir, f.Path) == rel {
-					fileLines = s.fileLines[f.Path]
-					break
-				}
-			}
-			if fileLines != nil {
-				break
-			}
-		}
-		if fileLines == nil {
-			continue
-		}
+		fileLines := s.fileLines[path]
 
 		// Merge overlapping context ranges.
-		gf := groupFile{File: rel, Pkg: filePkg[rel]}
+		gf := groupFile{File: relativePath(s.dir, path), Pkg: filePkg[path]}
 		var cur *groupSnippet
 		curEnd := 0 // exclusive 0-based end of current snippet
 

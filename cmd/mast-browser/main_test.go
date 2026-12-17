@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -50,7 +52,7 @@ func TestHandleFileServesLoadedSource(t *testing.T) {
 	// Edits after loading must not shift the spans served for the file.
 	write("a.go", "package m\n\nfunc Edited() {}\n")
 
-	s := &server{ix: ix, dir: dir, groupIDs: map[*mast.Group]int{}, groups: map[int]*mast.Group{}}
+	s := newServer(ix, dir)
 	w := httptest.NewRecorder()
 	s.handleFile(w, httptest.NewRequest(http.MethodGet, "/file?path=a.go", nil))
 	if w.Code != http.StatusOK {
@@ -58,6 +60,102 @@ func TestHandleFileServesLoadedSource(t *testing.T) {
 	}
 	if body := w.Body.String(); !strings.Contains(body, "Loaded") || strings.Contains(body, "Edited") {
 		t.Errorf("body does not show the loaded source:\n%s", body)
+	}
+}
+
+func loadTestServer(t *testing.T, src string) *server {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.21\n",
+		"a.go":   src,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newServer(ix, dir)
+}
+
+func TestHandleFileEscapesSource(t *testing.T) {
+	s := loadTestServer(t, "package m\n\n// <script>alert(1)</script>\nvar x = \"<script>\"\n")
+	w := httptest.NewRecorder()
+	s.handleFile(w, httptest.NewRequest(http.MethodGet, "/file?path=a.go", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	body := w.Body.String()
+	if strings.Contains(body, "<script>alert") || strings.Contains(body, `"<script>"`) {
+		t.Errorf("source not escaped:\n%s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Errorf("escaped comment missing:\n%s", body)
+	}
+}
+
+func TestHandleGroup(t *testing.T) {
+	src := "package m\n\nfunc Foo() {}\n\nvar _, _ = \"h\u00e9\U0001D538\", Foo\n" +
+		strings.Repeat("\n", 20) + "var _ = Foo\n"
+	s := loadTestServer(t, src)
+
+	var gid int
+	for g, id := range s.groupIDs {
+		if g.Name == "Foo" {
+			gid = id
+		}
+	}
+	if gid == 0 {
+		t.Fatal("no group for Foo")
+	}
+
+	w := httptest.NewRecorder()
+	s.handleGroup(w, httptest.NewRequest(http.MethodGet, "/group?id="+strconv.Itoa(gid), nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	var resp groupResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Files) != 1 || resp.Files[0].File != "a.go" {
+		t.Fatalf("files = %+v", resp.Files)
+	}
+	snippets := resp.Files[0].Snippets
+	if len(snippets) != 2 {
+		t.Fatalf("got %d snippets, want the nearby references merged into one: %+v", len(snippets), snippets)
+	}
+	want := []groupHighlight{
+		{Line: 3, Col: 6, Len: 3, Kind: "def"},
+		// "h", "é" and the surrogate pair are 4 UTF-16 units but 7 bytes.
+		{Line: 5, Col: 20, Len: 3, Kind: "use"},
+	}
+	if got := snippets[0].Highlights; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("highlights = %+v, want %+v", got, want)
+	}
+	if snippets[0].ContextStart != 1 || len(snippets[0].Context) != 10 {
+		t.Errorf("first snippet starts at %d with %d lines", snippets[0].ContextStart, len(snippets[0].Context))
+	}
+	if got := snippets[1].Highlights; len(got) != 1 || got[0].Line != 26 {
+		t.Errorf("second snippet highlights = %+v", got)
+	}
+
+	for _, tt := range []struct {
+		query string
+		want  int
+	}{
+		{"", http.StatusBadRequest},
+		{"id=x", http.StatusBadRequest},
+		{"id=999999", http.StatusNotFound},
+	} {
+		w := httptest.NewRecorder()
+		s.handleGroup(w, httptest.NewRequest(http.MethodGet, "/group?"+tt.query, nil))
+		if w.Code != tt.want {
+			t.Errorf("%q: status %d, want %d", tt.query, w.Code, tt.want)
+		}
 	}
 }
 
