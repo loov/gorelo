@@ -224,11 +224,18 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	// This handles cases where build-constrained files import packages that
 	// weren't discovered during the initial packages.Load (e.g., a file with
 	// //go:build linux importing "example/linux" won't be seen on Windows).
+	//
+	// The second packages.Load type-checks its own copies of any package
+	// the first load already had, so a type reached through both loads
+	// is two distinct types.Type values.
 	var missingImports []string
 	for _, pf := range slices.Concat(parsed, foreign) {
 		for _, imp := range pf.syntax.Imports {
-			path := strings.Trim(imp.Path.Value, `"`)
-			if _, ok := depPkgs[path]; !ok {
+			path, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				continue
+			}
+			if _, ok := depPkgs[path]; !ok && !slices.Contains(missingImports, path) {
 				missingImports = append(missingImports, path)
 			}
 		}
@@ -588,7 +595,7 @@ func moduleImports(passes map[string][]*checkedPass, p *checkedPass) []string {
 	var imported []string
 	for _, f := range p.files {
 		for _, spec := range f.Imports {
-			path := strings.Trim(spec.Path.Value, `"`)
+			path, _ := strconv.Unquote(spec.Path.Value)
 			if len(passes[path]) > 0 && path != p.pkgPath && !slices.Contains(imported, path) {
 				imported = append(imported, path)
 			}

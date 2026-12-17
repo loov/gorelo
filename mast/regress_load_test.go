@@ -266,6 +266,21 @@ func TestDiscoveredPackageGoVersion(t *testing.T) {
 	}
 }
 
+// TestBackquotedImportPath verifies that a backquoted import of a module
+// package resolves like a double-quoted one.
+func TestBackquotedImportPath(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go":           "package m\n",
+		"b_windows.go":   "package m\n\nimport `m/w`\n\nvar _ = w.T{}.F\n",
+		"w/w.go":         "package w\n\ntype T struct{}\n",
+		"w/w_windows.go": "package w\n\nfunc (T) F() {}\n",
+	})
+	if g := groupAt(t, ix, "b_windows.go", "F", 0); g != groupAt(t, ix, "w/w_windows.go", "F", 0) {
+		t.Error("F in b_windows.go is not linked to its definition")
+	}
+}
+
 // TestEmptyGoFileSkipped verifies that a .go file without a package
 // clause does not become a foreign package.
 func TestEmptyGoFileSkipped(t *testing.T) {
