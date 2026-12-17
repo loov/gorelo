@@ -1,11 +1,11 @@
 # Move a function cross-package that uses symbols from a dot import.
 # The dot-imported symbols (ToUpper, TrimSpace) should cause a warning
-# since they cannot be automatically transferred to the target.
+# since they cannot be automatically transferred to the target. The
+# target has the dot import already, and the source loses it.
 
 Format -> dst/format.go
 
 @warn moved decl "Format" uses dot import "strings"
-@vet undefined: ToUpper
 
 -- input/go.mod --
 module example.com/test
@@ -23,16 +23,24 @@ func Format(s string) string {
 func Other() string {
 	return "hello"
 }
--- golden/src/source.go --
-package src
+-- input/dst/format.go --
+package dst
 
 import . "strings"
+
+func Lower(s string) string { return ToLower(s) }
+-- golden/src/source.go --
+package src
 
 func Other() string {
 	return "hello"
 }
 -- golden/dst/format.go --
 package dst
+
+import . "strings"
+
+func Lower(s string) string { return ToLower(s) }
 
 func Format(s string) string {
 	return ToUpper(TrimSpace(s))

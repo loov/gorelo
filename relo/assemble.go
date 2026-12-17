@@ -239,7 +239,7 @@ func (a *assembler) importPruning(path string) importPruning {
 	}
 	return importPruning{
 		prunable: prunable,
-		deadDot:  a.deadDotImports(orig),
+		deadDot:  a.deadDotImports(path, orig),
 		name: func(impPath string) string {
 			if n, ok := names[impPath]; ok {
 				return n
@@ -250,9 +250,10 @@ func (a *assembler) importPruning(path string) importPruning {
 }
 
 // deadDotImports returns the dot-imported paths of orig whose every
-// unqualified reference was redirected by computeConsumerEdits. Those
-// imports are unused after the edit.
-func (a *assembler) deadDotImports(orig *mast.File) map[string]bool {
+// unqualified reference was redirected by computeConsumerEdits or, when
+// orig is the file at path itself, moves out with a moved declaration.
+// Those imports are unused after the edit.
+func (a *assembler) deadDotImports(path string, orig *mast.File) map[string]bool {
 	if orig == nil {
 		return nil
 	}
@@ -265,7 +266,7 @@ func (a *assembler) deadDotImports(orig *mast.File) map[string]bool {
 	if len(dotPaths) == 0 {
 		return nil
 	}
-	redirected := make(map[string]bool)
+	gone := make(map[string]bool)
 	stillUsed := make(map[string]bool)
 	selectors := make(map[*ast.Ident]bool)
 	ast.Inspect(orig.Syntax, func(n ast.Node) bool {
@@ -284,8 +285,10 @@ func (a *assembler) deadDotImports(orig *mast.File) map[string]bool {
 			case mast.ObjectPackageName, mast.ObjectLabel, mast.ObjectField, mast.ObjectMethod:
 				return true
 			}
-			if a.consumerRefs[n] {
-				redirected[grp.Pkg] = true
+			off := a.ix.Fset.Position(n.Pos()).Offset
+			movesOut := orig.Path == path && a.movedSpans.Contains(path, off, off+len(n.Name))
+			if movesOut || a.consumerRefs[n] {
+				gone[grp.Pkg] = true
 			} else {
 				stillUsed[grp.Pkg] = true
 			}
@@ -293,7 +296,7 @@ func (a *assembler) deadDotImports(orig *mast.File) map[string]bool {
 		return true
 	})
 	dead := make(map[string]bool)
-	for p := range redirected {
+	for p := range gone {
 		if !stillUsed[p] {
 			dead[p] = true
 		}

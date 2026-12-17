@@ -1,0 +1,49 @@
+# F is the only user of the dot import in s.go and moves to f.go, which
+# has the dot import already. s.go no longer needs it.
+
+F -> f.go
+
+@warn moved decl "F" uses dot import "example.com/m/dot"
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/dot/dot.go --
+package dot
+
+func D() int { return 1 }
+
+func E() int { return 2 }
+-- input/s.go --
+package m
+
+import . "example.com/m/dot"
+
+func F() int { return D() }
+
+func G() int { return 2 }
+-- input/f.go --
+package m
+
+import . "example.com/m/dot"
+
+func H() int { return E() }
+-- golden/dot/dot.go --
+package dot
+
+func D() int { return 1 }
+
+func E() int { return 2 }
+-- golden/s.go --
+package m
+
+func G() int { return 2 }
+-- golden/f.go --
+package m
+
+import . "example.com/m/dot"
+
+func H() int { return E() }
+
+func F() int { return D() }

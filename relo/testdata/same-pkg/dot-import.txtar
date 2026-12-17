@@ -1,9 +1,10 @@
-# Move a function that uses a dot import — warns about dot import.
+# Move a function that uses a dot import: warns about the dot import.
+# moved.go has the dot import already, and source.go, where nothing else
+# uses it, loses it.
 
 UseStrings -> moved.go
 
 @warn moved decl "UseStrings" uses dot import "strings"
-@vet undefined: ToUpper
 
 -- input/go.mod --
 module example.com/pkg
@@ -23,8 +24,18 @@ func UseStrings(s string) string {
 func Other() string {
 	return "hello"
 }
+-- input/moved.go --
+package mypkg
+
+import . "strings"
+
+func Lower(s string) string { return ToLower(s) }
 -- golden/moved.go --
 package mypkg
+
+import . "strings"
+
+func Lower(s string) string { return ToLower(s) }
 
 // UseStrings demonstrates dot import usage.
 func UseStrings(s string) string {
@@ -32,8 +43,6 @@ func UseStrings(s string) string {
 }
 -- golden/source.go --
 package mypkg
-
-import . "strings"
 
 // Other stays behind.
 func Other() string {
