@@ -178,6 +178,7 @@ func TestHasDirective(t *testing.T) {
 		name      string
 		src       string
 		directive string
+		ident     string // name of the moved definition; empty checks the whole decl
 		want      bool
 	}{
 		{
@@ -221,6 +222,46 @@ func Foo() {}
 			directive: "go:generate",
 			want:      true,
 		},
+		{
+			name: "embed on sibling spec",
+			src: `package p
+
+var (
+	//go:embed a.txt
+	A string
+	B int
+)
+`,
+			directive: "go:embed",
+			ident:     "B",
+			want:      false,
+		},
+		{
+			name: "embed on moved spec",
+			src: `package p
+
+var (
+	//go:embed a.txt
+	A string
+	B int
+)
+`,
+			directive: "go:embed",
+			ident:     "A",
+			want:      true,
+		},
+		{
+			name: "directive in function body",
+			src: `package p
+
+func Foo() {
+	//go:generate echo hello
+}
+`,
+			directive: "go:generate",
+			ident:     "Foo",
+			want:      false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -230,8 +271,17 @@ func Foo() {}
 			file, fset := parseSource(t, tt.src)
 			decl := firstNonImportDecl(t, file)
 			got := hasDirective(decl, file, fset, tt.directive)
+			if tt.ident != "" {
+				var def *ast.Ident
+				for _, id := range topLevelDefIdents(decl) {
+					if id.Name == tt.ident {
+						def = id
+					}
+				}
+				got = declDirective(decl, def, tt.directive)
+			}
 			if got != tt.want {
-				t.Errorf("hasDirective(%q) = %v, want %v", tt.directive, got, tt.want)
+				t.Errorf("declDirective(%q) = %v, want %v", tt.directive, got, tt.want)
 			}
 		})
 	}

@@ -169,11 +169,11 @@ func detectConflicts(cc *compileCtx) error {
 		if rr.Group.Kind == mast.ObjectVar && rr.isCrossFileMove() && !isRemoval(rr) && initializerCalls(rr) {
 			plan.Warnings.AddAtf(rr, ix, "moving var %q may change the initialization order of calls or receives", rr.Group.Name)
 		}
-		if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:embed") {
+		if declDirective(rr.Decl, rr.DefIdent.Ident, "go:embed") {
 			plan.Warnings.AddAtf(rr, ix,
 				"moved decl %q has a //go:embed directive", rr.Group.Name)
 		}
-		if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:generate") {
+		if declDirective(rr.Decl, rr.DefIdent.Ident, "go:generate") {
 			plan.Warnings.AddAtf(rr, ix,
 				"moved decl %q has a //go:generate directive", rr.Group.Name)
 		}
@@ -346,45 +346,46 @@ func nameConflicts(decl ast.Decl, name string) bool {
 	return false
 }
 
-// hasDirective checks if a declaration has a comment with the given directive.
-func hasDirective(decl ast.Decl, file *ast.File, fset *token.FileSet, directive string) bool {
-	prefix := "//" + directive
+// hasDirective reports whether decl carries a comment with the given
+// directive. It checks every spec of a declaration group; use
+// declDirective to check only the spec that moves.
+func hasDirective(decl ast.Decl, _ *ast.File, _ *token.FileSet, directive string) bool {
+	return declDirective(decl, nil, directive)
+}
 
-	var doc *ast.CommentGroup
+// declDirective reports whether the part of decl that defines def
+// carries a comment with the given directive: the doc of a function, or
+// the doc of the spec holding def together with the doc of the group
+// when that spec is its only one. A nil def checks every spec.
+func declDirective(decl ast.Decl, def *ast.Ident, directive string) bool {
+	var docs []*ast.CommentGroup
 	switch d := decl.(type) {
 	case *ast.FuncDecl:
-		doc = d.Doc
+		docs = append(docs, d.Doc)
 	case *ast.GenDecl:
-		doc = d.Doc
+		if len(d.Specs) == 1 {
+			docs = append(docs, d.Doc)
+		}
+		for _, spec := range d.Specs {
+			if def != nil && (def.Pos() < spec.Pos() || def.Pos() >= spec.End()) {
+				continue
+			}
+			switch s := spec.(type) {
+			case *ast.TypeSpec:
+				docs = append(docs, s.Doc)
+			case *ast.ValueSpec:
+				docs = append(docs, s.Doc)
+			}
+		}
 	}
-	if doc != nil {
+	prefix := "//" + directive
+	for _, doc := range docs {
+		if doc == nil {
+			continue
+		}
 		for _, c := range doc.List {
 			if strings.HasPrefix(c.Text, prefix) {
 				return true
-			}
-		}
-	}
-
-	// Check comments near the decl.
-	declPos := decl.Pos()
-	declEnd := decl.End()
-	for _, cg := range file.Comments {
-		if cg.Pos() >= declPos && cg.End() <= declEnd {
-			for _, c := range cg.List {
-				if strings.HasPrefix(c.Text, prefix) {
-					return true
-				}
-			}
-		}
-		if cg.End() <= declPos {
-			endLine := fset.Position(cg.End()).Line
-			declLine := fset.Position(declPos).Line
-			if declLine-endLine <= 1 {
-				for _, c := range cg.List {
-					if strings.HasPrefix(c.Text, prefix) {
-						return true
-					}
-				}
 			}
 		}
 	}
