@@ -192,27 +192,18 @@ func tagFileMoves(resolved []*resolvedRelo, infos []*fileMoveInfo) {
 	}
 }
 
-// lookupFile resolves a user-supplied file path against the index. It accepts
-// absolute paths, repo-relative paths, and the raw string stored in
-// ix.FilesByPath.
+// lookupFile resolves a user-supplied file path against the index. It
+// accepts the path as stored in ix.FilesByPath, or a path relative to
+// the current directory.
 func lookupFile(ix *mast.Index, path string) *mast.File {
 	if f, ok := ix.FilesByPath[path]; ok {
 		return f
 	}
 	abs, err := filepath.Abs(path)
-	if err == nil {
-		if f, ok := ix.FilesByPath[abs]; ok {
-			return f
-		}
+	if err != nil {
+		return nil
 	}
-	// Fall back to suffix match for convenience when callers pass a
-	// partial path (rare; mostly for tests).
-	for p, f := range ix.FilesByPath {
-		if strings.HasSuffix(p, string(filepath.Separator)+path) {
-			return f
-		}
-	}
-	return nil
+	return ix.FilesByPath[abs]
 }
 
 // emitFileMoveEdits emits a single ed.Move per file-move onto the
