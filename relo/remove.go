@@ -41,6 +41,9 @@ func prepareRemovals(ix *mast.Index, relos []Relo) error {
 		if def == nil || def.File == nil {
 			return fmt.Errorf("no definition found for %q", grp.Name)
 		}
+		if isInterfaceMethod(grp, def) {
+			return fmt.Errorf("cannot remove interface method %q; only renaming is supported", grp.Name)
+		}
 		r.MoveTo = filepath.Join(filepath.Dir(def.File.Path), removedFile)
 		if _, err := os.Stat(r.MoveTo); err == nil {
 			return fmt.Errorf("cannot remove %q: %s exists", grp.Name, r.MoveTo)

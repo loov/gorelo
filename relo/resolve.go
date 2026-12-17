@@ -115,6 +115,19 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 			return nil, fmt.Errorf("cannot relocate %q (kind %v)", grp.Name, grp.Kind)
 		}
 
+		// An interface method has no declaration of its own; it can
+		// only be renamed. A file move carries it along with its
+		// interface, so the destination it inherits is dropped.
+		if isInterfaceMethod(grp, defIdent) {
+			switch {
+			case r.Detach:
+				return nil, fmt.Errorf("cannot detach interface method %q; only renaming is supported", grp.Name)
+			case r.MoveTo != "" && !cc.fileMoveSourcePaths[defIdent.File.Path]:
+				return nil, fmt.Errorf("cannot move interface method %q; move its interface instead", grp.Name)
+			}
+			r.MoveTo = ""
+		}
+
 		// Validate detach/attach.
 		if r.Detach && grp.Kind != mast.ObjectMethod {
 			return nil, fmt.Errorf("detaching with \"=!\" needs a method, but %q is a %v", grp.Name, grp.Kind)
@@ -385,6 +398,20 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 	}
 
 	return resolved
+}
+
+// isInterfaceMethod reports whether def declares a method in an
+// interface type rather than in a FuncDecl.
+func isInterfaceMethod(grp *mast.Group, def *mast.Ident) bool {
+	if grp.Kind != mast.ObjectMethod || def.File == nil {
+		return false
+	}
+	for _, decl := range def.File.Syntax.Decls {
+		if fd, ok := decl.(*ast.FuncDecl); ok && fd.Name == def.Ident {
+			return false
+		}
+	}
+	return true
 }
 
 // findMethodReceiverType finds the receiver type name for a method relo

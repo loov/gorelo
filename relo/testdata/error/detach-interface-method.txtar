@@ -1,6 +1,6 @@
 # Detaching an interface method is an error (no FuncDecl to transform).
 
-@error cannot find method declaration
+@error cannot detach interface method "Read"
 Reader#Read=!
 
 -- input/go.mod --
