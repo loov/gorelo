@@ -21,7 +21,19 @@
 // [Load] returns an [Index] containing:
 //   - Fset — the shared [go/token.FileSet] for position information.
 //   - Pkgs — all loaded packages with their files and parsed ASTs.
+//   - Foreign — files whose package clause differs from their
+//     directory's package, each as its own package.
 //   - Errors — non-fatal errors encountered during loading.
+//   - FilesByPath — every file of Pkgs and Foreign by path.
+//
+// Load fails only when packages.Load itself fails. Errors in single
+// packages or files, such as a missing directory or a syntax error, are
+// collected in Errors and loading continues.
+//
+// Patterns are passed to [golang.org/x/tools/go/packages]. A directory
+// whose files the host build excludes is still loaded when a pattern
+// names it: "dir/..." covers dir and what lies below, a plain directory
+// pattern only that directory.
 //
 // # Identifier groups
 //
@@ -41,10 +53,11 @@
 //
 // Each [Group] carries:
 //   - Name — the identifier name.
-//   - Kind — the entity classification ([TypeName], [Func], [Method],
-//     [Field], [Var], [Const], [PackageName], [Label]).
+//   - Kind — the entity classification ([ObjectTypeName], [ObjectFunc],
+//     [ObjectMethod], [ObjectField], [ObjectVar], [ObjectConst],
+//     [ObjectPackageName], [ObjectLabel]).
 //   - Pkg — the package path where the entity is defined.
-//   - Idents — every occurrence, each marked as [Def] or [Use].
+//   - Idents — every occurrence, each marked as [IdentDef] or [IdentUse].
 //
 // Identifiers that are blank (_), builtins, or universe-scope return
 // nil from [Index.Group].
@@ -56,11 +69,15 @@
 // directives and filename conventions (_linux.go, _amd64.go, etc.).
 //
 // Files are partitioned into sets that can be type-checked together.
-// When platform-specific files define conflicting top-level names
-// (e.g. the same function in both _linux.go and _windows.go), each
-// constraint group is type-checked in a separate pass with the
-// unconstrained files included in every pass. When there are no
-// conflicts all files are type-checked in a single pass.
+// When there are no conflicts all files are type-checked in a single
+// pass. When constraint groups define the same top-level name (e.g. the
+// same function in both _linux.go and _windows.go), mast enumerates
+// every GOOS/GOARCH pair and every combination of the other tags the
+// constraints mention, and type-checks each distinct set of files a
+// configuration selects, as the go tool would build it. A set contained
+// in a larger one is checked only as part of the larger one. With more
+// than six other tags, each constraint group is instead
+// checked in its own pass together with the unconstrained files.
 //
 // Identifiers that appear in multiple passes (for example a type
 // defined in a shared file and used in two platform files) are
@@ -70,7 +87,10 @@
 // platform only. A pass that leaves selectors unresolved (a field or
 // method declared only in an imported package's windows files) is
 // type-checked again with its direct module imports replaced by mast's
-// own passes of those packages, matched by build tag.
+// own passes of those packages, matched by build configuration. A pass
+// importing a package that was rechecked this way is rechecked too, so
+// a type reached through a further module package gets the method set
+// of that package's own pass.
 //
 // Same-package test files (package foo in _test.go files) are
 // type-checked together with the main package files. External test
@@ -100,15 +120,14 @@
 // discarded.
 //
 // Build-constraint partitioning uses syntactic conflict detection:
-// constrained files are type-checked together when they do not define
-// the same top-level function, type, variable, or constant names.
-// When they do conflict (e.g. the same function in _linux.go and
-// _windows.go), each constraint group is type-checked in a separate
-// pass with the unconstrained files included in every pass. This is
-// based on name equality only — indirect conflicts (A conflicts with B,
-// B conflicts with C, but not A with C) and method-level conflicts are
-// not detected and may lead to type-check failures that are silently
-// swallowed.
+// constrained files are type-checked together when no two constraint
+// groups define the same top-level function, type, variable, or
+// constant name (init and _ aside). Methods are not compared, so two
+// groups declaring the same method on a shared type are checked
+// together, and the duplicate is a type error that is silently
+// swallowed. Above six other tags the per-group passes do not see the
+// files of other groups that a real build would combine with them;
+// cross-partition linking (below) covers only package-level names.
 //
 // Cross-partition linking relies on [go/ast.File.Unresolved]: after all
 // type-check passes, identifiers that remain untracked are matched to
