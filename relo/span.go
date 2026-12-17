@@ -242,11 +242,23 @@ func declByteRange(fset *token.FileSet, decl ast.Node, doc *ast.CommentGroup, fi
 	}
 
 	// Extend end to include trailing newlines.
-	for endOff < len(src) && src[endOff] == '\n' {
-		endOff++
+	for n := newlineLen(src, endOff); n > 0; n = newlineLen(src, endOff) {
+		endOff += n
 	}
 
 	return startOff, endOff
+}
+
+// newlineLen returns the length of the line ending at src[i:], 1 for
+// "\n", 2 for "\r\n", or 0 if there is none.
+func newlineLen(src []byte, i int) int {
+	switch {
+	case i < len(src) && src[i] == '\n':
+		return 1
+	case i+1 < len(src) && src[i] == '\r' && src[i+1] == '\n':
+		return 2
+	}
+	return 0
 }
 
 // specSharesLine reports whether spec starts or ends on a line that
@@ -294,9 +306,7 @@ func specByteRange(fset *token.FileSet, spec ast.Spec, file *mast.File) (int, in
 	// claims the boundary newline. The next spec's backward scan will start on
 	// its own content line, preventing double blank lines when adjacent specs are
 	// both being moved.
-	if endOff < len(src) && src[endOff] == '\n' {
-		endOff++
-	}
+	endOff += newlineLen(src, endOff)
 
 	return startOff, endOff
 }
