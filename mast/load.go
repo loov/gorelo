@@ -149,6 +149,11 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	if dir == "" {
 		return nil, []error{fmt.Errorf("cannot determine directory for package %q", pkg.PkgPath)}
 	}
+	// packages.Load leaves the name empty when build constraints exclude
+	// every file for the host.
+	if pkg.Name == "" {
+		pkg.Name = discoverPkgName(dir)
+	}
 	// Discover all .go files in the directory.
 	allPaths, err := discoverGoFiles(dir)
 	if err != nil {

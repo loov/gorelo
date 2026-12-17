@@ -195,3 +195,22 @@ func TestLoadPatternScope(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadExcludedDirPattern verifies that a pattern naming a directory
+// whose files are all excluded on the host loads them as the package.
+func TestLoadExcludedDirPattern(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"p/p_plan9.go": "package p\n\nfunc P() {}\n",
+	})
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ix.Pkgs) != 1 || ix.Pkgs[0].Name != "p" || len(ix.Pkgs[0].Files) != 1 {
+		t.Fatalf("Pkgs = %+v, want package p with one file", ix.Pkgs)
+	}
+	if len(ix.Foreign) != 0 {
+		t.Errorf("Foreign = %d packages, want none", len(ix.Foreign))
+	}
+}
