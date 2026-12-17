@@ -336,7 +336,7 @@ func (a *assembler) generateAllStubs() map[string]string {
 		crossByDir := make(map[string][]*resolvedRelo)
 		for _, rr := range rrs {
 			if a.stubCandidate(rr) {
-				tgtDir := finalDir(rr)
+				tgtDir := rr.TargetDir
 				crossByDir[tgtDir] = append(crossByDir[tgtDir], rr)
 			}
 		}

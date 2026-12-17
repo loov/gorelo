@@ -60,7 +60,7 @@ func checkUnexportedCrossPkg(resolved []*resolvedRelo, _ []*fileMoveInfo) error 
 			}
 			// Code that stays behind is in another package than the
 			// destination, so only code moving there can use the name.
-			if dir, moves := useFinalDir(byDef, id); moves && (dir == "" || dir == finalDir(rr)) {
+			if dir, moves := useFinalDir(byDef, id); moves && (dir == "" || dir == rr.TargetDir) {
 				continue
 			}
 			return fmt.Errorf("unexported name %q cannot be moved cross-package without a rename to an exported name", rr.Group.Name)
@@ -81,7 +81,7 @@ func checkUnexportedDetach(resolved []*resolvedRelo, ix *mast.Index) error {
 		if (!rr.Relo.Detach && rr.Relo.MethodOf == "") || token.IsExported(rr.TargetName) {
 			continue
 		}
-		dir := finalDir(rr)
+		dir := rr.TargetDir
 		for _, id := range rr.Group.Idents {
 			if id.Kind != mast.IdentUse || id.File == nil || id.File.Pkg == nil {
 				continue

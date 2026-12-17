@@ -394,7 +394,7 @@ func checkAttachRecvType(cc *compileCtx, rr *resolvedRelo, typ ast.Expr) error {
 	if r := cc.relocationFor(grp, rr.File); r != nil {
 		typeDir = r.TargetDir
 	}
-	if typeDir != finalDir(rr) {
+	if typeDir != rr.TargetDir {
 		return fail("the type is declared in another package")
 	}
 	ts := typeSpecFor(ix, id)

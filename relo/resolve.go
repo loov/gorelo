@@ -598,22 +598,6 @@ func groupBySource(resolved []*resolvedRelo) map[string][]*resolvedRelo {
 	return m
 }
 
-// hasExternalUses reports whether grp has a Use ident outside the set of
-// files being file-moved to targetDir. Uses in files that accompany the def
-// to the same destination directory do not count as external.
-func hasExternalUses(grp *mast.Group, targetDir string, fileMoveTargetDir map[string]string) bool {
-	for _, id := range grp.Idents {
-		if id.Kind != mast.IdentUse || id.File == nil {
-			continue
-		}
-		if dir, ok := fileMoveTargetDir[id.File.Path]; ok && dir == targetDir {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
 // isSamePackageDir checks if targetFile is in the same directory as pkg.
 func isSamePackageDir(pkg *mast.Package, targetFile string) bool {
 	if len(pkg.Files) == 0 {
