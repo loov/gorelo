@@ -9,6 +9,8 @@ type Graph struct {
 	Adj         [][]Edge  // Adj[i] = edges from node i (excludes self-loops)
 	SelfLoops   []float64 // self-loop weight per node
 	TotalWeight float64   // sum of all edge weights including self-loops (each counted once)
+
+	edgeIndex map[[2]int]int // (from, to) -> index in Adj[from], built by AddEdge
 }
 
 // Node is a graph vertex with display metadata.
@@ -50,12 +52,15 @@ func (g *Graph) AddEdge(u, v int, weight float64) {
 }
 
 func (g *Graph) addDirected(from, to int, weight float64) {
-	for i := range g.Adj[from] {
-		if g.Adj[from][i].Target == to {
-			g.Adj[from][i].Weight += weight
-			return
-		}
+	if g.edgeIndex == nil {
+		g.edgeIndex = make(map[[2]int]int)
 	}
+	key := [2]int{from, to}
+	if i, ok := g.edgeIndex[key]; ok {
+		g.Adj[from][i].Weight += weight
+		return
+	}
+	g.edgeIndex[key] = len(g.Adj[from])
 	g.Adj[from] = append(g.Adj[from], Edge{Target: to, Weight: weight})
 }
 
