@@ -524,25 +524,24 @@ func rewriteSpanQualifiers(cc *compileCtx, rr *resolvedRelo, s *span, origin str
 // typeHasEmbeddedUses checks if a TypeName group has any Use idents
 // that appear as embedded fields in struct declarations.
 func typeHasEmbeddedUses(grp *mast.Group) bool {
+	parents := make(parentsCache)
 	for _, id := range grp.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
 			continue
 		}
-		// Walk the file to check if this ident is used as an anonymous
-		// (embedded) field in a struct type.
-		found := false
-		ast.Inspect(id.File.Syntax, func(n ast.Node) bool {
-			if found {
-				return false
+		m := parents.of(id.File.Syntax)
+		var n ast.Node = id.Ident
+		for n != nil {
+			if _, ok := n.(*ast.Field); ok {
+				break
 			}
-			if st, ok := n.(*ast.StructType); ok && st.Fields != nil {
-				found = slices.ContainsFunc(st.Fields.List, func(f *ast.Field) bool {
-					return len(f.Names) == 0 && embeddedTypeIdent(f.Type) == id.Ident
-				})
-			}
-			return !found
-		})
-		if found {
+			n = m[n]
+		}
+		f, ok := n.(*ast.Field)
+		if !ok || len(f.Names) != 0 || embeddedTypeIdent(f.Type) != id.Ident {
+			continue
+		}
+		if _, ok := m[m[f]].(*ast.StructType); ok {
 			return true
 		}
 	}

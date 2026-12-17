@@ -319,11 +319,12 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 	sameSrcPkg := !rr.isCrossPackageMove() && rr.File != nil
 	_, ptrRecv := fd.Recv.List[0].Type.(*ast.StarExpr)
 
+	parents := make(parentsCache)
 	for _, id := range rr.Group.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
 			continue
 		}
-		sel, call := enclosingCallExpr(id.File.Syntax, id.Ident)
+		sel, call := enclosingCallExpr(parents.of(id.File.Syntax), id.Ident)
 		if sel == nil {
 			continue
 		}
@@ -617,6 +618,7 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 			typeName = name
 		}
 	}
+	parents := make(parentsCache)
 	for _, id := range rr.Group.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
 			continue
@@ -624,7 +626,7 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 
 		filePath := id.File.Path
 		fset := ix.Fset
-		call := enclosingCallOnly(id.File.Syntax, id.Ident)
+		call := enclosingCallOnly(parents.of(id.File.Syntax), id.Ident)
 		if call == nil {
 			// A function value needs a method expression with the same signature.
 			name := typeName
@@ -739,29 +741,56 @@ func findFuncDecl(file *ast.File, ident *ast.Ident) *ast.FuncDecl {
 	return nil
 }
 
-// enclosingCallExpr finds the SelectorExpr containing ident as Sel,
-// and optionally the enclosing CallExpr if it's being called.
-func enclosingCallExpr(file *ast.File, ident *ast.Ident) (sel *ast.SelectorExpr, call *ast.CallExpr) {
+// parentMap maps each node of a file to its parent.
+type parentMap map[ast.Node]ast.Node
+
+// parentsCache builds the parent map of each file once.
+type parentsCache map[*ast.File]parentMap
+
+func (c parentsCache) of(file *ast.File) parentMap {
+	if m, ok := c[file]; ok {
+		return m
+	}
+	m := make(parentMap)
+	var stack []ast.Node
 	ast.Inspect(file, func(n ast.Node) bool {
-		if sel != nil {
-			return false
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
 		}
-		switch x := n.(type) {
-		case *ast.CallExpr:
-			if s, ok := unwrapIndex(x.Fun).(*ast.SelectorExpr); ok && s.Sel == ident {
-				sel = s
-				call = x
-				return false
-			}
-		case *ast.SelectorExpr:
-			if x.Sel == ident {
-				sel = x
-				return false
-			}
+		if len(stack) > 0 {
+			m[n] = stack[len(stack)-1]
 		}
+		stack = append(stack, n)
 		return true
 	})
-	return
+	c[file] = m
+	return m
+}
+
+// callOf returns the CallExpr whose Fun is fun, possibly with an
+// explicit instantiation, or nil.
+func (m parentMap) callOf(fun ast.Expr) *ast.CallExpr {
+	p := m[fun]
+	if ix, ok := p.(*ast.IndexExpr); ok && ix.X == fun {
+		fun, p = ix, m[ix]
+	} else if ix, ok := p.(*ast.IndexListExpr); ok && ix.X == fun {
+		fun, p = ix, m[ix]
+	}
+	if call, ok := p.(*ast.CallExpr); ok && call.Fun == fun {
+		return call
+	}
+	return nil
+}
+
+// enclosingCallExpr finds the SelectorExpr containing ident as Sel,
+// and optionally the enclosing CallExpr if it's being called.
+func enclosingCallExpr(m parentMap, ident *ast.Ident) (*ast.SelectorExpr, *ast.CallExpr) {
+	sel, ok := m[ident].(*ast.SelectorExpr)
+	if !ok || sel.Sel != ident {
+		return nil, nil
+	}
+	return sel, m.callOf(sel)
 }
 
 // unwrapIndex strips an explicit instantiation (f[T] or f[T, U]) from
@@ -776,32 +805,14 @@ func unwrapIndex(e ast.Expr) ast.Expr {
 	return e
 }
 
-// enclosingCallOnly finds the CallExpr where ident is the function being called.
-func enclosingCallOnly(file *ast.File, ident *ast.Ident) *ast.CallExpr {
-	var result *ast.CallExpr
-	ast.Inspect(file, func(n ast.Node) bool {
-		if result != nil {
-			return false
-		}
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		switch fun := unwrapIndex(call.Fun).(type) {
-		case *ast.Ident:
-			if fun == ident {
-				result = call
-				return false
-			}
-		case *ast.SelectorExpr:
-			if fun.Sel == ident {
-				result = call
-				return false
-			}
-		}
-		return true
-	})
-	return result
+// enclosingCallOnly finds the CallExpr where ident, possibly
+// qualified, is the function being called.
+func enclosingCallOnly(m parentMap, ident *ast.Ident) *ast.CallExpr {
+	var fun ast.Expr = ident
+	if sel, ok := m[ident].(*ast.SelectorExpr); ok && sel.Sel == ident {
+		fun = sel
+	}
+	return m.callOf(fun)
 }
 
 // typeExprName returns the base type name from a type expression,
