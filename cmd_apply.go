@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/scanner"
 	"io"
 	"os"
 	"os/exec"
@@ -44,7 +45,7 @@ func (c *cmdApply) Execute(ctx context.Context) error {
 		ruleFiles = []string{"gorelo.rules"}
 	}
 	return withProfile(c.cpuprofile, func() error {
-		return runRelo(reloOptions{
+		return runRelo(ctx, reloOptions{
 			verbose:      c.verbose,
 			dryRun:       c.dryRun,
 			noVerify:     c.noVerify,
@@ -104,7 +105,7 @@ type reloOptions struct {
 	defaultFiles bool
 }
 
-func runRelo(opts reloOptions) error {
+func runRelo(ctx context.Context, opts reloOptions) error {
 	var merged rules.File
 
 	for _, rulesPath := range opts.ruleFiles {
@@ -162,6 +163,7 @@ func runRelo(opts reloOptions) error {
 	if err != nil {
 		return err
 	}
+	warnLoadErrors(ctx, ix)
 	relos, fileMoves, err := relo.FromRules(ix, merged.Rules, absDir)
 	if err != nil {
 		return err
@@ -196,6 +198,15 @@ func runRelo(opts reloOptions) error {
 		}
 	}
 
+	// Writing a file that did not parse would drop what the parser
+	// skipped.
+	broken := syntaxErrorFiles(ix)
+	for _, edit := range plan.Edits {
+		if broken[edit.Path] {
+			return fmt.Errorf("%s has syntax errors; fix them before applying", relPath(absDir, edit.Path))
+		}
+	}
+
 	// Apply plan.
 	if err := relo.Apply(plan); err != nil {
 		return fmt.Errorf("applying plan: %w", err)
@@ -217,6 +228,20 @@ func runRelo(opts reloOptions) error {
 	}
 
 	return nil
+}
+
+// syntaxErrorFiles returns the paths of the files that failed to parse.
+func syntaxErrorFiles(ix *mast.Index) map[string]bool {
+	files := make(map[string]bool)
+	for _, err := range ix.Errors {
+		var list scanner.ErrorList
+		if errors.As(err, &list) {
+			for _, e := range list {
+				files[e.Pos.Filename] = true
+			}
+		}
+	}
+	return files
 }
 
 // runFormatter splits the command string and runs it with the given file paths appended.

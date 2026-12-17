@@ -1,0 +1,36 @@
+# Load errors are reported, and apply refuses to edit a file that did
+# not parse.
+! exec gorelo apply 'Helper=Assist'
+stderr '^warning: .*a\.go:5:\d+: expected'
+cmp a.go a.go.orig
+
+! exec gorelo apply --no-verify 'Helper=Assist'
+stderr '^warning: .*a\.go:5'
+stderr 'a\.go has syntax errors'
+cmp a.go a.go.orig
+cmp b.go b.go.orig
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+func Helper() {}
+
+func Broken( {
+-- a.go.orig --
+package m
+
+func Helper() {}
+
+func Broken( {
+-- b.go --
+package m
+
+func Use() { Helper() }
+-- b.go.orig --
+package m
+
+func Use() { Helper() }
