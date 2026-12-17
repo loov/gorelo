@@ -33,7 +33,7 @@ func computeConsumerEdits(cc *compileCtx) {
 	}
 	cc.consumerRefs = make(map[*ast.Ident]bool)
 
-	// Iterate movedGroups in a stable order so addImportEntry's
+	// Iterate movedGroups in a stable order so addImportEntryAt's
 	// first-come-first-served alias collision resolution gives
 	// deterministic results across runs.
 	sortedGroups := make([]*mast.Group, 0, len(movedGroups))

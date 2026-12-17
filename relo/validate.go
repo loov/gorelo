@@ -37,7 +37,7 @@ import (
 // Post-resolution because the decision depends on the full resolved
 // set: a per-relo check cannot see which other declarations are
 // riding along to the same directory.
-func checkUnexportedCrossPkg(resolved []*resolvedRelo, _ []*fileMoveInfo) error {
+func checkUnexportedCrossPkg(resolved []*resolvedRelo) error {
 	byDef := relosByDefIdent(resolved)
 	for _, rr := range resolved {
 		// Synthesized relos (auto-added methods for a moving type)
