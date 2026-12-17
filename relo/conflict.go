@@ -1046,7 +1046,7 @@ func checkLocalCaptures(cc *compileCtx) error {
 			}
 		}
 		if !dotImported && (groupDir != filepath.Dir(obsFile) ||
-			(!moved && strings.HasSuffix(id.File.Syntax.Name.Name, "_test"))) {
+			(!moved && cc.otherPackage(id.File.Syntax.Name.Name, filepath.Dir(id.File.Path)))) {
 			// The reference ends up qualified. Import naming picks a
 			// name no local shadows at the use site, importing the
 			// path again when the file's existing name is shadowed.
@@ -1157,13 +1157,15 @@ func checkFileScopeClashes(cc *compileCtx) error {
 		var regions []region
 		for _, path := range sortedKeys(ix.FilesByPath) {
 			f := ix.FilesByPath[path]
-			if filepath.Dir(path) != rr.TargetDir || strings.HasSuffix(f.Syntax.Name.Name, "_test") {
+			if filepath.Dir(path) != rr.TargetDir || cc.otherPackage(f.Syntax.Name.Name, rr.TargetDir) {
 				continue
 			}
 			for _, imp := range f.Syntax.Imports {
-				impName := packageNameForImport(ix, importPath(imp))
+				var impName string
 				if imp.Name != nil {
 					impName = imp.Name.Name
+				} else {
+					impName = packageNameForImport(ix, importPath(imp))
 				}
 				if impName == name {
 					return fmt.Errorf("name collision: %q is also the name of an import in %q",

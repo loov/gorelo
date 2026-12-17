@@ -1,0 +1,47 @@
+# An import of an ignored generator does not share the library's
+# file scope.
+
+F=Out
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/lib/lib.go --
+package lib
+
+func F() {}
+-- input/lib/gen.go --
+//go:build ignore
+
+package main
+
+import (
+	Out "fmt"
+
+	"example.com/test/lib"
+)
+
+func main() {
+	Out.Println()
+	lib.F()
+}
+-- golden/lib/lib.go --
+package lib
+
+func Out() {}
+-- golden/lib/gen.go --
+//go:build ignore
+
+package main
+
+import (
+	Out "fmt"
+
+	"example.com/test/lib"
+)
+
+func main() {
+	Out.Println()
+	lib.Out()
+}

@@ -1,0 +1,41 @@
+# An ignored generator in the library's directory is another package:
+# its local X does not capture the reference, which stays qualified.
+
+F=X
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/lib/lib.go --
+package lib
+
+func F() {}
+-- input/lib/gen.go --
+//go:build ignore
+
+package main
+
+import "example.com/test/lib"
+
+func main() {
+	X := 1
+	_ = X
+	lib.F()
+}
+-- golden/lib/lib.go --
+package lib
+
+func X() {}
+-- golden/lib/gen.go --
+//go:build ignore
+
+package main
+
+import "example.com/test/lib"
+
+func main() {
+	X := 1
+	_ = X
+	lib.X()
+}
