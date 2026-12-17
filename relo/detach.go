@@ -213,7 +213,8 @@ func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl) (strin
 	}
 	args := typeArgExprs(fd.Recv.List[0].Type)
 	if len(args) > 0 {
-		ts := typeSpecFor(ix, receiverTypeIdent(fd.Recv))
+		recvType := receiverTypeIdent(fd.Recv)
+		ts := typeSpecFor(ix, recvType)
 		var constraints []ast.Expr
 		if ts != nil {
 			constraints = fieldListTypes(ts.TypeParams)
@@ -221,22 +222,57 @@ func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl) (strin
 		if len(constraints) != len(args) {
 			return "", fmt.Errorf("cannot detach %q: cannot resolve type parameters of receiver type", rr.Group.Name)
 		}
+		// The receiver may name the type parameters differently from
+		// the type declaration, and constraints can refer to them.
+		rename := make(map[*mast.Group]string)
+		var params []*ast.Ident
+		for _, f := range ts.TypeParams.List {
+			params = append(params, f.Names...)
+		}
 		for i, a := range args {
 			id, ok := a.(*ast.Ident)
 			if !ok || id.Name == "_" {
 				return "", fmt.Errorf("cannot detach %q: receiver type argument is not a named type parameter", rr.Group.Name)
 			}
-			// ponytail: constraint text is copied verbatim from the type
-			// declaration; constraints naming imports or unexported
-			// identifiers of the source package are not re-qualified
-			// for cross-package targets.
-			parts = append(parts, id.Name+" "+nodeString(constraints[i], ix.Fset))
+			if g := ix.Group(params[i]); g != nil {
+				rename[g] = id.Name
+			}
+		}
+		src := fileContent(ix.Group(recvType).DefIdent().File)
+		for i, a := range args {
+			// Constraint text is copied from the type declaration;
+			// constraints naming imports or unexported identifiers of
+			// the source package are not re-qualified for
+			// cross-package targets.
+			parts = append(parts, a.(*ast.Ident).Name+" "+renameIdents(ix, src, constraints[i], rename))
 		}
 	}
 	if len(parts) == 0 {
 		return "", nil
 	}
 	return "[" + strings.Join(parts, ", ") + "]", nil
+}
+
+// renameIdents returns the source text of node with the idents of the
+// groups in rename replaced by their new names.
+func renameIdents(ix *mast.Index, src []byte, node ast.Node, rename map[*mast.Group]string) string {
+	tf := ix.Fset.File(node.Pos())
+	start, end := tf.Offset(node.Pos()), tf.Offset(node.End())
+	var out []byte
+	last := start
+	ast.Inspect(node, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if name, ok := rename[ix.Group(id)]; ok {
+			off := tf.Offset(id.Pos())
+			out = append(append(out, src[last:off]...), name...)
+			last = off + len(id.Name)
+		}
+		return true
+	})
+	return string(append(out, src[last:end]...))
 }
 
 func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typeParams string, edits *ed.Plan) {

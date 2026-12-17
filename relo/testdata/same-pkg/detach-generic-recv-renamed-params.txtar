@@ -1,0 +1,32 @@
+# Detach a method whose receiver names the type parameters differently
+# from the type declaration. Constraints that refer to other type
+# parameters use the method's names.
+
+Pair#Len=!
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/pair.go --
+package pkg
+
+type Pair[K comparable, V ~[]K] struct {
+	Key K
+	Val V
+}
+
+func (p Pair[A, B]) Len() int { return len(p.Val) }
+
+func use(p Pair[int, []int]) int { return p.Len() }
+-- golden/pair.go --
+package pkg
+
+type Pair[K comparable, V ~[]K] struct {
+	Key K
+	Val V
+}
+
+func Len[A comparable, B ~[]A](p Pair[A, B]) int { return len(p.Val) }
+
+func use(p Pair[int, []int]) int { return Len(p) }
