@@ -6,7 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	ed "github.com/loov/gorelo/edit"
@@ -32,15 +32,12 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 	}
 
 	// First pass: validate each move and record its target.
-	type moveCtx struct {
-		info *fileMoveInfo
-	}
-	var ordered []moveCtx
+	var ordered []*fileMoveInfo
 	seenFrom := make(map[string]bool)
 	seenTo := make(map[string]bool)
-	// byFile maps absolute source path -> moveCtx so the user-relo
+	// byFile maps absolute source path -> move so the user-relo
 	// adjustment phase can look up the target for an ident's file.
-	byFile := make(map[string]moveCtx)
+	byFile := make(map[string]*fileMoveInfo)
 
 	for _, m := range moves {
 		src := lookupFile(ix, m.From)
@@ -74,9 +71,8 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 		seenTo[absTo] = true
 
 		info := &fileMoveInfo{move: FileMove{From: src.Path, To: absTo}, srcFile: src}
-		ctx := moveCtx{info: info}
-		ordered = append(ordered, ctx)
-		byFile[src.Path] = ctx
+		ordered = append(ordered, info)
+		byFile[src.Path] = info
 	}
 
 	// Adjust user relos that target an ident defined in a moved file:
@@ -95,12 +91,12 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 		if def == nil || def.File == nil {
 			continue
 		}
-		ctx, ok := byFile[def.File.Path]
+		info, ok := byFile[def.File.Path]
 		if !ok {
 			continue
 		}
 		if r.MoveTo == "" {
-			r.MoveTo = ctx.info.move.To
+			r.MoveTo = info.move.To
 		}
 		skipIdent[r.Ident] = true
 	}
@@ -108,9 +104,8 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 	// Synthesize a Relo per top-level decl, skipping any ident already
 	// covered by an explicit user relo.
 	var relos []Relo
-	var infos []*fileMoveInfo
-	for _, ctx := range ordered {
-		src := ctx.info.srcFile
+	for _, info := range ordered {
+		src := info.srcFile
 		for _, decl := range src.Syntax.Decls {
 			for _, defIdent := range topLevelDefIdents(decl) {
 				if defIdent == nil || skipIdent[defIdent] {
@@ -119,16 +114,16 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 				if ix.Group(defIdent) == nil {
 					continue
 				}
-				relos = append(relos, Relo{Ident: defIdent, MoveTo: ctx.info.move.To})
+				relos = append(relos, Relo{Ident: defIdent, MoveTo: info.move.To})
 			}
 		}
-		infos = append(infos, ctx.info)
 	}
 
-	sort.SliceStable(infos, func(i, j int) bool {
-		return infos[i].move.From < infos[j].move.From
+	// Sources are unique, so the order is total.
+	slices.SortFunc(ordered, func(a, b *fileMoveInfo) int {
+		return strings.Compare(a.move.From, b.move.From)
 	})
-	return relos, infos, nil
+	return relos, ordered, nil
 }
 
 // topLevelDefIdents returns the defining identifiers for a top-level
@@ -217,9 +212,6 @@ func emitFileMoveEdits(cc *compileCtx) {
 
 	for _, info := range cc.fmInfos {
 		src := info.srcFile
-		if src == nil || src.Src == nil {
-			continue
-		}
 		srcPath := src.Path
 
 		targetDir := filepath.Dir(info.move.To)
