@@ -1,0 +1,24 @@
+# Error: a type switch binding is declared in the block of each clause,
+# including clauses that do not use it.
+
+F.y=x
+
+@error "x" is already declared in that scope
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func F(v any) int {
+	switch x := v.(type) {
+	case int:
+		y := 1
+		return y
+	case string:
+		return len(x)
+	}
+	return 0
+}

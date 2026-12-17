@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
+
+	"golang.org/x/tools/go/ast/astutil"
 
 	"github.com/loov/gorelo/mast"
 )
@@ -70,12 +73,12 @@ func computeLocalRenames(cc *compileCtx, locals []Relo) error {
 			return fmt.Errorf("cannot determine the scope of local %q at %v", grp.Name, pos(def.Ident.Pos()))
 		}
 
+		blocks := declBlocks(file, scope.decl)
 		for _, other := range localScopes(file, newName, cc.localNames) {
 			if other.decl == scope.decl {
 				continue
 			}
-			// Scope ends identify the block; params share the body's block.
-			if other.end == scope.end {
+			if slices.ContainsFunc(declBlocks(file, other.decl), func(b ast.Node) bool { return slices.Contains(blocks, b) }) {
 				return fmt.Errorf("cannot rename local %q to %q: %q is already declared in that scope at %v",
 					grp.Name, newName, newName, pos(other.decl))
 			}
@@ -157,4 +160,35 @@ func capturedRef(cc *compileCtx, file *ast.File, grp *mast.Group, name string, s
 		return true
 	})
 	return found
+}
+
+// declBlocks returns the blocks a local declared at pos is declared in.
+// Parameters, results and receivers belong to the function body. A
+// type switch binding is declared in the block of every clause. The
+// variables of if, for, switch and range statements belong to the
+// statement, not to its body.
+func declBlocks(file *ast.File, pos token.Pos) []ast.Node {
+	path, _ := astutil.PathEnclosingInterval(file, pos, pos)
+	for _, n := range path {
+		switch n := n.(type) {
+		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.IfStmt,
+			*ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt:
+			return []ast.Node{n}
+		case *ast.TypeSpec:
+			if n.Name != path[0] {
+				return []ast.Node{n} // a type parameter
+			}
+		case *ast.TypeSwitchStmt:
+			var clauses []ast.Node
+			for _, c := range n.Body.List {
+				clauses = append(clauses, c)
+			}
+			return clauses
+		case *ast.FuncDecl:
+			return []ast.Node{n.Body}
+		case *ast.FuncLit:
+			return []ast.Node{n.Body}
+		}
+	}
+	return nil
 }

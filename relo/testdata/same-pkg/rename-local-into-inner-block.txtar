@@ -1,0 +1,52 @@
+# Range variables, if and for init statements and their bodies are
+# separate blocks, so a local in the body can take the name of a
+# variable they declare.
+
+F.w=v
+F.q=e
+F.k=i
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func F(xs []int) int {
+	t := 0
+	for _, v := range xs {
+		t += v
+		w := 1
+		t += w
+	}
+	if e := t; e > 0 {
+		q := 2
+		t += q
+	}
+	for i := 0; i < 2; i++ {
+		k := i
+		t += k
+	}
+	return t
+}
+-- golden/a.go --
+package pkg
+
+func F(xs []int) int {
+	t := 0
+	for _, v := range xs {
+		t += v
+		v := 1
+		t += v
+	}
+	if e := t; e > 0 {
+		e := 2
+		t += e
+	}
+	for i := 0; i < 2; i++ {
+		i := i
+		t += i
+	}
+	return t
+}
