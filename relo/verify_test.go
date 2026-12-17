@@ -202,3 +202,15 @@ func TestVerifySkipsUnsupportedPlatform(t *testing.T) {
 		t.Fatalf("got %v, want no error", err)
 	}
 }
+
+func TestVerifyIgnoresNonGoOverlay(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	overlay := map[string][]byte{filepath.Join(dir, "notes.txt"): []byte("package p\n")}
+	if hasGoFiles(dir, overlay) {
+		t.Error("hasGoFiles counted notes.txt")
+	}
+	if names := goFileNames(dir, overlay); len(names) != 0 {
+		t.Errorf("goFileNames = %v, want none", names)
+	}
+}

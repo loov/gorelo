@@ -239,7 +239,7 @@ func hasGoFiles(dir string, overlay map[string][]byte) bool {
 		}
 	}
 	for path, content := range overlay {
-		if filepath.Dir(path) == dir {
+		if filepath.Dir(path) == dir && strings.HasSuffix(path, ".go") {
 			names[path] = !strings.HasPrefix(string(content), "//go:build ignore\n")
 		}
 	}
@@ -402,7 +402,7 @@ func goFileNames(dir string, overlay map[string][]byte) []string {
 		}
 	}
 	for path := range overlay {
-		if filepath.Dir(path) == dir {
+		if filepath.Dir(path) == dir && strings.HasSuffix(path, ".go") {
 			names = append(names, filepath.Base(path))
 		}
 	}
