@@ -1,7 +1,6 @@
 package mast
 
 import (
-	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -10,10 +9,15 @@ import (
 
 // objectKey uniquely identifies a logical entity across type-check passes.
 type objectKey struct {
-	PkgPath  string
-	Name     string
+	PkgPath string
+	Name    string
 	Receiver string // non-empty for methods and fields
 	Scope    string // non-empty for local (non-package-scope) variables
+}
+
+// posScope formats pos for objectKey.Scope.
+func posScope(pos token.Pos) string {
+	return strconv.Itoa(int(pos))
 }
 
 // shouldSkip returns true if the object should not be tracked.
@@ -235,7 +239,7 @@ func objectKeyFor(obj types.Object, fields *fieldOwnerCache) objectKey {
 		// (e.g. `T` in `func F[T any]()` vs `type T int`). Distinguish
 		// them by declaring position when they are not at package scope.
 		if isLocalScope(o) {
-			key.Scope = fmt.Sprintf("%d", o.Pos())
+			key.Scope = posScope(o.Pos())
 		}
 	case *types.Func:
 		if sig, ok := o.Type().(*types.Signature); ok {
@@ -254,7 +258,7 @@ func objectKeyFor(obj types.Object, fields *fieldOwnerCache) objectKey {
 		// Go allows multiple init() functions per package/file.
 		// Distinguish them by position.
 		if o.Name() == "init" {
-			key.Scope = fmt.Sprintf("%d", o.Pos())
+			key.Scope = posScope(o.Pos())
 		}
 	case *types.Var:
 		if o.IsField() {
@@ -262,21 +266,21 @@ func objectKeyFor(obj types.Object, fields *fieldOwnerCache) objectKey {
 			if key.Receiver == "" {
 				// Anonymous struct field or generic instantiation field:
 				// use declaring position to avoid collisions.
-				key.Scope = fmt.Sprintf("%d", o.Pos())
+				key.Scope = posScope(o.Pos())
 			}
 		} else if isLocalScope(o) {
-			key.Scope = fmt.Sprintf("%d", o.Pos())
+			key.Scope = posScope(o.Pos())
 		}
 	case *types.Const:
 		if isLocalScope(o) {
-			key.Scope = fmt.Sprintf("%d", o.Pos())
+			key.Scope = posScope(o.Pos())
 		}
 	case *types.Label:
-		key.Scope = fmt.Sprintf("%d", o.Pos())
+		key.Scope = posScope(o.Pos())
 	case *types.PkgName:
 		// Import aliases are file-scoped. Two files with the same alias
 		// for different packages must not merge.
-		key.Scope = fmt.Sprintf("%d", o.Pos())
+		key.Scope = posScope(o.Pos())
 	}
 
 	return key
@@ -317,6 +321,7 @@ func findOrCreateGroup(ix *Index, key objectKey, obj types.Object) *Group {
 		Name: key.Name,
 		Kind: objectKindFor(obj),
 		Pkg:  key.PkgPath,
+		keys: []objectKey{key},
 	}
 	ix.groupsByKey[key] = grp
 	return grp
@@ -352,11 +357,11 @@ func mergeGroups(ix *Index, dst, src *Group) {
 	dst.Idents = append(dst.Idents, src.Idents...)
 	src.Idents = nil
 
-	for k, g := range ix.groupsByKey {
-		if g == src {
-			ix.groupsByKey[k] = dst
-		}
+	for _, k := range src.keys {
+		ix.groupsByKey[k] = dst
 	}
+	dst.keys = append(dst.keys, src.keys...)
+	src.keys = nil
 }
 
 // objectKindFor classifies a types.Object.
@@ -511,14 +516,19 @@ func (c *fieldOwnerCache) lookup(field types.Object) string {
 // After type-checking, many are resolved and tracked in groups; the ones
 // that remain untracked are cross-partition references we link here.
 func resolveUntracked(ix *Index) {
-	for _, pkg := range ix.Pkgs {
-		// Build a lookup of package-level groups by name.
-		pkgGroups := map[string]*Group{}
-		for key, grp := range ix.groupsByKey {
-			if key.PkgPath == pkg.Path && key.Receiver == "" && key.Scope == "" {
-				pkgGroups[key.Name] = grp
-			}
+	// Package-level groups by package path and name.
+	byPkg := map[string]map[string]*Group{}
+	for key, grp := range ix.groupsByKey {
+		if key.Receiver != "" || key.Scope != "" {
+			continue
 		}
+		if byPkg[key.PkgPath] == nil {
+			byPkg[key.PkgPath] = map[string]*Group{}
+		}
+		byPkg[key.PkgPath][key.Name] = grp
+	}
+	for _, pkg := range ix.Pkgs {
+		pkgGroups := byPkg[pkg.Path]
 		if len(pkgGroups) == 0 {
 			continue
 		}
@@ -586,11 +596,11 @@ func receiverScope(recv types.Type, method *types.Func) string {
 	}
 	if named, ok := types.Unalias(recv).(*types.Named); ok {
 		if isLocalScope(named.Obj()) {
-			return fmt.Sprintf("%d", named.Obj().Pos())
+			return posScope(named.Obj().Pos())
 		}
 		return ""
 	}
-	return fmt.Sprintf("%d", method.Pos())
+	return posScope(method.Pos())
 }
 
 // methodSelFor describes a method value or method expression selection.

@@ -119,6 +119,8 @@ type Group struct {
 	Kind   ObjectKind
 	Pkg    string // package path where defined
 	Idents []*Ident
+
+	keys []objectKey // the Index.groupsByKey entries naming the group
 }
 
 // DefIdent returns the first Def ident in the group, or nil if none exists.
