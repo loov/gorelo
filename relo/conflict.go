@@ -52,7 +52,7 @@ func checkConstraints(cc *compileCtx) error {
 
 func compatibleTarget(name string, src *mast.File, target, tag string) error {
 	if !isTestFile(src.Path) && isTestFile(target) {
-		return fmt.Errorf("cannot move %q from %q into test file %q", name, src.Path, target)
+		return fmt.Errorf("cannot move %q from %q into test file %q", name, filepath.Base(src.Path), filepath.Base(target))
 	}
 	if src.BuildTag != tag {
 		return fmt.Errorf("cannot move %q from %q (build constraint %q) into %q (build constraint %q)",
@@ -325,33 +325,6 @@ func reordersInit(cc *compileCtx, rr *resolvedRelo) bool {
 	return false
 }
 
-// nameConflicts checks if a declaration defines the given name.
-func nameConflicts(decl ast.Decl, name string) bool {
-	switch d := decl.(type) {
-	case *ast.FuncDecl:
-		// A package may declare any number of init functions.
-		if d.Recv == nil && d.Name.Name == name && name != "init" {
-			return true
-		}
-	case *ast.GenDecl:
-		for _, spec := range d.Specs {
-			switch s := spec.(type) {
-			case *ast.TypeSpec:
-				if s.Name.Name == name {
-					return true
-				}
-			case *ast.ValueSpec:
-				for _, n := range s.Names {
-					if n.Name == name {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
-}
-
 // hasDirective reports whether decl carries a comment with the given
 // directive. It checks every spec of a declaration group; use
 // declDirective to check only the spec that moves.
@@ -569,7 +542,7 @@ func checkInterfaceMethodRenames(cc *compileCtx) error {
 
 		var impls []string
 		for _, key := range sortedKeys(methods) {
-			if !token.IsExported(rr.Group.Name) && !strings.HasPrefix(key, rr.Group.Pkg+".") {
+			if !token.IsExported(rr.Group.Name) && key[:strings.LastIndex(key, ".")] != rr.Group.Pkg {
 				continue
 			}
 			var match *ast.Ident
@@ -867,23 +840,15 @@ func typeMethodIdents(cc *compileCtx, rr *resolvedRelo, typeName string) []*ast.
 	return out
 }
 
-// packageFiles returns every loaded file of rr's package, including test
-// variants, without duplicates.
+// packageFiles returns every loaded file of rr's package, including its
+// in-package test files.
 func packageFiles(cc *compileCtx, rr *resolvedRelo) []*mast.File {
-	var out []*mast.File
-	seen := make(map[string]bool)
 	for _, pkg := range cc.ix.Pkgs {
-		if pkg.Path != rr.Group.Pkg {
-			continue
-		}
-		for _, f := range pkg.Files {
-			if !seen[f.Path] {
-				seen[f.Path] = true
-				out = append(out, f)
-			}
+		if pkg.Path == rr.Group.Pkg {
+			return pkg.Files
 		}
 	}
-	return out
+	return nil
 }
 
 // embeddedTypeIdent returns the type name ident of an embedded field.

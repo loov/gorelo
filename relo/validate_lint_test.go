@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -22,7 +21,7 @@ import (
 // whose name matches `check*`, `detect*`, or `validate*` but whose
 // parameter list does not include a []*resolvedRelo (or map keyed by
 // *resolvedRelo). Helper predicates (e.g. constraintsMayOverlap,
-// nameConflicts, hasDirective) are exempt because their names do not
+// declDirective, hasDirective) are exempt because their names do not
 // match the validator prefixes.
 func TestPostResolutionValidatorsTakeResolved(t *testing.T) {
 	t.Parallel()
@@ -94,22 +93,5 @@ func exprString(expr ast.Expr) string {
 	case *ast.SelectorExpr:
 		return exprString(t.X) + "." + t.Sel.Name
 	}
-	// Fallback: render a best-effort textual form.
-	var b strings.Builder
-	astFormat(&b, expr)
-	return b.String()
-}
-
-func astFormat(b *strings.Builder, expr ast.Expr) {
-	switch t := expr.(type) {
-	case *ast.StarExpr:
-		b.WriteString("*")
-		astFormat(b, t.X)
-	case *ast.Ident:
-		b.WriteString(t.Name)
-	case *ast.SelectorExpr:
-		astFormat(b, t.X)
-		b.WriteString(".")
-		b.WriteString(t.Sel.Name)
-	}
+	return ""
 }

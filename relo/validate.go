@@ -24,7 +24,8 @@ import (
 // A lint test (TestPostResolutionValidatorsTakeResolved in
 // validate_lint_test.go) scans this file and conflict.go to ensure the
 // convention cannot silently drift: any function named check*/detect*/
-// validate* here must have []*resolvedRelo in its signature.
+// validate* here must take []*resolvedRelo, a map keyed by
+// *resolvedRelo, or *compileCtx.
 
 // checkUnexportedCrossPkg rejects cross-package moves of unexported
 // declarations that have references outside the move set. A reference

@@ -116,68 +116,6 @@ func TestExtractConstraintTag(t *testing.T) {
 	}
 }
 
-func TestNameConflicts(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-type Foo struct{}
-
-func Bar() {}
-
-var Baz = 1
-
-const Qux = "hello"
-`
-	file, _ := parseSource(t, src)
-
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"Foo", true},
-		{"Bar", true},
-		{"Baz", true},
-		{"Qux", true},
-		{"NotThere", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := anyDeclConflicts(file, tt.name)
-			if got != tt.want {
-				t.Errorf("anyDeclConflicts(%q) = %v, want %v", tt.name, got, tt.want)
-			}
-		})
-	}
-}
-
-// anyDeclConflicts reports whether any declaration in file conflicts
-// with name according to nameConflicts.
-func anyDeclConflicts(file *ast.File, name string) bool {
-	for _, decl := range file.Decls {
-		if nameConflicts(decl, name) {
-			return true
-		}
-	}
-	return false
-}
-
-func TestNameConflicts_Method(t *testing.T) {
-	t.Parallel()
-
-	file, _ := parseSource(t, "package p\n\ntype T struct{}\nfunc (t T) M() {}\n")
-
-	// Methods should not conflict (they have receivers).
-	for _, decl := range file.Decls {
-		if nameConflicts(decl, "M") {
-			t.Error("method M should not conflict (has receiver)")
-		}
-	}
-}
-
 func TestHasDirective(t *testing.T) {
 	t.Parallel()
 
@@ -313,24 +251,41 @@ func TestCheckConstraints(t *testing.T) {
 
 	pkg := &mast.Package{Name: "p", Path: "example.com/p"}
 	grp := &mast.Group{Name: "F"}
-	relo := func(path, tag string) *resolvedRelo {
-		return &resolvedRelo{Group: grp, TargetFile: "/tmp/target.go", File: &mast.File{Path: path, BuildTag: tag, Pkg: pkg}}
+	relo := func(path, tag, target string) *resolvedRelo {
+		return &resolvedRelo{Group: grp, TargetFile: target, File: &mast.File{Path: path, BuildTag: tag, Pkg: pkg}}
 	}
+	const target = "/tmp/target.go"
 	tests := []struct {
 		name    string
 		relos   []*resolvedRelo
-		wantErr bool
+		wantErr string
 	}{
-		{"mixed", []*resolvedRelo{relo("/tmp/a.go", "linux"), relo("/tmp/b.go", "darwin")}, true},
-		{"tagged and untagged", []*resolvedRelo{relo("/tmp/a.go", "linux"), relo("/tmp/b.go", "")}, true},
-		{"same", []*resolvedRelo{relo("/tmp/a.go", "linux"), relo("/tmp/b.go", "linux")}, false},
-		{"unconstrained", []*resolvedRelo{relo("/tmp/a.go", ""), relo("/tmp/b.go", "")}, false},
+		{"mixed", []*resolvedRelo{relo("/tmp/a.go", "linux", target), relo("/tmp/b.go", "darwin", target)},
+			`cannot move "F" from "a.go" (build constraint "linux") into "target.go" (build constraint "")`},
+		{"tagged and untagged", []*resolvedRelo{relo("/tmp/a.go", "linux", target), relo("/tmp/b.go", "", target)},
+			`cannot move "F" from "a.go" (build constraint "linux") into "target.go" (build constraint "")`},
+		{"same", []*resolvedRelo{relo("/tmp/a.go", "linux", target), relo("/tmp/b.go", "linux", target)}, ""},
+		{"unconstrained", []*resolvedRelo{relo("/tmp/a.go", "", target), relo("/tmp/b.go", "", target)}, ""},
+		{"into test file", []*resolvedRelo{relo("/tmp/a.go", "", "/tmp/a_test.go")},
+			`cannot move "F" from "a.go" into test file "a_test.go"`},
+		{"test into test file", []*resolvedRelo{relo("/tmp/a_test.go", "", "/tmp/b_test.go")}, ""},
 	}
 	for _, tt := range tests {
-		err := checkConstraints(&compileCtx{ix: &mast.Index{}, resolved: tt.relos, plan: &Plan{}})
-		if (err != nil) != tt.wantErr {
-			t.Errorf("%s: got error %v, want error %v", tt.name, err, tt.wantErr)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, rr := range tt.relos {
+				initResolvedDirs(rr)
+			}
+			err := checkConstraints(&compileCtx{ix: &mast.Index{FilesByPath: map[string]*mast.File{}}, resolved: tt.relos, plan: &Plan{}})
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.wantErr {
+				t.Errorf("got error %q, want %q", got, tt.wantErr)
+			}
+		})
 	}
 }
 
@@ -397,12 +352,11 @@ func TestDetectConflicts_InterReloCollision_NonOverlappingConstraints(t *testing
 	}
 }
 
-func TestDetectConflicts_CircularImport_NewTargetFile(t *testing.T) {
+func TestFindPkgForDir(t *testing.T) {
 	t.Parallel()
 
-	// E3: When the target file doesn't exist yet, the circular import
-	// check should still work by looking up the package from the target
-	// directory via findPkgForDir.
+	// A target file that does not exist yet still belongs to the
+	// package found by its directory.
 
 	ix := &mast.Index{Fset: token.NewFileSet()}
 
