@@ -1353,7 +1353,8 @@ func localScopes(file *ast.File, name string, renamed map[*ast.Ident]string) []p
 			addFunc(nil, n.Type, n.Body)
 		case *ast.AssignStmt:
 			if n.Tok == token.DEFINE && len(stack) > 0 {
-				if _, ok := stack[len(stack)-1].(*ast.TypeSwitchStmt); !ok {
+				// The binding of a type switch is scoped to its clauses.
+				if ts, ok := stack[len(stack)-1].(*ast.TypeSwitchStmt); !ok || ts.Assign != n {
 					for _, lhs := range n.Lhs {
 						id, _ := lhs.(*ast.Ident)
 						add(id, n.End(), scopeEnd())

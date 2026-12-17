@@ -476,6 +476,10 @@ func F(a int) {
 	case int:
 		_ = x // IN
 	}
+	switch x := 0; v := any(x /* IN */).(type) {
+	default:
+		_, _ = v, x // IN
+	}
 	func(x int) {
 		_ = x // IN
 	}(0)
@@ -523,7 +527,7 @@ func G(x int) { _ = x /* IN */ }
 		}
 		return true
 	})
-	if checked != 12 {
-		t.Errorf("checked %d marked idents, want 12", checked)
+	if checked != 14 {
+		t.Errorf("checked %d marked idents, want 14", checked)
 	}
 }
