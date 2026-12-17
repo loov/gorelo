@@ -46,6 +46,10 @@ type fullScenario struct {
 	inputs map[string]string // path -> content (relative to module root)
 	rules  string            // rules file body
 	checks []fullCheck       // post-apply invariants
+
+	// variants marks scenarios whose declaration has a linux and a
+	// !linux copy; go vet then also runs for linux.
+	variants bool
 }
 
 // fullCheck describes a post-apply invariant on a single output file.
@@ -142,11 +146,20 @@ func runFullScenario(t *testing.T, sc fullScenario) {
 		}
 	}
 
-	cmd := exec.Command("go", "vet", "./...")
-	cmd.Dir = tmp
-	out, verr := cmd.CombinedOutput()
-	if verr != nil && !strings.Contains(string(out), "matched no packages") {
-		t.Errorf("go vet failed:\n%s\n\n---- output files ----\n%s", out, dumpActual(actual))
+	goos := []string{""}
+	if sc.variants {
+		goos = append(goos, "linux")
+	}
+	for _, os := range goos {
+		cmd := exec.Command("go", "vet", "./...")
+		cmd.Dir = tmp
+		if os != "" {
+			cmd.Env = append(cmd.Environ(), "GOOS="+os)
+		}
+		out, verr := cmd.CombinedOutput()
+		if verr != nil && !strings.Contains(string(out), "matched no packages") {
+			t.Errorf("go vet (GOOS=%s) failed:\n%s\n\n---- output files ----\n%s", os, out, dumpActual(actual))
+		}
 	}
 
 	for _, c := range sc.checks {
@@ -255,6 +268,7 @@ func generateFullScenarios() []fullScenario {
 	scs = append(scs, genMethodScenarios()...)
 	scs = append(scs, genAttachScenarios()...)
 	scs = append(scs, genFileMoveScenarios()...)
+	scs = append(scs, genVariantScenarios()...)
 	return scs
 }
 
@@ -1097,4 +1111,142 @@ func Do() error {
 `, fullModule)
 	}
 	return inputs
+}
+
+// ---------------------------------------------------------------------------
+// Build variants: the declaration has a linux and a !linux copy, and
+// every copy gets its own rule. Sampled on two axes to keep the run
+// short: same package with consumer and sibling, and cross package with
+// a consumer.
+// ---------------------------------------------------------------------------
+
+// variantFiles are the two build-constrained files holding a copy of
+// the declaration.
+var variantFiles = []struct{ name, constraint string }{
+	{"impl_linux.go", "linux"},
+	{"impl_other.go", "!linux"},
+}
+
+func genVariantScenarios() []fullScenario {
+	axes := []modAxes{{consumer: true, sibling: true}, {crossPkg: true, consumer: true}, {crossPkg: true, stubs: true, consumer: true}}
+	var out []fullScenario
+	for _, op := range []string{"func-rename", "func-move", "method-rename", "method-detach", "func-attach"} {
+		for _, a := range axes {
+			move := op == "func-move" || op == "method-detach"
+			if (a.crossPkg && !move) || (!a.crossPkg && op == "func-move") || (a.stubs && op != "func-move") {
+				continue
+			}
+			// A cross-package detach with a sibling call would import
+			// in a cycle; the sampled cross axis has no sibling.
+			method := strings.HasPrefix(op, "method")
+			decl := "func Target() int { return 1 }"
+			call, newCall := "src.Target()", "src.Renamed()"
+			sibling := "func Sibling() int { return Target() }"
+			switch {
+			case method:
+				decl = "func (s *Server) Start() error { return nil }"
+				call = "s.Start()"
+				sibling = "func Sibling(s *Server) error { return s.Start() }"
+			case op == "func-attach":
+				decl = "func Start(s *Server) error { return nil }"
+				call = "src.Start(s)"
+				sibling = "func Sibling(s *Server) error { return Start(s) }"
+			}
+			inputs := map[string]string{
+				"go.mod":     goMod,
+				"src/src.go": "package src\n\ntype Server struct{}\n",
+			}
+			var rules []string
+			var checks []fullCheck
+			for _, vf := range variantFiles {
+				inputs["src/"+vf.name] = "//go:build " + vf.constraint + "\n\npackage src\n\n" + decl + "\n"
+				target := ""
+				if a.crossPkg {
+					target = " -> dst/" + vf.name
+				}
+				switch op {
+				case "func-rename":
+					rules = append(rules, "src/"+vf.name+":Target=Renamed")
+					checks = append(checks, fullCheck{path: "src/" + vf.name, contains: []string{"func Renamed() int"}})
+				case "func-move":
+					rules = append(rules, "src/"+vf.name+":Target"+target)
+					checks = append(checks, fullCheck{path: "dst/" + vf.name, contains: []string{"//go:build " + vf.constraint, "func Target() int"}, exists: new(true)})
+				case "method-rename":
+					rules = append(rules, "src/"+vf.name+":Server#Start=Begin")
+					checks = append(checks, fullCheck{path: "src/" + vf.name, contains: []string{"func (s *Server) Begin() error"}})
+				case "method-detach":
+					rules = append(rules, "src/"+vf.name+":Server#Start=!"+target)
+					path, want := "src/"+vf.name, "func Start(s *Server) error"
+					if a.crossPkg {
+						path, want = "dst/"+vf.name, "func Start(s *src.Server) error"
+					}
+					checks = append(checks, fullCheck{path: path, contains: []string{"//go:build " + vf.constraint, want}, exists: new(true)})
+				case "func-attach":
+					rules = append(rules, "src/"+vf.name+":Start=Server#Start")
+					checks = append(checks, fullCheck{path: "src/" + vf.name, contains: []string{"func (s *Server) Start() error"}})
+				}
+			}
+			if a.sibling {
+				inputs["src/sibling.go"] = "package src\n\n" + sibling + "\n"
+			}
+			if a.consumer {
+				inputs["consumer/consumer.go"] = fmt.Sprintf("package consumer\n\nimport %q\n\nfunc Do(s *src.Server) { _ = %s }\n", fullModule+"/src", call)
+			}
+			switch op {
+			case "func-rename":
+				if a.sibling {
+					checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"return Renamed()"}})
+				}
+				if a.consumer {
+					checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{newCall}})
+				}
+			case "func-move":
+				want := "dst.Target()"
+				if a.stubs {
+					want = "src.Target()"
+					checks = append(checks, fullCheck{path: "src/impl_linux.go", contains: []string{"//go:fix inline"}})
+				}
+				if a.consumer {
+					checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{want}})
+				}
+			case "method-rename":
+				if a.sibling {
+					checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"return s.Begin()"}})
+				}
+				if a.consumer {
+					checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"s.Begin()"}})
+				}
+			case "method-detach":
+				if a.sibling {
+					checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"return Start(s)"}})
+				}
+				if a.consumer {
+					want := "src.Start(s)"
+					if a.crossPkg {
+						want = "dst.Start(s)"
+					}
+					checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{want}})
+				}
+			case "func-attach":
+				if a.sibling {
+					checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"return s.Start()"}})
+				}
+				if a.consumer {
+					checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"_ = s.Start()"}})
+				}
+			}
+			body := strings.Join(rules, "\n") + "\n"
+			if a.stubs {
+				body = "@stubs\n" + body
+			}
+			out = append(out, fullScenario{
+				name:     "variants-" + op + "/" + a.suffix(),
+				inputs:   inputs,
+				rules:    body,
+				checks:   checks,
+				variants: true,
+			})
+		}
+	}
+	return out
 }
