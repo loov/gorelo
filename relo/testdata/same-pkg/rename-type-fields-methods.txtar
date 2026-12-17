@@ -1,6 +1,6 @@
 # Move a type to a new file, rename its fields and a method.
-# Method renames must be on the same line as the type move so
-# the method inherits the MoveTo. Field renames are separate.
+# A method follows its type whether its rename is on the type's line
+# or a separate rule. Field renames are separate.
 
 Config Config#GetAddr=Address -> moved.go
 Config#host=Host

@@ -287,8 +287,11 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 				if grp == nil {
 					continue
 				}
+				// An explicit rename of the method follows the type;
+				// any other explicit relo for it stands.
 				sk := definition{grp, file}
-				if _, already := seen[sk]; already {
+				existing := seen[sk]
+				if existing != nil && (existing.isCrossFileMove() || existing.Relo.Detach || existing.Relo.MethodOf != "") {
 					continue
 				}
 
@@ -330,6 +333,13 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 					} else {
 						targetFile = strings.TrimSuffix(targetFile, ".go") + "_test.go"
 					}
+				}
+
+				if existing != nil {
+					existing.TargetFile = targetFile
+					existing.Relo.MoveTo = targetFile
+					initResolvedDirs(existing)
+					continue
 				}
 
 				// Auto-export unexported methods that have external callers
