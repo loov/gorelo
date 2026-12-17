@@ -126,8 +126,13 @@ func first(defs []Def) *ast.Ident {
 //
 // fieldPath may be a dotted path to reach fields in nested anonymous structs.
 // For example, "TLS.CertFile" first finds the field TLS, then looks for
-// CertFile in TLS's anonymous struct type. Interface methods must be simple
-// (non-dotted) names.
+// CertFile in TLS's anonymous struct type. A path through a field of named
+// type returns nil: name the field's type instead. Interface methods must
+// be simple (non-dotted) names.
+//
+// When the last segment names an embedded field, the result is the ident
+// of the embedded type name in the struct, which the index links to the
+// type's group rather than to the field's (see EmbeddedFieldGroup).
 //
 // If the field or method is not found inline, it falls back to searching for
 // a receiver-based method (FuncDecl with Recv) on the type.
@@ -261,7 +266,9 @@ func ReceiverTypeName(recv *ast.FieldList) string {
 // within a struct or interface type expression. For a simple name it returns
 // the field's (or method's) defining ident; for a dotted path it walks through
 // intermediate fields, following anonymous struct types at each step.
-// Interface methods are matched only as leaf names (no dotted paths).
+// Interface methods are matched only as leaf names (no dotted paths). An
+// embedded field leaf returns the embedded type's ident, and a path
+// through an embedded or other field of named type returns nil.
 func (ix *Index) findFieldByPath(expr ast.Expr, fieldPath string) *ast.Ident {
 	parts := strings.Split(fieldPath, ".")
 
@@ -351,6 +358,8 @@ func embeddedFieldIdent(expr ast.Expr) *ast.Ident {
 // fragment at a path boundary. It normalises path separators so that a
 // forward-slash source like "sub/file.go" matches a Windows path like
 // "C:\proj\sub\file.go", but "bar.go" does not match "foobar.go".
+// The caller passes an absolute path or a relative one without ".."
+// elements: "./sub/file.go" works, "../sub/file.go" never matches.
 func fileMatchesSource(filePath, source string) bool {
 	suffix := filepath.Clean(filepath.FromSlash(source))
 	if filePath == suffix {

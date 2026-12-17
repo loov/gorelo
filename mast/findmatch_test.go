@@ -59,3 +59,15 @@ func TestFileMatchesSource(t *testing.T) {
 		})
 	}
 }
+
+func TestFileMatchesSourceRelative(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(string(filepath.Separator)+"project", "sub", "file.go")
+	if !fileMatchesSource(file, "./sub/file.go") {
+		t.Errorf("fileMatchesSource(%q, ./sub/file.go) = false, want true", file)
+	}
+	if fileMatchesSource(file, "../sub/file.go") {
+		t.Errorf("fileMatchesSource(%q, ../sub/file.go) = true, want false", file)
+	}
+}
