@@ -155,8 +155,7 @@ func applyPlan(plan *Plan) (err error) {
 			continue
 		}
 		if s.create {
-			// Link installs the staged file atomically without replacing a late arrival.
-			if err := os.Link(s.tmp, s.path); err != nil {
+			if err := installNew(s.tmp, s.path); err != nil {
 				return fmt.Errorf("creating %v: %w", s, err)
 			}
 			done = append(done, s)
@@ -205,6 +204,25 @@ func undo(done []*applyStep) error {
 		s.backup = ""
 	}
 	return errors.Join(errs...)
+}
+
+// installNew moves the staged file tmp to path without replacing a file
+// that appeared there since the plan was made. It links when it can,
+// which is atomic, and otherwise checks that path is free and renames,
+// for file systems without hard links. The rename can still replace a
+// file created between the check and the rename.
+func installNew(tmp, path string) error {
+	err := os.Link(tmp, path)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if _, lerr := os.Lstat(path); !errors.Is(lerr, fs.ErrNotExist) {
+		if lerr == nil {
+			return fmt.Errorf("%w: %w", err, fs.ErrExist)
+		}
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // createTemp is os.CreateTemp with a chosen permission, which the umask
