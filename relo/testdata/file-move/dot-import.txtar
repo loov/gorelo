@@ -1,10 +1,8 @@
-# Moving a file whose declarations use a dot import cross-package emits
-# the same warning as a per-decl move. The dot import survives at the
-# destination since source bytes are copied verbatim.
+# Moving a file whose declarations use a dot import cross-package needs
+# no warning. The dot import survives at the destination since source
+# bytes are copied verbatim.
 
 src/util.go -> dst/util.go
-
-@warn uses dot import
 
 -- input/go.mod --
 module example.com/test

@@ -49,37 +49,54 @@ type importSet struct {
 }
 
 // warnNontransferableImports emits a warning for every dot or blank
-// import in any source file with a moved declaration. These imports
-// cannot be auto-transferred to the destination — the user must
-// reproduce them manually if the moved code relies on them. The
-// exceptions are the blank imports of embed and unsafe that a moved
-// //go:embed or //go:linkname directive requires; those are added to
-// the destination. It returns an error for a //go:embed declaration
-// moving to another directory, since its patterns are relative to the
-// source directory.
+// import in a source file that declarations move out of, once per
+// source and target file. These imports cannot be auto-transferred to
+// the destination; the user must reproduce them manually if the moved
+// code relies on them. The exceptions are the blank imports of embed
+// and unsafe that a moved //go:embed or //go:linkname directive
+// requires; those are added to the destination. A file move takes its
+// imports along and needs neither. It returns an error for a
+// //go:embed declaration moving to another directory, since its
+// patterns are relative to the source directory.
 func warnNontransferableImports(cc *compileCtx) error {
 	ix, resolved, plan := cc.ix, cc.resolved, cc.plan
 	// This is the first step of the import phase that adds imports.
 	loadFileMoveImports(cc)
+
+	type filePair struct{ source, target string }
+	var pairs []filePair
+	first := make(map[filePair]*resolvedRelo)
+	needs := make(map[filePair]map[string]bool)
 	for _, rr := range resolved {
-		if rr.File == nil {
+		if rr.File == nil || !rr.isCrossFileMove() || isRemoval(rr) {
 			continue
 		}
-		needs := make(map[string]bool)
-		if rr.isCrossFileMove() && !isRemoval(rr) && rr.enclosingDecl() != nil {
+		if rr.enclosingDecl() != nil && hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:embed") && rr.isCrossPackageMove() {
+			return fmt.Errorf("cannot move %q to another directory: its //go:embed patterns are relative to %q",
+				rr.Group.Name, rr.SourceDir)
+		}
+		if rr.FromFileMove != nil {
+			continue
+		}
+		key := filePair{rr.File.Path, rr.TargetFile}
+		if first[key] == nil {
+			first[key] = rr
+			needs[key] = make(map[string]bool)
+			pairs = append(pairs, key)
+		}
+		if rr.enclosingDecl() != nil {
 			if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:embed") {
-				if rr.isCrossPackageMove() {
-					return fmt.Errorf("cannot move %q to another directory: its //go:embed patterns are relative to %q",
-						rr.Group.Name, rr.SourceDir)
-				}
-				needs["embed"] = true
+				needs[key]["embed"] = true
 			}
 			if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:linkname") {
-				needs["unsafe"] = true
+				needs[key]["unsafe"] = true
 			}
 		}
-		for _, p := range sortedKeys(needs) {
-			addBlankImport(cc.imports, ix, rr.TargetFile, p)
+	}
+	for _, key := range pairs {
+		rr := first[key]
+		for _, p := range sortedKeys(needs[key]) {
+			addBlankImport(cc.imports, ix, key.target, p)
 		}
 		for _, imp := range rr.File.Syntax.Imports {
 			impPath := importPath(imp)
@@ -89,7 +106,7 @@ func warnNontransferableImports(cc *compileCtx) error {
 				plan.Warnings.AddAtf(rr, ix,
 					"moved decl %q uses dot import %s which cannot be automatically transferred",
 					rr.Group.Name, imp.Path.Value)
-			case localName == "_" && !needs[impPath]:
+			case localName == "_" && !needs[key][impPath]:
 				plan.Warnings.AddAtf(rr, ix,
 					"moved decl %q has blank import %s for side effects which cannot be automatically transferred",
 					rr.Group.Name, imp.Path.Value)
@@ -100,7 +117,8 @@ func warnNontransferableImports(cc *compileCtx) error {
 }
 
 // addBlankImport queues `import _ "impPath"` for filePath unless the
-// file already imports impPath under any name.
+// file already imports impPath under any name. addImportEntryAt drops
+// the blank import again if a named import of the path follows.
 func addBlankImport(is *importSet, ix *mast.Index, filePath, impPath string) {
 	ic := is.ensureFile(filePath)
 	loadExistingImports(ic, ix, filePath)

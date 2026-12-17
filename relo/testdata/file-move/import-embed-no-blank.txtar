@@ -1,0 +1,28 @@
+# The moved file imports embed by name, so it needs no blank import.
+
+a.go -> b.go
+
+@warn moved decl "F" has a //go:embed directive
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+import "embed"
+
+//go:embed data.txt
+var F embed.FS
+-- input/data.txt --
+hello
+-- golden/b.go --
+package m
+
+import "embed"
+
+//go:embed data.txt
+var F embed.FS
+-- golden/data.txt --
+hello

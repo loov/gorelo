@@ -1,0 +1,21 @@
+# A rename does not move code, so the blank import stays where it is
+# and there is nothing to warn about.
+
+F=Renamed
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+import _ "net/http/pprof"
+
+func F() int { return 1 }
+-- golden/a.go --
+package m
+
+import _ "net/http/pprof"
+
+func Renamed() int { return 1 }
