@@ -47,12 +47,11 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 	warnLoadErrors(ctx, ix)
 
 	// Determine which packages to analyze.
-	pkgs := filterPackages(ix, absDir, c.args)
-	w := clingy.Stdout(ctx)
-	if len(pkgs) == 0 && !c.jsonOutput {
-		fmt.Fprintln(w, "No packages found.")
-		return nil
+	pkgs, err := filterPackages(ix, absDir, c.args)
+	if err != nil {
+		return err
 	}
+	w := clingy.Stdout(ctx)
 
 	// --json emits a single array holding one object per package.
 	jsonResults := []any{}
@@ -203,35 +202,40 @@ func (c *cmdCluster) writeText(w interface{ Write([]byte) (int, error) }, ix *ma
 }
 
 // filterPackages selects packages to analyze based on args.
-// With no args, returns all packages. With args, matches package paths
-// that start with the given prefixes.
-func filterPackages(ix *mast.Index, absDir string, args []string) []*mast.Package {
+// With no args, returns all packages. Each arg is a directory or an
+// import path, optionally ending in "/...", and also selects the packages
+// below it. An arg that selects nothing is an error.
+func filterPackages(ix *mast.Index, absDir string, args []string) ([]*mast.Package, error) {
 	if len(args) == 0 {
-		return ix.Pkgs
+		return ix.Pkgs, nil
 	}
-
-	// Resolve relative args to absolute paths for matching.
-	var prefixes []string
+	selected := make(map[*mast.Package]bool)
 	for _, arg := range args {
-		arg = strings.TrimSuffix(arg, "/...")
-		abs := arg
-		if !filepath.IsAbs(arg) {
-			abs = filepath.Join(absDir, arg)
+		prefix := strings.TrimSuffix(arg, "/...")
+		dirPrefix := prefix
+		if !filepath.IsAbs(dirPrefix) {
+			dirPrefix = filepath.Join(absDir, dirPrefix)
 		}
-		prefixes = append(prefixes, abs)
-	}
-
-	var result []*mast.Package
-	for _, pkg := range ix.Pkgs {
-		dir := packageDir(pkg)
-		for _, prefix := range prefixes {
-			if dir == prefix || strings.HasPrefix(dir, prefix+string(filepath.Separator)) {
-				result = append(result, pkg)
-				break
+		matched := false
+		for _, pkg := range ix.Pkgs {
+			dir := packageDir(pkg)
+			if dir == dirPrefix || strings.HasPrefix(dir, dirPrefix+string(filepath.Separator)) ||
+				pkg.Path == prefix || strings.HasPrefix(pkg.Path, prefix+"/") {
+				selected[pkg] = true
+				matched = true
 			}
 		}
+		if !matched {
+			return nil, fmt.Errorf("no packages match %q", arg)
+		}
 	}
-	return result
+	var result []*mast.Package
+	for _, pkg := range ix.Pkgs {
+		if selected[pkg] {
+			result = append(result, pkg)
+		}
+	}
+	return result, nil
 }
 
 func packageDir(pkg *mast.Package) string {

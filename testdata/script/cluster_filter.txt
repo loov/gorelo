@@ -1,0 +1,41 @@
+# Packages can be selected by directory or by import path.
+exec gorelo cluster ./p
+stdout '^package p '
+! stdout '^package q '
+
+exec gorelo cluster example.com/m/p
+stdout '^package p '
+! stdout '^package q '
+
+exec gorelo cluster example.com/m/...
+stdout '^package p '
+stdout '^package q '
+
+# An argument that matches no package is an error.
+! exec gorelo cluster example.com/m/nope
+stderr 'no packages match "example.com/m/nope"'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p/p.go --
+package p
+
+type A struct{ b B }
+
+type B struct{}
+
+type C struct{ d D }
+
+type D struct{}
+-- q/q.go --
+package q
+
+type A struct{ b B }
+
+type B struct{}
+
+type C struct{ d D }
+
+type D struct{}

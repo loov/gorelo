@@ -4,10 +4,10 @@ stdout -count=1 '^\[$'
 stdout -count=1 '^\]$'
 stdout '(?s)^\[\n  \{\n    "package": "example.com/m/a".*\n  \},\n  \{\n    "package": "example.com/m/b".*\n  \}\n\]\n$'
 
-# Without matching packages it prints an empty array.
-exec gorelo cluster --json ./missing
-stdout '^\[\]$'
-! stdout 'No packages'
+# An argument without matching packages is an error.
+! exec gorelo cluster --json ./missing
+! stdout .
+stderr 'no packages match "\./missing"'
 
 -- go.mod --
 module example.com/m
