@@ -11,8 +11,13 @@ import (
 type objectKey struct {
 	PkgPath string
 	Name    string
-	Receiver string // non-empty for methods and fields
-	Scope    string // non-empty for local (non-package-scope) variables
+	// Receiver names the type owning a method or field, or the path
+	// from a package-level name to a member of an anonymous type.
+	Receiver string
+	// Scope holds a declaring position when name and receiver are not
+	// unique: locals, labels, imports, init funcs and members of local
+	// or unowned anonymous types.
+	Scope string
 }
 
 // posScope formats pos for objectKey.Scope.
