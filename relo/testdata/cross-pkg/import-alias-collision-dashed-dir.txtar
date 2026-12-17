@@ -1,0 +1,38 @@
+# The package in lru-cache/ declares package lru. A moves into q/q.go,
+# which declares lru, so the import needs an alias. The alias comes from
+# the parent directory and the package's real name.
+
+A -> q/q.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/lru-cache/lru.go --
+package lru
+
+func New() int { return 1 }
+-- input/a/a.go --
+package a
+
+import "example.com/m/lru-cache"
+
+func A() int { return lru.New() }
+-- input/q/q.go --
+package q
+
+var lru = 2
+-- golden/q/q.go --
+package q
+
+import (
+	mlru "example.com/m/lru-cache"
+)
+
+var lru = 2
+
+func A() int { return mlru.New() }
+-- golden/lru-cache/lru.go --
+package lru
+
+func New() int { return 1 }

@@ -46,22 +46,26 @@ func TestParentPrefixedName(t *testing.T) {
 
 	tests := []struct {
 		path string
+		name string
 		want string
 	}{
-		{"math/rand", "mathrand"},
-		{"crypto/rand", "cryptorand"},
-		{"encoding/json", "encodingjson"},
-		{"fmt", "fmt"}, // no parent
-		{"github.com/foo/bar", "foobar"},
-		{"github.com/foo-bar/baz", "foobar" + "baz"}, // dash in parent removed
+		{"math/rand", "rand", "mathrand"},
+		{"crypto/rand", "rand", "cryptorand"},
+		{"encoding/json", "json", "encodingjson"},
+		{"fmt", "fmt", ""}, // no parent
+		{"github.com/foo/bar", "bar", "foobar"},
+		{"github.com/foo-bar/baz", "baz", "foobarbaz"},
+		{"example.com/m/lru-cache", "lru", "mlru"},
+		{"gopkg.in/yaml.v3", "yaml", "gopkginyaml"},
+		{"example.com/3d/v8go", "v8go", ""}, // starts with a digit
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			t.Parallel()
 
-			got := parentPrefixedName(tt.path)
+			got := parentPrefixedName(tt.path, tt.name)
 			if got != tt.want {
-				t.Errorf("parentPrefixedName(%q) = %q, want %q", tt.path, got, tt.want)
+				t.Errorf("parentPrefixedName(%q, %q) = %q, want %q", tt.path, tt.name, got, tt.want)
 			}
 		})
 	}

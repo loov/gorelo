@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/loov/gorelo/mast"
 )
@@ -149,8 +150,8 @@ func addImportEntryAt(is *importSet, ix *mast.Index, filePath string, entry impo
 		return used || ic.reserved[name] || site[name]
 	}
 	if taken(desired) {
-		alias := parentPrefixedName(entry.Path)
-		if alias == "" || alias == desired {
+		alias := parentPrefixedName(entry.Path, desired)
+		if alias == "" {
 			alias = desired
 		}
 		if taken(alias) {
@@ -463,17 +464,37 @@ func guessImportLocalName(impPath string) string {
 	return base
 }
 
-// parentPrefixedName builds an alias by combining parent + base: "math/rand" -> "mathrand".
-func parentPrefixedName(impPath string) string {
-	base := path.Base(impPath)
+// parentPrefixedName builds an alias from the parent directory of
+// impPath and the package's local name: "math/rand", "rand" ->
+// "mathrand". It returns "" when impPath has no parent or the result
+// is not a valid identifier.
+func parentPrefixedName(impPath, name string) string {
 	parent := path.Base(path.Dir(impPath))
-	if parent == "." || parent == "/" || parent == "" {
-		return base
+	if parent == "." || parent == "/" {
+		return ""
 	}
-	parent = strings.ReplaceAll(parent, "-", "")
-	parent = strings.ReplaceAll(parent, ".", "")
-	parent = strings.ReplaceAll(parent, "_", "")
-	return parent + base
+	alias := identChars(parent) + name
+	if !validIdent(alias) {
+		return ""
+	}
+	return alias
+}
+
+// validIdent reports whether name can be used as a package name or an
+// import alias.
+func validIdent(name string) bool {
+	return name != "_" && token.IsIdentifier(name)
+}
+
+// identChars returns s without the characters that cannot appear in an
+// identifier.
+func identChars(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, s)
 }
 
 // walkRange walks the AST and calls fn for nodes within the byte range [start, end).
