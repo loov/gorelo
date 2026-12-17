@@ -698,3 +698,29 @@ func F() {}
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestRemoveUnusedImportsText_SingleImportDoc(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+// strings is for F.
+import "strings"
+
+import "fmt"
+
+func F() { fmt.Println() }
+`
+	// The blank line before the removed import stays; gofmt drops it.
+	want := `package p
+
+
+import "fmt"
+
+func F() { fmt.Println() }
+`
+	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"fmt": true, "strings": true}})
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

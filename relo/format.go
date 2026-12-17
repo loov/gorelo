@@ -213,9 +213,12 @@ func removeUnusedImportsText(src string, p importPruning) string {
 				continue
 			}
 			start, end := imp.Pos(), imp.End()
-			if !gd.Lparen.IsValid() {
+			switch {
+			case !gd.Lparen.IsValid() && gd.Doc != nil:
+				start = gd.Doc.Pos()
+			case !gd.Lparen.IsValid():
 				start = gd.Pos()
-			} else if imp.Doc != nil {
+			case imp.Doc != nil:
 				start = imp.Doc.Pos()
 			}
 			if imp.Comment != nil {
