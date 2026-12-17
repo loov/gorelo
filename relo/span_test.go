@@ -390,6 +390,24 @@ func TestPrependKeyword(t *testing.T) {
 			want:    "\n// Doc\ntype Foo int",
 		},
 		{
+			name:    "block doc comment",
+			text:    "/* Doc */\nFoo = 1",
+			keyword: "const",
+			want:    "/* Doc */\nconst Foo = 1",
+		},
+		{
+			name:    "multi-line block doc comment",
+			text:    "/*\n\tFoo = 1\n*/\nFoo = 1",
+			keyword: "const",
+			want:    "/*\n\tFoo = 1\n*/\nconst Foo = 1",
+		},
+		{
+			name:    "block comment before code",
+			text:    "\t/* a */ Foo = 1",
+			keyword: "var",
+			want:    "/* a */ var Foo = 1",
+		},
+		{
 			name:    "all comments",
 			text:    "// only comment",
 			keyword: "const",

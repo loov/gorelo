@@ -434,15 +434,34 @@ func exprListUsesIota(ix *mast.Index, exprs []ast.Expr) bool {
 	return false
 }
 
-// prependKeyword inserts a keyword before the first non-comment line.
+// prependKeyword inserts a keyword before the first code on a line,
+// after any leading line or block comments.
 func prependKeyword(text, keyword string) string {
 	lines := strings.Split(text, "\n")
+	inBlock := false
 	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+		code := strings.TrimLeft(line, " \t")
+		for {
+			if inBlock {
+				end := strings.Index(code, "*/")
+				if end < 0 {
+					code = ""
+					break
+				}
+				inBlock = false
+				code = strings.TrimLeft(code[end+2:], " \t")
+			}
+			if !strings.HasPrefix(code, "/*") {
+				break
+			}
+			inBlock = true
+			code = code[2:]
+		}
+		if strings.TrimSpace(code) == "" || strings.HasPrefix(code, "//") {
 			continue
 		}
-		lines[i] = keyword + " " + strings.TrimLeft(line, " \t")
+		at := len(line) - len(code)
+		lines[i] = strings.TrimLeft(line[:at], " \t") + keyword + " " + code
 		return strings.Join(lines, "\n")
 	}
 	return keyword + " " + text
