@@ -14,12 +14,11 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
-// computeRenames uses mast groups to find all occurrences needing rename
-// (phase 6) and emits the corresponding Replace primitives onto edits.
-// computeRenames emits Replace primitives for every use-site ident of
-// renamed groups. It only touches the ident region [identStart, identEnd);
-// qualifier changes and structural edits (detach, consumer) are handled
-// by their own passes on non-overlapping byte regions.
+// computeRenames emits Replace primitives for every ident of renamed
+// groups, found through the mast groups. It only touches the ident
+// region [identStart, identEnd); qualifier changes and structural edits
+// (detach, consumer) are handled by their own passes on non-overlapping
+// byte regions.
 func computeRenames(cc *compileCtx) {
 	ix, resolved := cc.ix, cc.resolved
 	movedSpans, plan, edits := cc.movedSpans, cc.plan, cc.edits
@@ -207,14 +206,12 @@ type spanRewriter struct {
 	// specByPath maps import path to import spec for the source file.
 	specByPath map[string]*ast.ImportSpec
 
-	// registered tracks imports already queued to avoid duplicates.
-	registered map[string]bool
-
 	// site holds the names the moved span declares or references; an
 	// import the span uses must not be known by one of them.
 	site map[string]bool
 
 	// local maps import paths to the name registered for the span.
+	// An import is registered once.
 	local map[string]string
 }
 
@@ -254,7 +251,6 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 		actions:          make(map[*mast.Group]*groupAction),
 		importByLocal:    make(map[string]string),
 		specByPath:       make(map[string]*ast.ImportSpec),
-		registered:       make(map[string]bool),
 		site:             make(map[string]bool),
 		local:            make(map[string]string),
 	}
@@ -325,10 +321,9 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 }
 
 func (sw *spanRewriter) registerImport(impPath string) {
-	if impPath == "" || sw.registered[impPath] {
+	if _, ok := sw.local[impPath]; ok || impPath == "" {
 		return
 	}
-	sw.registered[impPath] = true
 	sw.local[impPath] = addImportEntryAt(sw.imports, sw.ix, sw.targetPath, importEntry{Path: impPath}, sw.site)
 }
 
@@ -435,12 +430,9 @@ func rewriteSpanQualifiers(cc *compileCtx, rr *resolvedRelo, s *span, origin str
 			// emit the full rewrite and skip children.
 			if grp := ix.Group(sel.Sel); grp != nil {
 				if act, ok := sw.actions[grp]; ok {
-					for _, gid := range grp.Idents {
-						if gid.Ident == sel.Sel && gid.Qualifier == qid {
-							newText := act.qualifiedName(sw)
-							emitEdit(plan, srcPath, qOff, selEnd, newText, origin)
-							return false
-						}
+					if gid := grp.FindIdent(sel.Sel, mast.IdentUse); gid != nil && gid.Qualifier == qid {
+						emitEdit(plan, srcPath, qOff, selEnd, act.qualifiedName(sw), origin)
+						return false
 					}
 				}
 			}
