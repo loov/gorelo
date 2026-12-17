@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -78,6 +79,9 @@ func addImports(src string, entries []importEntry) (string, Warnings, error) {
 		if !ok || gd.Tok != token.IMPORT {
 			continue
 		}
+		if importsC(gd) {
+			continue
+		}
 		if gd.Rparen.IsValid() {
 			at := tf.Offset(gd.Rparen)
 			if src[at-1] != '\n' {
@@ -85,7 +89,7 @@ func addImports(src string, entries []importEntry) (string, Warnings, error) {
 			}
 			return src[:at] + add + src[at:], warnings, nil
 		}
-		if single == nil && importPath(gd.Specs[0].(*ast.ImportSpec)) != "C" {
+		if single == nil {
 			single = gd
 		}
 	}
@@ -111,6 +115,14 @@ func addImports(src string, entries []importEntry) (string, Warnings, error) {
 		break
 	}
 	return src[:at] + "\n\nimport (\n" + add + ")" + src[at:], warnings, nil
+}
+
+// importsC reports whether gd imports "C". The cgo preamble is the
+// comment above such a declaration, so other imports must not join it.
+func importsC(gd *ast.GenDecl) bool {
+	return slices.ContainsFunc(gd.Specs, func(spec ast.Spec) bool {
+		return importPath(spec.(*ast.ImportSpec)) == "C"
+	})
 }
 
 // importPruning tells removeUnusedImportsText which imports it may

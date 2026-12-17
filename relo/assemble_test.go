@@ -664,3 +664,37 @@ func TestAssemble_ApplyErrorIsReturned(t *testing.T) {
 		t.Fatal("expected error from out-of-range edit")
 	}
 }
+
+func TestAddImports_CgoBlock(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+// #include <stdio.h>
+import (
+	"C"
+)
+
+func F() {}
+`
+	want := `package p
+
+import (
+	"fmt"
+)
+
+// #include <stdio.h>
+import (
+	"C"
+)
+
+func F() {}
+`
+	got, _, err := addImports(src, []importEntry{{Path: "fmt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
