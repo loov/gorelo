@@ -173,12 +173,15 @@ func TestParseRejectsMalformedSources(t *testing.T) {
 	t.Parallel()
 
 	for _, input := range []string{
-		"server.go <- :Name", // empty file source
-		"pkg/.T -> x.go",     // empty last package element
-		"pkg/.T#f=g",         // empty last package element with '#'
-		"T.A._=B -> x.go",    // blank field path segment
-		"T._.b=B -> x.go",    // blank field path segment
-		"1:x.go <- X",        // not a drive letter
+		"server.go <- :Name",             // empty file source
+		"pkg/.T -> x.go",                 // empty last package element
+		"pkg/.T#f=g",                     // empty last package element with '#'
+		"T.A._=B -> x.go",                // blank field path segment
+		"T._.b=B -> x.go",                // blank field path segment
+		"1:x.go <- X",                    // not a drive letter
+		"a.go:Serve.w=Server.Start",      // attach with a field
+		"./x/a.go:Serve.w=Server.Start",  // attach with a field, file source
+		"./yaml.v3#Node.Kind=Node.Start", // attach with a field, exact source
 	} {
 		if got, err := Parse("test", []byte(input)); err == nil {
 			t.Errorf("Parse(%q): expected error, got %+v", input, got)

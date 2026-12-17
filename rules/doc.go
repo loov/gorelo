@@ -208,5 +208,10 @@
 //	         | "-"                           # remove
 //	         | "!" [identifier]              # detach (requires a field on the left)
 //	         | identifier sep identifier     # attach (requires no field on the left)
+//
+// An attach cannot have a field on the left. ./p.T.f=A.B still parses,
+// with T read as part of the package path ./p.T: the item attaches the
+// function f of that package as method B of A.
+//
 //	fieldpath = identifier {"." identifier}
 package rules

@@ -248,6 +248,7 @@ func ParseItem(tok string) (Item, error) {
 	if i := strings.IndexAny(tok, "=#"); i >= 0 {
 		lhs = tok[:i]
 	}
+	colonSource := false
 	if i := strings.LastIndex(lhs, ":"); i >= 0 {
 		// Explicit file or directory source: "path:Name".
 		if i == 0 {
@@ -255,6 +256,7 @@ func ParseItem(tok string) (Item, error) {
 		}
 		item.Source = tok[:i]
 		rest = tok[i+1:]
+		colonSource = true
 	} else {
 		// Package reference (relative or absolute). Only the part before
 		// any "#" or "=" is considered, so that dotted field paths such
@@ -380,13 +382,17 @@ func ParseItem(tok string) (Item, error) {
 				return Item{}, fmt.Errorf("unexpected '#' or '=' in detach name %q", item.FieldRename)
 			}
 		} else if typ, method, ok := strings.Cut(rhs, "."); ok && strings.Contains(item.Source, "/") &&
-			!item.SourceExact && !strings.Contains(item.Field, ".") {
+			!colonSource && !item.SourceExact && !strings.Contains(item.Field, ".") {
 			// "./yaml.v3.fn=Node.F": no field is renamed to a dotted
 			// name, so this attaches fn once relo.ResolveItem moves
-			// "v3" into the package path.
+			// "v3" into the package path. A ":" or "#" fixes the
+			// package path, so there it is an attach with a field.
 			item.MethodOf = typ
 			item.Rename = method
 		} else {
+			if strings.Contains(rhs, ".") {
+				return Item{}, fmt.Errorf("cannot rename field %q to %q in %q; attach (fn=Type.Method) needs a function without a field on the left", item.Field, rhs, tok)
+			}
 			item.FieldRename = rhs
 			if item.FieldRename == "" {
 				return Item{}, fmt.Errorf("missing field rename after '=' in %q", tok)
