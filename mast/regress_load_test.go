@@ -249,3 +249,19 @@ func TestLoadPackageErrors(t *testing.T) {
 		t.Errorf("Errors = %v, want one directory not found error", ix.Errors)
 	}
 }
+
+// TestDiscoveredPackageGoVersion verifies that a package found by the
+// walk for constraint-excluded directories takes the go.mod's version.
+func TestDiscoveredPackageGoVersion(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"go.mod":       "module m\n\ngo 1.23\n",
+		"a.go":         "package m\n",
+		"p/p_plan9.go": "package p\n",
+	})
+	for _, pkg := range ix.Pkgs {
+		if pkg.GoVersion != "1.23" {
+			t.Errorf("%s: GoVersion = %q, want 1.23", pkg.Path, pkg.GoVersion)
+		}
+	}
+}

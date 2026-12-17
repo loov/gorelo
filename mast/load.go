@@ -10,6 +10,7 @@ import (
 	"go/types"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -117,8 +118,12 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	// directory entirely. Walk the filesystem to find these directories and
 	// load them manually.
 	for _, dir := range discoverMissedDirs(walkRoots(cfg.Dir, patterns, initial), loadedDirs) {
-		pkgPath := ImportPath(dir)
-		if pkgPath == "" {
+		f, modDir := findModule(dir)
+		if f == nil {
+			continue
+		}
+		rel, err := filepath.Rel(modDir, dir)
+		if err != nil {
 			continue
 		}
 
@@ -128,9 +133,13 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		}
 
 		synth := &packages.Package{
-			PkgPath: pkgPath,
+			PkgPath: path.Join(f.Module.Mod.Path, filepath.ToSlash(rel)),
 			Name:    name,
 			GoFiles: []string{filepath.Join(dir, "_.go")},
+			Module:  &packages.Module{Path: f.Module.Mod.Path, Dir: modDir},
+		}
+		if f.Go != nil {
+			synth.Module.GoVersion = f.Go.Version
 		}
 
 		pkgs, errs := loadPackage(ix, synth, pkgsCfg, depPkgs)
@@ -1106,10 +1115,7 @@ func ImportPath(dir string) string {
 	if err != nil {
 		return ""
 	}
-	if rel == "." {
-		return f.Module.Mod.Path
-	}
-	return f.Module.Mod.Path + "/" + filepath.ToSlash(rel)
+	return path.Join(f.Module.Mod.Path, filepath.ToSlash(rel))
 }
 
 // isWithin reports whether path is dir or lies below it.
