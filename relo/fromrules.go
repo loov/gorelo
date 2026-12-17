@@ -261,11 +261,12 @@ func ambiguousError(item rules.Item, defs []mast.Def, dir string) error {
 }
 
 // packageSpec returns how a rule names the package of file: "./dir"
-// relative to dir, or the import path when the package is dir itself or
-// lies outside it.
+// relative to dir, or the import path when the package is dir itself,
+// lies outside it, or is an external test package, which "./dir" would
+// not tell apart from the package under test.
 func packageSpec(file *mast.File, dir string) string {
 	rel, err := filepath.Rel(dir, filepath.Dir(file.Path))
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || strings.HasSuffix(file.Pkg.Name, "_test") {
 		return file.Pkg.Path
 	}
 	return "./" + filepath.ToSlash(rel)
@@ -330,12 +331,25 @@ func describeSplit(it rules.Item) string {
 
 // explicitForm spells it so that rules.ParseItem ends the package path at
 // it.Source: with "#" after the type name, or with "source:name" when
-// there is no field to put a "#" before.
+// there is no field to put a "#" before. The operation after "=" is kept.
 func explicitForm(it rules.Item) string {
-	if it.Field == "" {
-		return it.Source + ":" + it.Name
+	var op string
+	switch {
+	case it.Remove:
+		op = "=-"
+	case it.Detach:
+		op = "=!" + it.FieldRename
+	case it.MethodOf != "":
+		op = "=" + it.MethodOf + "#" + it.Rename
+	case it.FieldRename != "":
+		op = "=" + it.FieldRename
+	case it.Rename != "":
+		op = "=" + it.Rename
 	}
-	return it.Source + "." + it.Name + "#" + it.Field
+	if it.Field == "" {
+		return it.Source + ":" + it.Name + op
+	}
+	return it.Source + "." + it.Name + "#" + it.Field + op
 }
 
 // shiftSource moves the first name segment of it into its package path:

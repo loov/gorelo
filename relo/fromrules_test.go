@@ -74,3 +74,40 @@ func TestFromRules_AttachRejectsField(t *testing.T) {
 		t.Fatalf("FromRules = %+v, %v; want an error naming Serve.w", relos, err)
 	}
 }
+
+// The suggested forms keep the rule's operation and tell an external
+// test package apart from the package under test.
+func TestFromRules_AmbiguousSuggestions(t *testing.T) {
+	t.Parallel()
+
+	ix, tmp := loadFromRulesIndex(t, map[string]string{
+		"go.mod":          "module example.com/m\n\ngo 1.21\n",
+		"amb/amb.go":      "package amb\n\ntype v3 struct{ Node struct{ Kind int } }\n",
+		"amb.v3/node.go":  "package amb\n\ntype Node struct{ Kind int }\n",
+		"sub/sub.go":      "package sub\n\nfunc H() {}\n",
+		"sub/sub_test.go": "package sub_test\n\nfunc H() {}\n",
+	})
+	tests := []struct {
+		rule string
+		want []string
+	}{
+		{"./amb.v3.Node.Kind=Tag", []string{`"./amb.v3#Node.Kind=Tag"`, `"./amb.v3.Node#Kind=Tag"`}},
+		{"H=G", []string{"./sub.H ", "example.com/m/sub_test.H "}},
+	}
+	for _, tt := range tests {
+		rf, err := rules.Parse("test", []byte(tt.rule+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = relo.FromRules(ix, rf.Rules, tmp)
+		if err == nil {
+			t.Errorf("%s: no error", tt.rule)
+			continue
+		}
+		for _, want := range tt.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: error does not contain %q:\n%v", tt.rule, want, err)
+			}
+		}
+	}
+}
