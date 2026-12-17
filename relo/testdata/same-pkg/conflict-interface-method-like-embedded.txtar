@@ -1,0 +1,29 @@
+# An embedded interface is not a method of the embedding interface, so a
+# method may take its name.
+
+I#Foo=Reader
+
+@warn cannot find declaration for "Foo"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+import "io"
+
+type I interface {
+	io.Reader
+	Foo()
+}
+-- golden/a.go --
+package pkg
+
+import "io"
+
+type I interface {
+	io.Reader
+	Reader()
+}

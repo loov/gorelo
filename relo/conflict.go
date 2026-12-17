@@ -402,6 +402,7 @@ func checkMemberCollisions(cc *compileCtx) error {
 		}
 		var typeName string
 		var fields *ast.FieldList
+		isStruct := true
 		switch rr.targetKind() {
 		case mast.ObjectTypeName:
 			// A renamed embedded type also renames its implicit struct field.
@@ -431,12 +432,12 @@ func checkMemberCollisions(cc *compileCtx) error {
 			}
 			if typeName == "" {
 				// Interface method: siblings live in the interface.
-				typeName, fields = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+				typeName, fields, isStruct = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
 			} else {
 				fields = typeMemberList(cc, rr, typeName)
 			}
 		case mast.ObjectField:
-			typeName, fields = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+			typeName, fields, isStruct = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
 		default:
 			continue
 		}
@@ -445,7 +446,9 @@ func checkMemberCollisions(cc *compileCtx) error {
 		if fields != nil {
 			for _, f := range fields.List {
 				if len(f.Names) == 0 {
-					if id := embeddedTypeIdent(f.Type); id != nil {
+					// An embedded struct field is a member; an embedded
+					// interface only contributes its methods.
+					if id := embeddedTypeIdent(f.Type); id != nil && isStruct {
 						members = append(members, id)
 					}
 					continue
@@ -530,7 +533,7 @@ func checkInterfaceMethodRenames(cc *compileCtx) error {
 			rr.File == nil || rr.Relo.MethodOf != "" || findMethodReceiverType(rr) != "" {
 			continue
 		}
-		ifaceName, list := enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+		ifaceName, list, _ := enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
 		if list == nil {
 			continue
 		}
@@ -778,12 +781,14 @@ func (ei *embedIndex) init(cc *compileCtx) {
 }
 
 // enclosingMemberList returns the field list of the innermost struct or
-// interface type containing ident, and the name of the type it declares
-// when that type literal is the whole of a type spec.
-func enclosingMemberList(file *ast.File, ident *ast.Ident) (string, *ast.FieldList) {
+// interface type containing ident, the name of the type it declares when
+// that type literal is the whole of a type spec, and whether it is a
+// struct.
+func enclosingMemberList(file *ast.File, ident *ast.Ident) (string, *ast.FieldList, bool) {
 	var typeName string
 	var list *ast.FieldList
 	var specName string
+	isStruct := false
 	ast.Inspect(file, func(n ast.Node) bool {
 		if n == nil || ident.Pos() < n.Pos() || ident.Pos() >= n.End() {
 			return false
@@ -797,13 +802,13 @@ func enclosingMemberList(file *ast.File, ident *ast.Ident) (string, *ast.FieldLi
 				}
 			}
 		case *ast.StructType:
-			typeName, list, specName = specName, t.Fields, ""
+			typeName, list, specName, isStruct = specName, t.Fields, "", true
 		case *ast.InterfaceType:
-			typeName, list, specName = specName, t.Methods, ""
+			typeName, list, specName, isStruct = specName, t.Methods, "", false
 		}
 		return true
 	})
-	return typeName, list
+	return typeName, list, isStruct
 }
 
 // typeMemberList returns the fields of the struct type typeName declared
