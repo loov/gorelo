@@ -243,44 +243,35 @@ func removeUnusedImportsText(src string, p importPruning) string {
 }
 
 // removeEmptyDeclBlocks removes empty declaration blocks like
-// "import (\n)" that may be left behind after pruning unused imports.
+// "import (\n)" that moving specs out or pruning imports leaves behind,
+// along with the blank lines after them. It cannot tell those from an
+// empty block the file had before, and removes that too.
 func removeEmptyDeclBlocks(src string) string {
 	lines := strings.Split(src, "\n")
-	for _, keyword := range []string{"import", "const", "var", "type"} {
-		prefix := keyword + " ("
-		inLiteral := literalLines(strings.Join(lines, "\n"))
-		var out []string
-		i := 0
-		for i < len(lines) {
-			trimmed := strings.TrimSpace(lines[i])
-			if trimmed == prefix && !inLiteral[i] {
-				// Scan forward for the closing ")".
-				j := i + 1
-				empty := true
-				for j < len(lines) {
-					inner := strings.TrimSpace(lines[j])
-					if inner == ")" {
-						break
-					}
-					if inner != "" {
-						empty = false
-					}
-					j++
-				}
-				if empty && j < len(lines) && strings.TrimSpace(lines[j]) == ")" {
-					i = j + 1
-					for i < len(lines) && strings.TrimSpace(lines[i]) == "" {
-						i++
-					}
-					continue
-				}
+	inLiteral := literalLines(src)
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		switch strings.TrimSpace(lines[i]) {
+		case "import (", "const (", "var (", "type (":
+			if inLiteral[i] {
+				break
 			}
-			out = append(out, lines[i])
-			i++
+			// Look for the closing ")" past blank lines only.
+			j := i + 1
+			for j < len(lines) && strings.TrimSpace(lines[j]) == "" {
+				j++
+			}
+			if j < len(lines) && strings.TrimSpace(lines[j]) == ")" {
+				i = j
+				for i+1 < len(lines) && strings.TrimSpace(lines[i+1]) == "" {
+					i++
+				}
+				continue
+			}
 		}
-		lines = out
+		out = append(out, lines[i])
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(out, "\n")
 }
 
 // cleanBlankLines collapses runs of more than two consecutive blank
