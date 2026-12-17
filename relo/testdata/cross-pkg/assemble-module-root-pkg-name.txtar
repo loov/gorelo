@@ -1,0 +1,32 @@
+# The module root directory's name differs from the last element of the
+# module path. Foo moves into a new file in the root, so the new file
+# declares the package named after the import path.
+
+Foo -> root.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/sub/foo.go --
+package sub
+
+func Foo() int { return 1 }
+-- input/use/use.go --
+package use
+
+import "example.com/m/sub"
+
+func Use() int { return sub.Foo() }
+-- golden/root.go --
+package m
+
+func Foo() int { return 1 }
+-- golden/use/use.go --
+package use
+
+import (
+	"example.com/m"
+)
+
+func Use() int { return m.Foo() }
