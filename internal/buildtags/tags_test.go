@@ -4,6 +4,7 @@ import (
 	"go/build"
 	"go/build/constraint"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -37,5 +38,35 @@ func TestPlatformSelectionMatchesGoBuild(t *testing.T) {
 				t.Fatalf("selected %v, go/build selected %v", []byte(got), want)
 			}
 		})
+	}
+}
+
+func TestVariables(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		lines    []string
+		platform bool
+		other    []string
+	}{
+		{[]string{"linux"}, true, nil},
+		{[]string{"unix"}, true, nil},
+		{[]string{"arm64 && !purego"}, true, []string{"purego"}},
+		{[]string{"cgo || gc || gccgo", "race || msan || asan"}, false, nil},
+		{[]string{"go1.21 && goexperiment.rangefunc", "integration"}, false, []string{"integration"}},
+		{[]string{"b || a", "a && !windows"}, true, []string{"a", "b"}},
+	}
+	for _, tt := range tests {
+		var exprs []constraint.Expr
+		for _, line := range tt.lines {
+			e, err := constraint.Parse("//go:build " + line)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exprs = append(exprs, e)
+		}
+		platform, other := Variables(exprs)
+		if platform != tt.platform || !slices.Equal(other, tt.other) {
+			t.Errorf("Variables(%q) = %v, %q; want %v, %q", tt.lines, platform, other, tt.platform, tt.other)
+		}
 	}
 }

@@ -329,9 +329,7 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 		}
 	}
 	platforms, tags := buildtags.Variables(exprs)
-	tags = slices.DeleteFunc(tags, func(t string) bool {
-		return implicitTags[t] || strings.HasPrefix(t, "go1.") || strings.HasPrefix(t, "goexperiment.")
-	})
+	tags = slices.DeleteFunc(tags, func(t string) bool { return t == "ignore" })
 	if len(tags) > buildtags.MaxCustomTags {
 		return nil, fmt.Errorf("cannot verify all combinations of %d custom build tags (limit %d): %s", len(tags), buildtags.MaxCustomTags, strings.Join(tags, ", "))
 	}
@@ -427,9 +425,6 @@ var (
 		"openbsd/arm", "openbsd/arm64", "openbsd/ppc64", "openbsd/riscv64",
 		"plan9/386", "plan9/amd64", "plan9/arm", "solaris/amd64",
 		"wasip1/wasm", "windows/386", "windows/amd64", "windows/arm64")
-	// implicitTags are set by the toolchain or mean "never build", so
-	// they are not passed with -tags.
-	implicitTags = setOf("cgo", "gc", "gccgo", "ignore", "race", "msan", "asan")
 )
 
 func setOf(names ...string) map[string]bool {

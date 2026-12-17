@@ -6,6 +6,7 @@ import (
 	"go/build/constraint"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // MaxCustomTags limits enumeration to 64 combinations per platform.
@@ -19,21 +20,34 @@ func MatchOS(goos, tag string) bool {
 		(goos == "illumos" && tag == "solaris")
 }
 
-// Variables separates platform constraints from tags whose values the
-// caller must supply. Eval visits both sides even when one decides the result.
+// Variables separates platform constraints from custom tags whose values
+// the caller must supply. Tags the toolchain sets itself (see Toolchain)
+// are in neither: no -tags flag controls them. Eval visits both sides
+// even when one decides the result.
 func Variables(exprs []constraint.Expr) (platform bool, other []string) {
 	tags := make(map[string]bool)
 	for _, e := range exprs {
 		e.Eval(func(tag string) bool {
-			if KnownOS[tag] || KnownArch[tag] || tag == "unix" {
+			switch {
+			case KnownOS[tag] || KnownArch[tag] || tag == "unix":
 				platform = true
-			} else {
+			case !Toolchain(tag):
 				tags[tag] = true
 			}
 			return false
 		})
 	}
 	return platform, slices.Sorted(maps.Keys(tags))
+}
+
+// Toolchain reports whether the go command sets tag from the compiler,
+// the Go version, GOEXPERIMENT, CGO_ENABLED or a build mode flag.
+func Toolchain(tag string) bool {
+	switch tag {
+	case "cgo", "gc", "gccgo", "race", "msan", "asan":
+		return true
+	}
+	return strings.HasPrefix(tag, "go1.") || strings.HasPrefix(tag, "goexperiment.")
 }
 
 // Selection returns a key with one byte per constraint, set to 1 if active.
