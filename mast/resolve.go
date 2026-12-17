@@ -93,22 +93,10 @@ func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
 		addIdent(ix, grp, ident, qualifiers[ident], file, IdentUse)
 	}
 
-	// Process Selections (field/method access via selector expressions).
+	// go/types records every selector's Sel in Uses too; Selections
+	// adds only how a method is reached.
 	for sel, selection := range info.Selections {
-		obj := selection.Obj()
-		if shouldSkip(obj) {
-			continue
-		}
-		file := fileForIdent(sel.Sel, ix.Fset, byName)
-		if file == nil {
-			continue
-		}
-
-		key := objectKeyFor(obj, fields)
-		grp := findOrCreateGroup(ix, key, obj)
-		addIdent(ix, grp, sel.Sel, qualifiers[sel.Sel], file, IdentUse)
-
-		if k := selection.Kind(); k != types.FieldVal && ix.methodSels[sel.Sel] == nil {
+		if selection.Kind() != types.FieldVal && ix.methodSels[sel.Sel] == nil {
 			ix.methodSels[sel.Sel] = methodSelFor(selection)
 		}
 	}
