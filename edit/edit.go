@@ -53,19 +53,6 @@ func (s Side) String() string {
 // MoveOptions configures how a Move's relocated bytes are emitted at the
 // destination.
 type MoveOptions struct {
-	// TrimLeadingBlank strips leading blank lines from the moved bytes.
-	TrimLeadingBlank bool
-
-	// AppendNewline ensures the emitted bytes end with a newline. The
-	// line ending follows the destination file when it has a line,
-	// otherwise the source file; "\r\n" if that file's first line ends
-	// with it, else "\n".
-	AppendNewline bool
-
-	// Dedent strips the common leading whitespace from each line of the
-	// moved bytes (useful when relocating an indented grouped spec).
-	Dedent bool
-
 	// GroupKeyword groups consecutive Moves into the same destination
 	// anchor that share this value. The grouping itself (sort by source
 	// span, segment by keyword) is positional and language-agnostic;

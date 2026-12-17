@@ -345,7 +345,7 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 		pending[owner] = append(pending[owner], pendingInsert{
 			dest: dest, eof: mv.Dest.Offset == -1,
 			keyword: mv.Options.GroupKeyword,
-			content: applyMoveOptions(out, mv.Options, lineEnding(files[dest.Path], src)),
+			content: out,
 			origin:  mv.origin, sourceSpan: mv.Span,
 			render: mv.Options.GroupRender, order: mv.Options.Order,
 		})
@@ -463,31 +463,6 @@ func sourceLess(a, b Span) bool {
 	return a.End < b.End
 }
 
-// applyMoveOptions applies TrimLeadingBlank, Dedent, and AppendNewline
-// to the realized content of a Move, in that order. AppendNewline
-// appends eol.
-func applyMoveOptions(b []byte, opts MoveOptions, eol string) []byte {
-	s := string(b)
-	if opts.TrimLeadingBlank {
-		for {
-			if t, ok := strings.CutPrefix(s, "\n"); ok {
-				s = t
-			} else if t, ok := strings.CutPrefix(s, "\r\n"); ok {
-				s = t
-			} else {
-				break
-			}
-		}
-	}
-	if opts.Dedent {
-		s = dedent(s)
-	}
-	if opts.AppendNewline && !strings.HasSuffix(s, "\n") {
-		s += eol
-	}
-	return []byte(s)
-}
-
 // lineEnding returns the line ending of the first file in order that
 // has a line: "\r\n" or "\n". It defaults to "\n".
 func lineEnding(files ...[]byte) string {
@@ -509,35 +484,6 @@ func convertLineEndings(s, eol string) string {
 		s = strings.ReplaceAll(s, "\n", eol)
 	}
 	return s
-}
-
-// dedent strips the common leading run of spaces-and-tabs from each
-// non-blank line of s. Blank lines are left as-is.
-func dedent(s string) string {
-	lines := strings.Split(s, "\n")
-	prefix, first := "", true
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-		if first {
-			prefix, first = indent, false
-			continue
-		}
-		n := 0
-		for n < len(prefix) && n < len(indent) && prefix[n] == indent[n] {
-			n++
-		}
-		prefix = prefix[:n]
-	}
-	if prefix == "" {
-		return s
-	}
-	for i, line := range lines {
-		lines[i] = strings.TrimPrefix(line, prefix)
-	}
-	return strings.Join(lines, "\n")
 }
 
 // pendingInsert represents a Move destination Insert awaiting group

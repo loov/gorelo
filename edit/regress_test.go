@@ -46,16 +46,6 @@ func TestApply_MovesToEOFAnchorAndExplicitEndMerge(t *testing.T) {
 	checkApply(t, &q, files, map[string]string{"a.go": "", "new.go": "AAABBB"})
 }
 
-func TestApply_MoveOptionsCRLF(t *testing.T) {
-	t.Parallel()
-
-	files := map[string][]byte{"a.go": []byte("\r\n\r\nfoo\r\nbar")}
-	var p Plan
-	p.Move(Span{Path: "a.go", Start: 0, End: 12}, Anchor{Path: "b.go", Offset: 0},
-		MoveOptions{TrimLeadingBlank: true, AppendNewline: true}, "m")
-	checkApply(t, &p, files, map[string]string{"a.go": "", "b.go": "foo\r\nbar\r\n"})
-}
-
 func TestApply_MoveTakesDestinationLineEndings(t *testing.T) {
 	t.Parallel()
 
@@ -72,19 +62,4 @@ func TestApply_MoveTakesDestinationLineEndings(t *testing.T) {
 	var q Plan
 	q.Move(Span{Path: "a.go", Start: 0, End: 10}, Anchor{Path: "c.go", Offset: -1}, MoveOptions{}, "m")
 	checkApply(t, &q, files, map[string]string{"a.go": "", "b.go": "x\r\n", "c.go": "y\nfoo\nbar\n"})
-}
-
-func TestDedent_CommonPrefix(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ in, want string }{
-		{"\tA\n    B\n", "\tA\n    B\n"},
-		{"\t\tA\n\t B\n", "\tA\n B\n"},
-		{"  A\n\n    B\n", "A\n\n  B\n"},
-		{"\tA\r\n\t\tB\r\n", "A\r\n\tB\r\n"},
-	} {
-		if got := dedent(tc.in); got != tc.want {
-			t.Errorf("dedent(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
 }

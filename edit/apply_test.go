@@ -477,14 +477,14 @@ func TestApply_MoveGroupKeywordMerges(t *testing.T) {
 	t.Parallel()
 
 	files := map[string][]byte{
-		"a.go": []byte("<Foo Bar>"),
+		"a.go": []byte("<Foo\nBar\n>"),
 		"b.go": []byte(""),
 	}
 	var p Plan
-	p.Move(Span{Path: "a.go", Start: 1, End: 4}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{GroupKeyword: "const", AppendNewline: true}, "m1")
-	p.Move(Span{Path: "a.go", Start: 5, End: 8}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{GroupKeyword: "const", AppendNewline: true}, "m2")
+	p.Move(Span{Path: "a.go", Start: 1, End: 5}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{GroupKeyword: "const"}, "m1")
+	p.Move(Span{Path: "a.go", Start: 5, End: 9}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{GroupKeyword: "const"}, "m2")
 	checkApply(t, &p, files, map[string]string{
-		"a.go": "< >",
+		"a.go": "<>",
 		"b.go": "const (\nFoo\nBar\n)\n",
 	})
 }
@@ -529,16 +529,16 @@ func TestApply_MoveGroupKeywordMixedAtSameAnchor(t *testing.T) {
 	// emit two separate `keyword (…)` blocks in source-span order. This
 	// supports interleaved const/var/type sections at one anchor.
 	files := map[string][]byte{
-		"a.go": []byte("<Foo Bar>"),
+		"a.go": []byte("<Foo\nBar\n>"),
 		"b.go": []byte(""),
 	}
 	var p Plan
-	p.Move(Span{Path: "a.go", Start: 1, End: 4}, Anchor{Path: "b.go", Offset: 0},
-		MoveOptions{GroupKeyword: "const", AppendNewline: true}, "m1")
-	p.Move(Span{Path: "a.go", Start: 5, End: 8}, Anchor{Path: "b.go", Offset: 0},
-		MoveOptions{GroupKeyword: "var", AppendNewline: true}, "m2")
+	p.Move(Span{Path: "a.go", Start: 1, End: 5}, Anchor{Path: "b.go", Offset: 0},
+		MoveOptions{GroupKeyword: "const"}, "m1")
+	p.Move(Span{Path: "a.go", Start: 5, End: 9}, Anchor{Path: "b.go", Offset: 0},
+		MoveOptions{GroupKeyword: "var"}, "m2")
 	checkApply(t, &p, files, map[string]string{
-		"a.go": "< >",
+		"a.go": "<>",
 		"b.go": "const (\nFoo\n)\nvar (\nBar\n)\n",
 	})
 }
@@ -561,47 +561,6 @@ func TestApply_MoveEqualSpanConflict(t *testing.T) {
 	p.Move(Span{Path: "a.go", Start: 1, End: 5}, Anchor{Path: "a.go", Offset: 10}, MoveOptions{}, "m1")
 	p.Move(Span{Path: "a.go", Start: 1, End: 5}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{}, "m2")
 	checkApplyConflict(t, &p, files)
-}
-
-func TestApply_MoveDedentOption(t *testing.T) {
-	t.Parallel()
-
-	files := map[string][]byte{
-		"a.go": []byte("PRE\tfoo\n\tbar\nPOST"),
-		"b.go": []byte(""),
-	}
-	var p Plan
-	p.Move(Span{Path: "a.go", Start: 3, End: 12}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{Dedent: true}, "m")
-	checkApply(t, &p, files, map[string]string{"b.go": "foo\nbar"})
-}
-
-func TestApply_MoveAppendNewlineOption(t *testing.T) {
-	t.Parallel()
-
-	files := map[string][]byte{
-		"a.go": []byte("abc"),
-		"b.go": []byte(""),
-	}
-	var p Plan
-	p.Move(Span{Path: "a.go", Start: 0, End: 3}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{AppendNewline: true}, "m")
-	checkApply(t, &p, files, map[string]string{"b.go": "abc\n"})
-}
-
-func TestApply_MoveAppendNewlineLineEnding(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ a, b, want string }{
-		// The moved bytes hold no line ending, so the CRLF source decides.
-		{a: "abc\r\nx\r\n", b: "", want: "abc\r\n"},
-		// A destination with lines wins over the source.
-		{a: "abc\r\n", b: "y\n", want: "abc\ny\n"},
-		{a: "abc\n", b: "y\r\n", want: "abc\r\ny\r\n"},
-	} {
-		files := map[string][]byte{"a.go": []byte(tc.a), "b.go": []byte(tc.b)}
-		var p Plan
-		p.Move(Span{Path: "a.go", Start: 0, End: 3}, Anchor{Path: "b.go", Offset: 0}, MoveOptions{AppendNewline: true}, "m")
-		checkApply(t, &p, files, map[string]string{"b.go": tc.want})
-	}
 }
 
 func TestApply_StressMoveRenameDetach(t *testing.T) {
@@ -704,8 +663,7 @@ func TestApply_CreateNewFileAndMoveFuncsIn(t *testing.T) {
 	// a fresh "package dst" header. The header is added by an Insert whose
 	// anchor falls strictly inside the first Move's span, so it is carried
 	// with the moved bytes into the new file rather than landing in the
-	// source. TrimLeadingBlank strips the Move span's leading blank line so
-	// the emitted bytes begin with the inserted header.
+	// source. SideAfter makes the Insert at the Move's start travel with it.
 	//
 	// Demonstrates:
 	//   - creating a destination file absent from the input
@@ -716,29 +674,26 @@ func TestApply_CreateNewFileAndMoveFuncsIn(t *testing.T) {
 	files := map[string][]byte{"src/a.go": []byte(src)}
 
 	const (
-		blankBeforeAlpha = 12 // leading "\n" separator of Move #1's span
-		alphaStart       = 13
-		alphaEnd         = 43
-		fileEnd          = 73
+		alphaStart = 13
+		alphaEnd   = 43
+		fileEnd    = 73
 	)
 
 	var p Plan
 	// Carried Insert: the new package header for dst/b.go.
 	p.Insert(Anchor{Path: "src/a.go", Offset: alphaStart},
-		"package dst\n\n", SideBefore, "insert-header")
+		"package dst\n\n", SideAfter, "insert-header")
 
-	// Move #1: Alpha's decl (with its preceding blank), TrimLeadingBlank
-	// strips that blank so the inserted header is the first thing emitted.
-	p.Move(Span{Path: "src/a.go", Start: blankBeforeAlpha, End: alphaEnd},
-		Anchor{Path: "dst/b.go", Offset: 0},
-		MoveOptions{TrimLeadingBlank: true}, "move-alpha")
+	// Move #1: Alpha's decl, carrying the inserted header.
+	p.Move(Span{Path: "src/a.go", Start: alphaStart, End: alphaEnd},
+		Anchor{Path: "dst/b.go", Offset: 0}, MoveOptions{}, "move-alpha")
 
 	// Move #2: Beta's decl with its preceding blank, preserving canonical
 	// spacing between the two funcs in the output.
 	p.Move(Span{Path: "src/a.go", Start: alphaEnd, End: fileEnd},
 		Anchor{Path: "dst/b.go", Offset: 0}, MoveOptions{}, "move-beta")
 
-	wantSrc := "package src\n"
+	wantSrc := "package src\n\n"
 	wantDst := "package dst\n\n" +
 		"func Alpha() int { return 1 }\n\n" +
 		"func Beta() int { return 2 }\n"
