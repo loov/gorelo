@@ -243,3 +243,37 @@ func TestVerifySeparatesLoadErrors(t *testing.T) {
 		t.Errorf("load errors = %q", loadErrs)
 	}
 }
+
+func TestApplyRefusesFileChangedAfterCompile(t *testing.T) {
+	t.Parallel()
+
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go": "package a\n\nfunc F() int { return 1 }\n\nfunc G() int { return F() }\n",
+	})
+	path := filepath.Join(dir, "a", "a.go")
+	file := ix.FilesByPath[path]
+	var id *ast.Ident
+	for _, decl := range file.Syntax.Decls {
+		if fd, ok := decl.(*ast.FuncDecl); ok && fd.Name.Name == "F" {
+			id = fd.Name
+		}
+	}
+	plan, err := Compile(ix, []Relo{{Ident: id, Rename: "H"}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := "package a\n\n// edited after loading\nfunc F() int { return 1 }\n\nfunc G() int { return F() }\n"
+	if err := os.WriteFile(path, []byte(edited), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(plan); err == nil || !strings.Contains(err.Error(), "changed on disk") {
+		t.Fatalf("Apply = %v, want changed on disk error", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != edited {
+		t.Errorf("file was overwritten:\n%s", got)
+	}
+}

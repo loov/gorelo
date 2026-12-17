@@ -36,7 +36,7 @@ func assemble(cc *compileCtx) error {
 	for _, info := range cc.fmInfos {
 		a.moveSource[info.move.To] = info.move.From
 	}
-	inputs, existedBefore, err := a.gatherInputs()
+	inputs, originals, err := a.gatherInputs()
 	if err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func assemble(cc *compileCtx) error {
 		return fmt.Errorf("applying edits: %w", err)
 	}
 
-	return a.postProcess(outputs, existedBefore)
+	return a.postProcess(outputs, originals)
 }
 
 func collectFileMoveSourcePaths(infos []*fileMoveInfo) map[string]bool {
@@ -94,9 +94,9 @@ func (a *assembler) applyImportsPass() error {
 // and consumer files. New target files are pre-seeded with the
 // package preamble so Move at offset -1 lands after it. File-move
 // targets start empty (the whole-file Move populates them).
-// existedBefore tracks which paths had content before the run (used
-// to set FileEdit.IsNew in post-processing).
-func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[string]bool, err error) {
+// originals holds the loaded content of files that already exist; it
+// sets FileEdit.IsNew and lets Apply detect later changes on disk.
+func (a *assembler) gatherInputs() (inputs, originals map[string][]byte, err error) {
 	inputPaths := make(map[string]bool)
 	for path := range a.bySource {
 		inputPaths[path] = true
@@ -107,16 +107,16 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 	maps.Copy(inputPaths, planEditPaths(a.edits))
 
 	inputs = make(map[string][]byte, len(inputPaths))
-	existedBefore = make(map[string]bool, len(inputPaths))
+	originals = make(map[string][]byte, len(inputPaths))
 	for path := range inputPaths {
 		if f := a.ix.FilesByPath[path]; f != nil {
 			inputs[path] = f.Src
-			existedBefore[path] = true
+			originals[path] = f.Src
 			continue
 		}
 		if data, err := os.ReadFile(path); err == nil {
 			inputs[path] = data
-			existedBefore[path] = true
+			originals[path] = data
 			continue
 		} else if !os.IsNotExist(err) {
 			return nil, nil, err
@@ -132,7 +132,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 			inputs[path] = []byte(buildTargetPreamble(a.compileCtx, rrs))
 		}
 	}
-	return inputs, existedBefore, nil
+	return inputs, originals, nil
 }
 
 // postProcess converts plan.Apply outputs into FileEdits. For each
@@ -140,7 +140,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 // and blank-line runs, marks emptied source files for deletion, adds
 // queued imports, removes unused imports, and materializes plan.Edits
 // in path-sorted order.
-func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[string]bool) error {
+func (a *assembler) postProcess(outputs, originals map[string][]byte) error {
 	stubs := a.generateAllStubs()
 
 	for _, path := range sortedKeys(outputs) {
@@ -152,11 +152,12 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 		text = cleanBlankLines(text)
 		if _, isSource := a.bySource[path]; isSource || a.fileMoveSourcePaths[path] {
 			if sourceFileIsEmpty(text) {
-				a.out[path] = FileEdit{Path: path, IsDelete: true}
+				a.out[path] = FileEdit{Path: path, IsDelete: true, orig: originals[path]}
 				continue
 			}
 		}
-		a.out[path] = FileEdit{Path: path, Content: text, IsNew: !existedBefore[path]}
+		orig, existed := originals[path]
+		a.out[path] = FileEdit{Path: path, Content: text, IsNew: !existed, orig: orig}
 	}
 
 	if err := a.applyImportsPass(); err != nil {
