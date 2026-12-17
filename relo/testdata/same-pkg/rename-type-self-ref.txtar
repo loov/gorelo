@@ -3,8 +3,6 @@
 
 Node=TreeNode
 
-@warn constructor "NewNode" exists but is not being moved with type "Node"
-
 -- input/go.mod --
 module example.com/pkg
 

@@ -1,9 +1,8 @@
-# Rename a type and move it — warns about constructor using old name.
-# The constructor warning refers to the original type name (NewWidget, not NewComponent).
+# Rename a type and move it to another file of the same package. The
+# constructor stays reachable there, so there is no constructor warning.
 
 Widget=Component -> component.go
 
-@warn constructor "NewWidget" exists but is not being moved with type "Widget"
 @warn renaming type "Widget" to "Component" will also change embedded field names
 
 -- input/go.mod --

@@ -3,8 +3,6 @@
 
 Foo=Bar
 
-@warn constructor "NewFoo" exists but is not being moved with type "Foo"
-
 -- input/go.mod --
 module example.com/pkg
 

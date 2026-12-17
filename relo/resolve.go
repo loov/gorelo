@@ -386,13 +386,20 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 	// Warnings.
 	for _, key := range sortedKeys(movedTypes) {
 		typ := movedTypes[key]
+		// Only a move to another package leaves the constructor
+		// behind; FindDefs falls back to methods, which are not
+		// constructors.
 		ctorName := "New" + typ.Name
-		if !movedNames[typ.Pkg+"."+ctorName] && ix.FindDef(ctorName, typ.Pkg) != nil {
-			for _, id := range typ.Idents {
-				if rr := seen[definition{typ, id.File}]; id.Kind == mast.IdentDef && rr != nil {
-					plan.Warnings.AddAtf(rr, ix, "constructor %q exists but is not being moved with type %q", ctorName, typ.Name)
-					break
-				}
+		if movedNames[typ.Pkg+"."+ctorName] {
+			continue
+		}
+		if defs := ix.FindDefs(ctorName, typ.Pkg); len(defs) == 0 || defs[0].Recv != "" {
+			continue
+		}
+		for _, id := range typ.Idents {
+			if rr := seen[definition{typ, id.File}]; id.Kind == mast.IdentDef && rr != nil && rr.isCrossPackageMove() {
+				plan.Warnings.AddAtf(rr, ix, "constructor %q exists but is not being moved with type %q", ctorName, typ.Name)
+				break
 			}
 		}
 	}

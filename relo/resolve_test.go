@@ -188,26 +188,36 @@ func TestResolve_ConstructorWarning(t *testing.T) {
 	t.Parallel()
 
 	ix := loadTestIndex(t, map[string]string{
-		"main.go": "package p\n\ntype Foo struct{}\n\nfunc NewFoo() *Foo { return &Foo{} }\n",
+		"main.go": "package p\n\ntype Foo struct{}\n\nfunc NewFoo() *Foo { return &Foo{} }\n\ntype Bar struct{}\n\ntype Baz struct{}\n\nfunc (Baz) NewBar() {}\n",
 	})
-
-	typeIdent := findDefIdentInIndex(ix, "Foo")
-	if typeIdent == nil {
-		t.Fatal("type Foo not found")
+	foo := findDefIdentInIndex(ix, "Foo")
+	bar := findDefIdentInIndex(ix, "Bar")
+	if foo == nil || bar == nil {
+		t.Fatal("types not found")
 	}
-
 	pkgDir := filepath.Dir(ix.Pkgs[0].Files[0].Path)
-	plan := &Plan{}
-	_, err := resolveTest(ix, plan, []Relo{{
-		Ident:  typeIdent,
-		MoveTo: filepath.Join(pkgDir, "target.go"),
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	if !hasWarning(plan, `constructor "NewFoo"`) {
-		t.Errorf("expected constructor warning, got: %v", plan.Warnings)
+	tests := []struct {
+		name string
+		relo Relo
+		want bool
+	}{
+		{"cross-package move", Relo{Ident: foo, MoveTo: filepath.Join(pkgDir, "sub", "target.go")}, true},
+		{"same-package move", Relo{Ident: foo, MoveTo: filepath.Join(pkgDir, "target.go")}, false},
+		{"rename", Relo{Ident: foo, Rename: "Qux"}, false},
+		{"method named like a constructor", Relo{Ident: bar, MoveTo: filepath.Join(pkgDir, "sub", "target.go")}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			plan := &Plan{}
+			if _, err := resolveTest(ix, plan, []Relo{tt.relo}); err != nil {
+				t.Fatal(err)
+			}
+			if got := hasWarning(plan, "constructor"); got != tt.want {
+				t.Errorf("constructor warning = %v, want %v: %v", got, tt.want, plan.Warnings)
+			}
+		})
 	}
 }
 
