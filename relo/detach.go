@@ -337,7 +337,8 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 
 		ms := ix.MethodSel(id.Ident)
 		if ms == nil {
-			ms = &mast.MethodSel{PtrOperand: ptrRecv}
+			return fmt.Errorf("cannot detach %q: no type information for the selector %s at %v",
+				rr.Group.Name, nodeString(sel, fset), fset.Position(sel.Pos()))
 		}
 		switch {
 		case ms.Expr && ms.PtrOperand && !ptrRecv:
