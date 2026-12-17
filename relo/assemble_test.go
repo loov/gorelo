@@ -11,115 +11,108 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
-func TestEnsureImport_GroupedBlock(t *testing.T) {
+func TestAddImports(t *testing.T) {
 	t.Parallel()
 
-	src := `package p
-
-import (
-	"fmt"
-)
-
-func Foo() { fmt.Println() }
-`
-	got, _, _ := addImports(src, []importEntry{{Path: "strings"}})
-	if !strings.Contains(got, `"strings"`) {
-		t.Errorf("expected import to be added, got:\n%s", got)
+	tests := []struct {
+		name    string
+		src     string
+		entries []importEntry
+		want    string
+	}{
+		{
+			name:    "grouped block",
+			src:     "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+			entries: []importEntry{{Path: "strings"}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+		},
+		{
+			name:    "single import",
+			src:     "package p\n\nimport \"fmt\"\n\nfunc Foo() { fmt.Println() }\n",
+			entries: []importEntry{{Path: "strings"}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+		},
+		{
+			name:    "no existing import",
+			src:     "package p\n\nfunc Foo() {}\n",
+			entries: []importEntry{{Path: "fmt"}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc Foo() {}\n",
+		},
+		{
+			name:    "with alias",
+			src:     "package p\n\nimport (\n\t\"fmt\"\n)\n",
+			entries: []importEntry{{Path: "math/rand", Alias: "mathrand"}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n\tmathrand \"math/rand\"\n)\n",
+		},
+		{
+			name:    "already exists",
+			src:     "package p\n\nimport (\n\t\"fmt\"\n)\n",
+			entries: []importEntry{{Path: "fmt"}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n)\n",
+		},
+		{
+			name:    "dup of a shadowed import",
+			src:     "package p\n\nimport (\n\t\"fmt\"\n)\n",
+			entries: []importEntry{{Path: "fmt", Alias: "fmt2", Dup: true}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n\tfmt2 \"fmt\"\n)\n",
+		},
+		{
+			name:    "dup already present",
+			src:     "package p\n\nimport (\n\t\"fmt\"\n\tfmt2 \"fmt\"\n)\n",
+			entries: []importEntry{{Path: "fmt", Alias: "fmt2", Dup: true}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n\tfmt2 \"fmt\"\n)\n",
+		},
+		{
+			name:    "single import C",
+			src:     "package p\n\n// int one() { return 1; }\nimport \"C\"\n",
+			entries: []importEntry{{Path: "fmt"}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n)\n\n// int one() { return 1; }\nimport \"C\"\n",
+		},
+		{
+			name:    "parenthesized import C",
+			src:     "package p\n\n// #include <stdio.h>\nimport (\n\t\"C\"\n)\n",
+			entries: []importEntry{{Path: "fmt"}},
+			want:    "package p\n\nimport (\n\t\"fmt\"\n)\n\n// #include <stdio.h>\nimport (\n\t\"C\"\n)\n",
+		},
+		{
+			name:    "import comment stays on the package clause",
+			src:     "package p // import \"example.com/p\"\n\nfunc Foo() {}\n",
+			entries: []importEntry{{Path: "fmt"}},
+			want:    "package p // import \"example.com/p\"\n\nimport (\n\t\"fmt\"\n)\n\nfunc Foo() {}\n",
+		},
 	}
-	// Should still have fmt.
-	if !strings.Contains(got, `"fmt"`) {
-		t.Errorf("expected fmt to be preserved, got:\n%s", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, warnings, err := addImports(tt.src, tt.entries)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(warnings) != 0 {
+				t.Errorf("unexpected warnings: %v", warnings)
+			}
+			if got != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
+			}
+		})
 	}
 }
 
-func TestEnsureImport_SingleImport(t *testing.T) {
+func TestAddImports_AliasMismatchWarning(t *testing.T) {
 	t.Parallel()
 
-	src := `package p
-
-import "fmt"
-
-func Foo() { fmt.Println() }
-`
-	got, _, _ := addImports(src, []importEntry{{Path: "strings"}})
-	if !strings.Contains(got, `"strings"`) {
-		t.Errorf("expected strings import to be added, got:\n%s", got)
+	src := "package p\n\nimport (\n\tfoo \"example.com/bar\"\n)\n"
+	got, warnings, err := addImports(src, []importEntry{{Path: "example.com/bar", Alias: "baz"}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Should be converted to grouped block.
-	if !strings.Contains(got, "import (") {
-		t.Errorf("expected grouped import block, got:\n%s", got)
+	if got != src {
+		t.Errorf("got:\n%s\nwant the source unchanged", got)
 	}
-}
-
-func TestEnsureImport_NoExistingImport(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-func Foo() {}
-`
-	got, _, _ := addImports(src, []importEntry{{Path: "fmt"}})
-	if !strings.Contains(got, `"fmt"`) {
-		t.Errorf("expected fmt import to be added, got:\n%s", got)
-	}
-	if !strings.Contains(got, "import (") {
-		t.Errorf("expected import block to be created, got:\n%s", got)
-	}
-}
-
-func TestEnsureImport_WithAlias(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-import (
-	"fmt"
-)
-
-func Foo() { fmt.Println() }
-`
-	got, _, _ := addImports(src, []importEntry{{Path: "math/rand", Alias: "mathrand"}})
-	if !strings.Contains(got, `mathrand "math/rand"`) {
-		t.Errorf("expected aliased import, got:\n%s", got)
-	}
-}
-
-func TestEnsureImport_AlreadyExists(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-import (
-	"fmt"
-)
-
-func Foo() { fmt.Println() }
-`
-	got, _, _ := addImports(src, []importEntry{{Path: "fmt"}})
-	// Should not duplicate.
-	count := strings.Count(got, `"fmt"`)
-	if count != 1 {
-		t.Errorf("expected exactly 1 fmt import, got %d in:\n%s", count, got)
-	}
-}
-
-func TestEnsureImport_AliasMismatchWarning(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-import (
-	foo "example.com/bar"
-)
-
-func Foo() { foo.X() }
-`
-	_, warnings, _ := addImports(src, []importEntry{{Path: "example.com/bar", Alias: "baz"}})
-	if len(warnings) == 0 {
-		t.Fatal("expected alias mismatch warning")
-	}
-	if !strings.Contains(warnings[0].Message, "alias") {
-		t.Errorf("warning should mention alias, got: %s", warnings[0].Message)
+	want := `import "example.com/bar" exists with alias "foo" but moved code expects "baz"`
+	if len(warnings) != 1 || warnings[0].Message != want {
+		t.Errorf("warnings = %v, want [%s]", warnings, want)
 	}
 }
 
@@ -135,57 +128,72 @@ func TestAddImports_ParseError(t *testing.T) {
 func TestRemoveUnusedImportsText(t *testing.T) {
 	t.Parallel()
 
-	src := `package p
-
-import (
-	"fmt"
-	"strings"
-)
-
-func Foo() { fmt.Println() }
-`
-	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"embed": true, "fmt": true, "strings": true}})
-	if strings.Contains(got, "strings") {
-		t.Errorf("expected strings import to be removed, got:\n%s", got)
+	all := map[string]bool{"embed": true, "fmt": true, "strings": true, "example.com/dot": true}
+	tests := []struct {
+		name string
+		src  string
+		p    importPruning
+		want string
+	}{
+		{
+			name: "unused removed",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+			p:    importPruning{prunable: all},
+			want: "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+		},
+		{
+			name: "blank import kept",
+			src:  "package p\n\nimport (\n\t_ \"embed\"\n\t\"fmt\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+			p:    importPruning{prunable: all},
+			want: "package p\n\nimport (\n\t_ \"embed\"\n\t\"fmt\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+		},
+		{
+			name: "all used",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println(); strings.Contains(\"a\", \"b\") }\n",
+			p:    importPruning{prunable: all},
+			want: "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println(); strings.Contains(\"a\", \"b\") }\n",
+		},
+		{
+			name: "not prunable kept",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+			p:    importPruning{prunable: map[string]bool{"fmt": true}},
+			want: "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+		},
+		{
+			name: "dead dot import removed",
+			src:  "package p\n\nimport (\n\t. \"example.com/dot\"\n\t\"fmt\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+			p:    importPruning{prunable: all, deadDot: map[string]bool{"example.com/dot": true}},
+			want: "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc Foo() { fmt.Println() }\n",
+		},
+		{
+			name: "live dot import kept",
+			src:  "package p\n\nimport . \"example.com/dot\"\n\nfunc Foo() { D() }\n",
+			p:    importPruning{prunable: all},
+			want: "package p\n\nimport . \"example.com/dot\"\n\nfunc Foo() { D() }\n",
+		},
+		{
+			name: "last import removes the block",
+			src:  "package p\n\nimport (\n\t\"strings\"\n)\n\nfunc Foo() {}\n",
+			p:    importPruning{prunable: all},
+			want: "package p\n\nfunc Foo() {}\n",
+		},
+		{
+			// The blank line before the removed import stays; gofmt drops it.
+			name: "single import with doc",
+			src:  "package p\n\n// strings is for F.\nimport \"strings\"\n\nimport \"fmt\"\n\nfunc F() { fmt.Println() }\n",
+			p:    importPruning{prunable: all},
+			want: "package p\n\n\nimport \"fmt\"\n\nfunc F() { fmt.Println() }\n",
+		},
 	}
-	if !strings.Contains(got, "fmt") {
-		t.Errorf("expected fmt import to be kept, got:\n%s", got)
-	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-func TestRemoveUnusedImportsText_BlankImportKept(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-import (
-	_ "embed"
-	"fmt"
-)
-
-func Foo() { fmt.Println() }
-`
-	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"embed": true, "fmt": true, "strings": true}})
-	if !strings.Contains(got, `_ "embed"`) {
-		t.Errorf("expected blank import to be kept, got:\n%s", got)
-	}
-}
-
-func TestRemoveUnusedImportsText_AllUsed(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-import (
-	"fmt"
-	"strings"
-)
-
-func Foo() { fmt.Println(); strings.Contains("a", "b") }
-`
-	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"embed": true, "fmt": true, "strings": true}})
-	if !strings.Contains(got, "fmt") || !strings.Contains(got, "strings") {
-		t.Errorf("expected all imports kept, got:\n%s", got)
+			got := removeUnusedImportsText(tt.src, tt.p)
+			if got != tt.want {
+				t.Errorf("got:\n%q\nwant:\n%q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -193,34 +201,39 @@ func TestRemoveEmptyDeclBlocks(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		src     string
-		wantNot string // substring that should be absent
-		wantHas string // substring that should be present
+		name string
+		src  string
+		want string
 	}{
 		{
-			name:    "empty import block",
-			src:     "package p\n\nimport (\n)\n\nfunc F() {}\n",
-			wantNot: "import (",
-			wantHas: "func F()",
+			name: "empty import block",
+			src:  "package p\n\nimport (\n)\n\nfunc F() {}\n",
+			want: "package p\n\nfunc F() {}\n",
 		},
 		{
-			name:    "empty const block",
-			src:     "package p\n\nconst (\n)\n\nfunc F() {}\n",
-			wantNot: "const (",
-			wantHas: "func F()",
+			name: "empty const block",
+			src:  "package p\n\nconst (\n)\n\nfunc F() {}\n",
+			want: "package p\n\nfunc F() {}\n",
 		},
 		{
-			name:    "empty var block",
-			src:     "package p\n\nvar (\n)\n\nfunc F() {}\n",
-			wantNot: "var (",
-			wantHas: "func F()",
+			name: "empty var block with blank line",
+			src:  "package p\n\nvar (\n\n)\n\nfunc F() {}\n",
+			want: "package p\n\nfunc F() {}\n",
 		},
 		{
-			name:    "non-empty preserved",
-			src:     "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc F() { fmt.Println() }\n",
-			wantNot: "",
-			wantHas: "import (",
+			name: "consecutive empty blocks",
+			src:  "package p\n\ntype (\n)\n\nvar (\n)\n\nfunc F() {}\n",
+			want: "package p\n\nfunc F() {}\n",
+		},
+		{
+			name: "non-empty preserved",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc F() { fmt.Println() }\n",
+			want: "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc F() { fmt.Println() }\n",
+		},
+		{
+			name: "inside raw string preserved",
+			src:  "package p\n\nvar s = `\nvar (\n)\n`\n",
+			want: "package p\n\nvar s = `\nvar (\n)\n`\n",
 		},
 	}
 	for _, tt := range tests {
@@ -228,11 +241,8 @@ func TestRemoveEmptyDeclBlocks(t *testing.T) {
 			t.Parallel()
 
 			got := removeEmptyDeclBlocks(tt.src)
-			if tt.wantNot != "" && strings.Contains(got, tt.wantNot) {
-				t.Errorf("removeEmptyDeclBlocks: should not contain %q, got:\n%s", tt.wantNot, got)
-			}
-			if tt.wantHas != "" && !strings.Contains(got, tt.wantHas) {
-				t.Errorf("removeEmptyDeclBlocks: should contain %q, got:\n%s", tt.wantHas, got)
+			if got != tt.want {
+				t.Errorf("got:\n%q\nwant:\n%q", got, tt.want)
 			}
 		})
 	}
@@ -266,6 +276,16 @@ func TestCleanBlankLines(t *testing.T) {
 			src:  "a\n\n\n\n\n\nb",
 			want: "a\n\n\nb",
 		},
+		{
+			name: "raw string kept",
+			src:  "var s = `\n\n\n\n`\n\n\n\nb",
+			want: "var s = `\n\n\n\n`\n\n\nb",
+		},
+		{
+			name: "block comment kept",
+			src:  "/*\n\n\n\n*/\nb",
+			want: "/*\n\n\n\n*/\nb",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -276,6 +296,17 @@ func TestCleanBlankLines(t *testing.T) {
 				t.Errorf("cleanBlankLines(%q) = %q, want %q", tt.src, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLiteralLines(t *testing.T) {
+	t.Parallel()
+
+	src := "a\nx := `one\ntwo\nthree`\n/* c\nd */\nb"
+	got := literalLines(src)
+	want := []bool{false, false, true, true, false, true, false}
+	if !slices.Equal(got, want) {
+		t.Errorf("literalLines = %v, want %v", got, want)
 	}
 }
 
@@ -315,6 +346,26 @@ func TestSourceFileIsEmpty(t *testing.T) {
 		{
 			name: "has const",
 			src:  "package p\n\nconst Y = 2\n",
+			want: false,
+		},
+		{
+			name: "build constraint only",
+			src:  "//go:build linux\n\npackage p\n",
+			want: true,
+		},
+		{
+			name: "other comment",
+			src:  "// Package p does things.\npackage p\n",
+			want: false,
+		},
+		{
+			name: "blank embed import",
+			src:  "package p\n\nimport _ \"embed\"\n",
+			want: true,
+		},
+		{
+			name: "blank side-effect import",
+			src:  "package p\n\nimport _ \"image/png\"\n",
 			want: false,
 		},
 	}
@@ -662,65 +713,5 @@ func TestAssemble_ApplyErrorIsReturned(t *testing.T) {
 
 	if err := assemble(cc); err == nil {
 		t.Fatal("expected error from out-of-range edit")
-	}
-}
-
-func TestAddImports_CgoBlock(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-// #include <stdio.h>
-import (
-	"C"
-)
-
-func F() {}
-`
-	want := `package p
-
-import (
-	"fmt"
-)
-
-// #include <stdio.h>
-import (
-	"C"
-)
-
-func F() {}
-`
-	got, _, err := addImports(src, []importEntry{{Path: "fmt"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-func TestRemoveUnusedImportsText_SingleImportDoc(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-// strings is for F.
-import "strings"
-
-import "fmt"
-
-func F() { fmt.Println() }
-`
-	// The blank line before the removed import stays; gofmt drops it.
-	want := `package p
-
-
-import "fmt"
-
-func F() { fmt.Println() }
-`
-	got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"fmt": true, "strings": true}})
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

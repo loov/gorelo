@@ -176,7 +176,7 @@ func TestComputeSpans_MultiNameValueSpecPartialMove(t *testing.T) {
 	}
 }
 
-func TestCheckIotaBlock_DifferentTargets(t *testing.T) {
+func TestCheckConstBlock_DifferentTargets(t *testing.T) {
 	t.Parallel()
 
 	ix := loadTestIndex(t, map[string]string{
@@ -234,7 +234,7 @@ const (
 	}
 }
 
-func TestCheckIotaBlock_SameTarget(t *testing.T) {
+func TestCheckConstBlock_SameTarget(t *testing.T) {
 	t.Parallel()
 
 	ix := loadTestIndex(t, map[string]string{
