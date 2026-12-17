@@ -407,10 +407,17 @@ func checkMemberCollisions(cc *compileCtx) error {
 			// A renamed embedded type also renames its implicit struct field.
 			embeds.init(cc)
 			for _, owner := range embeds.embedders[rr.Group] {
-				if !slices.ContainsFunc(embeds.types[owner].members, func(id *ast.Ident) bool {
+				members := embeds.types[owner].members
+				if !slices.ContainsFunc(members, func(id *ast.Ident) bool {
 					return cc.ix.Group(id) == rr.Group
 				}) {
 					continue
+				}
+				for _, id := range members {
+					if cc.ix.Group(id) != rr.Group && memberName(cc, id) == rr.TargetName {
+						return fmt.Errorf("name collision: type %q already has a field or method named %q",
+							owner.Name, rr.TargetName)
+					}
 				}
 				if err := checkPromotedCollisions(cc, &embeds, rr, owner); err != nil {
 					return err
