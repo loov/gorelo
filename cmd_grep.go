@@ -214,11 +214,12 @@ func lineAt(file *mast.File, tf *token.File, offset int) (int, string) {
 // compileContentGlob translates a content glob into an unanchored, dotall
 // regexp. The pattern may hold several alternatives separated by '|'; a
 // declaration matches when it contains any one of them. Within each
-// alternative '*' becomes ".*", '?' becomes ".", a backslash before '|',
-// '*', '?' or '\\' makes that character literal, and every other character
-// is matched literally, so an alternative with no wildcards behaves as a
-// plain substring search. An empty alternative is an error, so that
-// "x || y" is not silently read as "x " or " y".
+// alternative '*' becomes the lazy ".*?", so that every occurrence is
+// found rather than one span from the first to the last, '?' becomes ".",
+// a backslash before '|', '*', '?' or '\\' makes that character literal,
+// and every other character is matched literally, so an alternative with
+// no wildcards behaves as a plain substring search. An empty alternative
+// is an error, so that "x || y" is not silently read as "x " or " y".
 func compileContentGlob(pattern string) (*regexp.Regexp, error) {
 	var alts []string
 	var alt strings.Builder
@@ -240,7 +241,7 @@ func compileContentGlob(pattern string) (*regexp.Regexp, error) {
 				return nil, err
 			}
 		case c == '*':
-			alt.WriteString(".*")
+			alt.WriteString(".*?")
 		case c == '?':
 			alt.WriteString(".")
 		default:

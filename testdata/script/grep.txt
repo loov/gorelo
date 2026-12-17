@@ -14,6 +14,11 @@ stdout 'method  Server.Stop'
 exec gorelo grep 'for*range*tasks'
 stdout 'func    Worker'
 
+# '*' stops at the first possible end, so each match reports its line.
+exec gorelo grep 'println(*)'
+stdout '^    \d+: println\("x"\)$'
+stdout '^    \d+: println\("y"\)$'
+
 # '?' matches exactly one character.
 exec gorelo grep 'panic("b??m")'
 stdout 'func    Boom'
@@ -141,3 +146,8 @@ func Boom() {
 package main
 
 func Either(a, b bool) bool { return a || b }
+
+func Twice() {
+	println("x")
+	println("y")
+}
