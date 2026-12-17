@@ -69,6 +69,12 @@ func TestConstraintsMayOverlap(t *testing.T) {
 		{"ios", "linux", false},
 		// android and darwin are exclusive (android implies linux, not darwin).
 		{"android", "darwin", false},
+
+		// unix covers the Unix-like OS tags only.
+		{"unix", "windows", false},
+		{"plan9", "unix", false},
+		{"unix", "linux", true},
+		{"darwin", "unix", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.a+"_vs_"+tt.b, func(t *testing.T) {

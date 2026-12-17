@@ -274,6 +274,12 @@ func constraintsMayOverlap(a, b string) bool {
 	if a == "!"+b || b == "!"+a {
 		return false
 	}
+	if a == "unix" && buildtags.KnownOS[b] {
+		return buildtags.IsUnix(b)
+	}
+	if b == "unix" && buildtags.KnownOS[a] {
+		return buildtags.IsUnix(a)
+	}
 	if buildtags.KnownOS[a] && buildtags.KnownOS[b] {
 		return buildtags.MatchOS(a, b) || buildtags.MatchOS(b, a)
 	}

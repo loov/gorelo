@@ -20,6 +20,9 @@ func MatchOS(goos, tag string) bool {
 		(goos == "illumos" && tag == "solaris")
 }
 
+// IsUnix reports whether goos satisfies the unix build constraint.
+func IsUnix(goos string) bool { return unixOS[goos] }
+
 // Variables separates platform constraints from custom tags whose values
 // the caller must supply. Tags the toolchain sets itself (see Toolchain)
 // are in neither: no -tags flag controls them. Eval visits both sides
