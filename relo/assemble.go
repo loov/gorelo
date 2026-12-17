@@ -104,9 +104,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 	for path := range a.byTarget {
 		inputPaths[path] = true
 	}
-	for _, path := range planEditPaths(a.edits) {
-		inputPaths[path] = true
-	}
+	maps.Copy(inputPaths, planEditPaths(a.edits))
 
 	inputs = make(map[string][]byte, len(inputPaths))
 	existedBefore = make(map[string]bool, len(inputPaths))

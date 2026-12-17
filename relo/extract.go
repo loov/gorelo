@@ -3,27 +3,18 @@ package relo
 import (
 	"bytes"
 	"fmt"
-	"sort"
 
 	ed "github.com/loov/gorelo/edit"
 )
 
-// emitCrossFileExtraction emits the Plan primitives that move each
-// cross-file extracted span to its target file: a Move per unique
-// source span (with appropriate GroupRender so the destination text
-// is wrapped/separated correctly), plus carried Insert/Delete/Replace
-// primitives in the source span for the qualification rewrites
-// (renames, cross-target package qualifications, self-import
-// removals, import-alias rewrites). Cross-target imports/aliases
-// discovered during the walk are added to the importSet so that
-// applyImportsPass can install them in the destination file.
-//
-// File-move-synthesized rrs are skipped — assembleFileMoves owns
-// their rendering via a sub-Plan.
 // rewriteAllCrossFileQualifiers rewrites qualifier references inside
-// every cross-file-moved span in a single pass. Both per-decl
-// extraction and file-move paths share this loop; only the Move
-// emission differs.
+// every cross-file-moved span in a single pass: renames, cross-target
+// package qualifications, self-import removals and import-alias
+// rewrites, emitted as Insert/Delete/Replace primitives in the source
+// span that the span's Move carries along. Imports the rewritten code
+// needs are added to the importSet so that applyImportsPass can
+// install them in the destination file. Per-decl extractions and file
+// moves share this loop; only the Move emission differs.
 func rewriteAllCrossFileQualifiers(cc *compileCtx) {
 	for _, rr := range cc.resolved {
 		if !rr.isCrossFileMove() || rr.File == nil {
@@ -41,6 +32,10 @@ func rewriteAllCrossFileQualifiers(cc *compileCtx) {
 	}
 }
 
+// emitCrossFileExtraction emits a Move per unique cross-file extracted
+// span to its target file, with a GroupRender so the destination text
+// is wrapped and separated correctly. File-move-synthesized relos are
+// skipped; emitFileMoveEdits moves their whole file.
 func emitCrossFileExtraction(cc *compileCtx) {
 	spans, edits := cc.spans, cc.edits
 	type spanKey struct {
@@ -143,9 +138,9 @@ func goItemRenderer() ed.GroupRenderer {
 	}
 }
 
-// planEditPaths returns the sorted set of file paths referenced by any
+// planEditPaths returns the set of file paths referenced by any
 // primitive in p.
-func planEditPaths(p *ed.Plan) []string {
+func planEditPaths(p *ed.Plan) map[string]bool {
 	seen := make(map[string]bool)
 	for _, prim := range p.Primitives() {
 		switch x := prim.(type) {
@@ -157,12 +152,8 @@ func planEditPaths(p *ed.Plan) []string {
 			seen[x.Span.Path] = true
 		case ed.Move:
 			seen[x.Span.Path] = true
+			seen[x.Dest.Path] = true
 		}
 	}
-	out := make([]string, 0, len(seen))
-	for path := range seen {
-		out = append(out, path)
-	}
-	sort.Strings(out)
-	return out
+	return seen
 }
