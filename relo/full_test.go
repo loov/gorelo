@@ -42,12 +42,10 @@ func TestFull(t *testing.T) {
 
 // fullScenario describes a single generated scenario.
 type fullScenario struct {
-	name       string            // unique test name
-	inputs     map[string]string // path -> content (relative to module root)
-	rules      string            // rules file body
-	checks     []fullCheck       // post-apply invariants
-	skipVet    bool              // skip go vet (e.g., expected invalid output)
-	expectWarn []string          // warnings whose substrings must appear (optional)
+	name   string            // unique test name
+	inputs map[string]string // path -> content (relative to module root)
+	rules  string            // rules file body
+	checks []fullCheck       // post-apply invariants
 }
 
 // fullCheck describes a post-apply invariant on a single output file.
@@ -101,19 +99,6 @@ func runFullScenario(t *testing.T, sc fullScenario) {
 		t.Fatalf("Compile: %v", err)
 	}
 
-	for _, exp := range sc.expectWarn {
-		found := false
-		for _, w := range plan.Warnings {
-			if strings.Contains(w.Message, exp) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("expected warning substring %q not found", exp)
-		}
-	}
-
 	actual := make(map[string]string)
 	for rel, content := range sc.inputs {
 		if rel == "go.mod" {
@@ -157,13 +142,11 @@ func runFullScenario(t *testing.T, sc fullScenario) {
 		}
 	}
 
-	if !sc.skipVet {
-		cmd := exec.Command("go", "vet", "./...")
-		cmd.Dir = tmp
-		out, verr := cmd.CombinedOutput()
-		if verr != nil && !strings.Contains(string(out), "matched no packages") {
-			t.Errorf("go vet failed:\n%s\n\n---- output files ----\n%s", out, dumpActual(actual))
-		}
+	cmd := exec.Command("go", "vet", "./...")
+	cmd.Dir = tmp
+	out, verr := cmd.CombinedOutput()
+	if verr != nil && !strings.Contains(string(out), "matched no packages") {
+		t.Errorf("go vet failed:\n%s\n\n---- output files ----\n%s", out, dumpActual(actual))
 	}
 
 	for _, c := range sc.checks {
@@ -725,6 +708,10 @@ func genVarScenarios() []fullScenario {
 			} else {
 				checks = append(checks, fullCheck{path: targetPath, contains: []string{"var " + newName}, exists: new(true)})
 			}
+			if a.stubs {
+				// Go cannot alias a var, so no stub is left behind.
+				checks = append(checks, fullCheck{path: "src/src.go", missing: []string{"//go:fix inline"}})
+			}
 			out = append(out, fullScenario{name: name, inputs: inputs, rules: body, checks: checks})
 		}
 	}
@@ -741,9 +728,6 @@ func genMethodScenarios() []fullScenario {
 
 	// Op: detach (keep same name) same-pkg and cross-pkg.
 	for _, a := range allAxes() {
-		if !a.crossPkg && a.stubs {
-			continue
-		}
 		// Stubs have no effect on detach — skip to cut the matrix.
 		if a.stubs {
 			continue
@@ -756,23 +740,27 @@ func genMethodScenarios() []fullScenario {
 		}
 		name := "method-detach/" + a.suffix()
 		inputs := buildMethodInputs(a)
-		var rule string
-		var checkFuncPath string
+		var rule, checkFuncPath, decl string
 		if a.crossPkg {
 			rule = "Server#Start=! -> dst/start.go"
 			checkFuncPath = "dst/start.go"
+			decl = "func Start(s *src.Server) error"
 		} else {
 			rule = "Server#Start=!"
 			checkFuncPath = "src/src.go"
+			decl = "func Start(s *Server) error"
 		}
 		checks := []fullCheck{
-			{path: checkFuncPath, contains: []string{"func Start("}, exists: new(true)},
+			{path: checkFuncPath, contains: []string{decl}, exists: new(true)},
+		}
+		if a.sibling {
+			checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"return Start(s)"}})
 		}
 		if a.consumer {
 			if a.crossPkg {
-				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"dst.Start("}})
+				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"return dst.Start(s)"}})
 			} else {
-				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"src.Start("}})
+				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"return src.Start(s)"}})
 			}
 		}
 		out = append(out, fullScenario{name: name, inputs: inputs, rules: rule + "\n", checks: checks})
@@ -797,13 +785,13 @@ func genMethodScenarios() []fullScenario {
 			checkFuncPath = "src/src.go"
 		}
 		checks := []fullCheck{
-			{path: checkFuncPath, contains: []string{"func Begin("}, exists: new(true)},
+			{path: checkFuncPath, contains: []string{"func Begin(s *"}, exists: new(true)},
 		}
 		if a.consumer {
 			if a.crossPkg {
-				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"dst.Begin("}})
+				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"return dst.Begin(s)"}})
 			} else {
-				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"src.Begin("}})
+				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"return src.Begin(s)"}})
 			}
 		}
 		out = append(out, fullScenario{name: name, inputs: inputs, rules: rule + "\n", checks: checks})
@@ -913,10 +901,16 @@ func genAttachScenarios() []fullScenario {
 				methodFile = "src/src.go"
 			}
 			checks := []fullCheck{
-				{path: methodFile, contains: []string{"func (s *Server) " + methodName + "("}, exists: new(true)},
+				{path: methodFile, contains: []string{"func (s *Server) " + methodName + "() error"}, exists: new(true)},
+			}
+			if a.stubs {
+				checks = append(checks, fullCheck{path: "src/src.go", missing: []string{"//go:fix inline"}})
+			}
+			if a.sibling {
+				checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"return s." + methodName + "()"}})
 			}
 			if a.consumer {
-				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"." + methodName + "("}})
+				checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"return s." + methodName + "()"}})
 			}
 			out = append(out, fullScenario{name: name, inputs: inputs, rules: body, checks: checks})
 		}
@@ -1023,10 +1017,10 @@ func genFileMoveScenarios() []fullScenario {
 			{path: "src/server.go", exists: new(false)},
 		}
 		if a.sibling {
-			checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"dst.Server", "s.Start()"}})
+			checks = append(checks, fullCheck{path: "src/sibling.go", contains: []string{"&dst.Server{", "return s.Start()"}})
 		}
 		if a.consumer {
-			checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"dst.Server", "s.Start()"}})
+			checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"&dst.Server{", "return s.Start()"}})
 		}
 		out = append(out, fullScenario{name: name, inputs: inputs, rules: rule, checks: checks})
 	}
@@ -1043,7 +1037,7 @@ func genFileMoveScenarios() []fullScenario {
 			{path: "dst/server.go", contains: []string{"type Host struct", "func (s *Host) Start("}, exists: new(true)},
 		}
 		if a.consumer {
-			checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"dst.Host", "s.Start()"}})
+			checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"&dst.Host{", "return s.Start()"}})
 		}
 		out = append(out, fullScenario{name: name, inputs: inputs, rules: rule, checks: checks})
 	}
@@ -1057,10 +1051,10 @@ func genFileMoveScenarios() []fullScenario {
 		inputs := buildFileMoveInputs(a)
 		rule := "src/server.go -> dst/server.go\nServer#Start=!\n"
 		checks := []fullCheck{
-			{path: "dst/server.go", contains: []string{"type Server struct", "func Start(s *Server)"}, exists: new(true)},
+			{path: "dst/server.go", contains: []string{"type Server struct", "func Start(s *Server) error"}, exists: new(true)},
 		}
 		if a.consumer {
-			checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"dst.Start("}})
+			checks = append(checks, fullCheck{path: "consumer/consumer.go", contains: []string{"return dst.Start(s)"}})
 		}
 		out = append(out, fullScenario{name: name, inputs: inputs, rules: rule, checks: checks})
 	}
