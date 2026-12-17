@@ -178,3 +178,44 @@ func Send(msg string) error { return nil }
 		t.Errorf("stub should use original package name:\n%s", ar.Stubs[0])
 	}
 }
+
+func TestGenerateAliases_Shapes(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(int, string) {}
+
+func G(_ int, p0 string) {}
+
+func R() (n int, err error) { return 0, nil }
+
+const C = 1
+
+type List[E any] []E
+`
+	file, fset := parseSource(t, src)
+	rrs := []*resolvedRelo{
+		makeRR(t, file, "F", mast.ObjectFunc),
+		makeRR(t, file, "G", mast.ObjectFunc),
+		makeRR(t, file, "R", mast.ObjectFunc),
+		makeRR(t, file, "C", mast.ObjectConst),
+		makeRR(t, file, "List", mast.ObjectTypeName),
+	}
+	ar := generateAliases(rrs, "newpkg", fset)
+	want := []string{
+		"//go:fix inline\nfunc F(p0 int, p1 string) { newpkg.F(p0, p1) }",
+		"//go:fix inline\nfunc G(_p0 int, p0 string) { newpkg.G(_p0, p0) }",
+		"//go:fix inline\nfunc R() (n int, err error) { return newpkg.R() }",
+		"//go:fix inline\nconst C = newpkg.C",
+		"//go:fix inline\ntype List[E any] = newpkg.List[E]",
+	}
+	if len(ar.Stubs) != len(want) {
+		t.Fatalf("got %d stubs, want %d:\n%s", len(ar.Stubs), len(want), strings.Join(ar.Stubs, "\n"))
+	}
+	for i, w := range want {
+		if ar.Stubs[i] != w {
+			t.Errorf("stub %d:\ngot:  %q\nwant: %q", i, ar.Stubs[i], w)
+		}
+	}
+}

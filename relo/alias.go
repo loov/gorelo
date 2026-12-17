@@ -108,48 +108,46 @@ func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) al
 	return result
 }
 
-// Choose forwarding names before allocating the import they could shadow.
+// Choose forwarding names before allocating the import they could
+// shadow. A generated name avoids the names of its own function; the
+// returned set holds the names of every stub.
 func stubParams(rrs []*resolvedRelo) (map[*resolvedRelo][]string, map[string]bool) {
 	params := make(map[*resolvedRelo][]string)
-	names := make(map[string]bool)
+	all := make(map[string]bool)
 	for _, rr := range rrs {
 		fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
 		if !ok {
 			continue
 		}
+		names := make(map[string]bool)
 		for _, fields := range []*ast.FieldList{fd.Type.TypeParams, fd.Type.Params, fd.Type.Results} {
-			if fields != nil {
-				for _, field := range fields.List {
-					for _, name := range field.Names {
-						names[name.Name] = true
+			for _, name := range fieldNames(fields) {
+				names[name] = true
+			}
+		}
+		if fd.Type.Params != nil {
+			for _, field := range fd.Type.Params.List {
+				for i := range max(1, len(field.Names)) {
+					name := "_"
+					if len(field.Names) != 0 {
+						name = field.Names[i].Name
 					}
+					if name == "_" {
+						name = fmt.Sprintf("p%d", len(params[rr]))
+						for names[name] {
+							name = "_" + name
+						}
+						names[name] = true
+					}
+					params[rr] = append(params[rr], name)
 				}
 			}
 		}
-	}
-	for _, rr := range rrs {
-		fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
-		if !ok || fd.Type.Params == nil {
-			continue
-		}
-		for _, field := range fd.Type.Params.List {
-			for i := range max(1, len(field.Names)) {
-				name := "_"
-				if len(field.Names) != 0 {
-					name = field.Names[i].Name
-				}
-				if name == "_" {
-					name = fmt.Sprintf("p%d", len(params[rr]))
-					for names[name] {
-						name = "_" + name
-					}
-					names[name] = true
-				}
-				params[rr] = append(params[rr], name)
-			}
+		for name := range names {
+			all[name] = true
 		}
 	}
-	return params, names
+	return params, all
 }
 
 func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet) string {
