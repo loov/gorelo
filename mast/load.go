@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
 
 	"github.com/loov/gorelo/internal/buildtags"
@@ -122,17 +123,9 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 			missed = append(missed, discoverMissedDirs(root, loadedDirs)...)
 		}
 		for _, dir := range missed {
-			modPath, modDir := readModulePath(dir)
-			if modDir == "" {
+			pkgPath := ImportPath(dir)
+			if pkgPath == "" {
 				continue
-			}
-			rel, err := filepath.Rel(modDir, dir)
-			if err != nil {
-				continue
-			}
-			pkgPath := modPath
-			if rel != "." {
-				pkgPath = modPath + "/" + filepath.ToSlash(rel)
 			}
 
 			name := discoverPkgName(dir)
@@ -1033,20 +1026,31 @@ func discoverPkgName(dir string) string {
 	return testPkg
 }
 
-// ReadModulePath reads the module path from the go.mod file in dir.
-// Returns "" if no go.mod exists or the module line cannot be parsed.
+// ReadModulePath returns the module path declared by the go.mod file in
+// dir, or "" if there is no go.mod or it declares no module.
 func ReadModulePath(dir string) string {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
 		return ""
 	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "module ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "module"))
-		}
+	return modfile.ModulePath(data)
+}
+
+// ImportPath returns the import path of the package in dir, derived
+// from the nearest go.mod at or above dir, or "" when there is none.
+func ImportPath(dir string) string {
+	f, modDir := findModule(dir)
+	if f == nil {
+		return ""
 	}
-	return ""
+	rel, err := filepath.Rel(modDir, dir)
+	if err != nil {
+		return ""
+	}
+	if rel == "." {
+		return f.Module.Mod.Path
+	}
+	return f.Module.Mod.Path + "/" + filepath.ToSlash(rel)
 }
 
 // isWithin reports whether path is dir or lies below it.
@@ -1055,21 +1059,27 @@ func isWithin(path, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// readModulePath reads the module path and directory from the go.mod file
-// in dir or any parent directory.
-func readModulePath(dir string) (modPath, modDir string) {
-	d := dir
-	for {
-		if mod := ReadModulePath(d); mod != "" {
-			return mod, d
+// findModule returns the parsed go.mod declaring a module in dir or the
+// nearest parent, and the directory holding it. The search stops at a
+// directory holding go.work, since a workspace does not reach into the
+// modules around it.
+func findModule(dir string) (*modfile.File, string) {
+	for d := dir; ; {
+		if data, err := os.ReadFile(filepath.Join(d, "go.mod")); err == nil {
+			f, err := modfile.ParseLax(filepath.Join(d, "go.mod"), data, nil)
+			if err == nil && f.Module != nil && f.Module.Mod.Path != "" {
+				return f, d
+			}
+		}
+		if _, err := os.Stat(filepath.Join(d, "go.work")); err == nil {
+			return nil, ""
 		}
 		parent := filepath.Dir(d)
 		if parent == d {
-			break
+			return nil, ""
 		}
 		d = parent
 	}
-	return "", ""
 }
 
 // collectTypeDeps recursively collects typed dependency packages from

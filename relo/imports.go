@@ -494,23 +494,5 @@ func walkRange(file *ast.File, fset *token.FileSet, start, end int, fn func(ast.
 
 // guessImportPath constructs an import path for a directory.
 func guessImportPath(dir string) string {
-	d := dir
-	for {
-		modPath := mast.ReadModulePath(d)
-		if modPath != "" {
-			rel, err := filepath.Rel(d, dir)
-			if err == nil {
-				if rel == "." {
-					return modPath
-				}
-				return modPath + "/" + filepath.ToSlash(rel)
-			}
-		}
-		parent := filepath.Dir(d)
-		if parent == d {
-			break
-		}
-		d = parent
-	}
-	return ""
+	return mast.ImportPath(dir)
 }
