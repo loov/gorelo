@@ -18,10 +18,18 @@ go install github.com/loov/gorelo@latest
 gorelo <command> [flags] [rule-or-file ...]
 ```
 
-| Command | Description                                            |
-|---------|--------------------------------------------------------|
-| `apply` | Apply rules from files and/or inline arguments         |
-| `check` | Print the plan without writing (dry-run of `apply`)    |
+| Command    | Description                                                  |
+|------------|--------------------------------------------------------------|
+| `apply`    | Apply rules from files and/or inline arguments               |
+| `check`    | Print the plan without writing (dry-run of `apply`)          |
+| `ls`       | List package-level declarations                              |
+| `refs`     | Show where declarations are referenced                       |
+| `deps`     | Show what declarations depend on                             |
+| `coverage` | Show which methods of a type each entry transitively reaches |
+| `grep`     | Find functions and methods whose source matches a glob       |
+| `cluster`  | Suggest declaration groupings within each package            |
+| `help`     | Print rule syntax and examples                               |
+| `skill`    | Print a guide to using gorelo, written for LLM agents        |
 
 Each positional argument is either a path to a `.rules` file or an
 inline rule string. An argument naming an existing file is loaded as a
@@ -214,7 +222,7 @@ makes the last dot before it end the package path:
 Directives start with `@` and configure processing behavior:
 
 ```
-@fmt goimports          # run formatter on modified files
+@fmt goimports -w       # run formatter on modified files
 @stubs=true             # generate //go:fix backward-compat stubs
 ```
 

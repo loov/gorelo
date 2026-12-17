@@ -15,7 +15,8 @@ in the module, across all build constraints.
 ## Workflow
 
 1. Explore: `gorelo ls`, `gorelo refs <name>`, `gorelo deps <name>`,
-   `gorelo coverage --for <type> <entries>`, `gorelo grep <pattern>`.
+   `gorelo coverage --for <type> <entries>`, `gorelo grep <pattern>`,
+   `gorelo cluster`.
 2. Preview: `gorelo check <rules>`.
 3. Apply: `gorelo apply <rules>` (`-v` to log every edit).
 4. Verify: `go build ./...` passes and `gorelo ls`/`refs` show the
@@ -27,11 +28,18 @@ in the module, across all build constraints.
 - `check [rule-or-file ...]` — dry-run.
 - `ls [specifier ...]` — list package-level declarations.
   Flags: `--json`, `--refs`, `--deps`, `--detail` (= `--refs --deps`).
-- `refs <specifier>` — references to a declaration. Flag: `--json`.
-- `deps <specifier>` — what a declaration depends on. Flag: `--json`.
+- `refs <specifier ...>` — references to each declaration. Flag: `--json`.
+- `deps <specifier ...>` — what each declaration or method depends on.
+  Methods are listed as `Type.Method`; a name that several packages
+  share gets its package path. Flag: `--json`.
 - `coverage --for <type> <entry ...>` — see "Coverage" below.
   Flags: `--json`, `--by-method`.
 - `grep <pattern> [specifier ...]` — see "Grep" below. Flag: `--json`.
+- `cluster [package ...]` — suggest groupings of the declarations in
+  each package (all packages by default; a package is a directory or an
+  import path, `/...` included). Flags: `--json`, `--rules` (print the
+  groupings as move rules), `--gamma` (default 1; higher gives more,
+  smaller clusters).
 - `help` — rule-syntax cheat sheet.
 - `skill` — this guide.
 
@@ -55,8 +63,9 @@ contains `->`, `<-`, `=`, `#`, or starts with `@`.
   `./yaml.v3` defines `Node.Kind`. `#` makes the last dot before it end
   the package path.
 
-Globs (`*`, `?`) are accepted in `coverage` entry specifiers, in the
-method part of `--for Type.Glob*`, and in `grep` patterns and specifiers.
+Globs (`*`, `?`) are accepted in `coverage` entry specifiers
+(including `Type.Method*`), in the method part of `--for Type.Glob*`,
+and in `grep` patterns and specifiers.
 Not accepted elsewhere.
 
 ## Rule syntax
@@ -136,7 +145,13 @@ The walk follows references to package-level functions and methods
 through declaration bodies — a function passed as a value counts as
 reached, not only calls. Dynamic dispatch is not resolved: a call
 through an interface reaches the interface method, not its concrete
-implementations.
+implementations. Initializers of package-level vars are not followed,
+so a method reached only through `var x = f()` does not count.
+
+An entry is a function or method name (`Test*`, `./pkg.Run`), a method
+on a type (`Server.Handle`, `Server.*`), or either behind a source glob
+(`*_test.go:Test*`). Entries with the same name in several packages are
+labeled with their package path.
 
 ## Grep
 
@@ -174,7 +189,8 @@ gorelo grep 'recover()' DB           # bare type name expands to DB.*
 
 ## JSON output
 
-`ls`, `refs`, `deps`, `coverage`, and `grep` accept `--json`. Schemas:
+`ls`, `refs`, `deps`, `coverage`, `grep`, and `cluster` accept
+`--json`. Schemas:
 
 - `ls`: `[{file, package, build_tag?, decls: [{name, kind, receiver?,
   line, end, lines, refs?, deps?}]}]`
@@ -184,6 +200,10 @@ gorelo grep 'recover()' DB           # bare type name expands to DB.*
 - `coverage`: `{type, package, filter?, methods: [...], entries: [...]}`
 - `grep`: `[{name, kind, receiver?, file, line, end, matches: [{line,
   text}]}]`
+- `cluster`: `[{package, total_declarations, total_dependencies,
+  modularity, gamma, clusters: [{id, cohesion, decls: [{name, kind,
+  file, line}]}], unclustered: [{name, kind, file, line}]}]` (one
+  object per package; cluster ids match the text and `--rules` output)
 
 ## Pitfalls
 
@@ -195,7 +215,9 @@ gorelo grep 'recover()' DB           # bare type name expands to DB.*
 - **File-move target must not exist.** To merge into an existing file,
   use per-declaration rules.
 - **Build tags are unified.** The same name in `_linux.go` and
-  `_windows.go` is one rename group; moves apply to every platform.
+  `_windows.go` is one rename group, so a rename covers every platform.
+  A move takes every build-tag copy unless a file source
+  (`server_linux.go:Server`) picks one.
 - **Default rule file.** `gorelo apply` with no args reads
   `gorelo.rules` from the working directory. Pass the file explicitly
   when scripting.
@@ -208,6 +230,6 @@ server/server.go <-
     Server
     newServer=New
 
-# detach and rename a method
-Server.cleanup=! -> shutdown.go
+# detach a method into a function named Shutdown, next to Server
+Server.cleanup=!Shutdown -> server/shutdown.go
 ```

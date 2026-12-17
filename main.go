@@ -150,13 +150,14 @@ func (c *cmdHelp) Execute(ctx context.Context) error {
 
 const helpText = `gorelo is a tool for refactoring Go codebases.
 It applies moves, renames and rewrites to every file that
-references the affected declarations. It tries to do the refactoring
-across taking into account build tags.
+references the affected declarations, across all build tags at once.
 
-Each positional argument is either a path to a .rules file or an
-inline rule string. Arguments containing rule syntax (arrows, =, #)
-are treated as inline rules; everything else is loaded as a file.
-With no arguments, gorelo.rules is loaded by default.
+Each positional argument to apply and check is either a path to a
+.rules file or an inline rule string. An argument naming an existing
+file is loaded as a file. Otherwise arguments containing rule syntax
+(->, <-, =, #) or starting with @ are treated as inline rules, and
+everything else is loaded as a file. With no arguments, gorelo.rules
+is loaded by default.
 
 Examples:
   gorelo apply                                    # apply gorelo.rules
@@ -194,6 +195,11 @@ Examples:
   gorelo grep 'a \|\| b'                # '\' makes '|', '*' or '?' literal
   gorelo grep 'panic(' ./pkg.*         # restrict the search to a package
   gorelo grep 'recover()' 'DB.*'       # restrict to methods of type DB
+
+  gorelo cluster               # suggest groupings for every package
+  gorelo cluster ./pkg         # one package (directory or import path)
+  gorelo cluster --gamma 2     # higher gamma, more and smaller clusters
+  gorelo cluster --rules ./pkg # print the groupings as move rules
 
 Rule syntax:
   Server -> server.go                  # move declaration to file (forward)
