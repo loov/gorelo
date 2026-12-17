@@ -12,9 +12,10 @@ import (
 )
 
 // FromRules converts parsed rules into Relo and FileMove instructions by
-// resolving each item's definition in the index. The dir parameter is joined
-// with rule destinations to produce absolute MoveTo paths; pass "." to use
-// destinations as-is.
+// resolving each item's definition in the index. Relative destinations and
+// file sources in the rules are joined with dir, so MoveTo and FileMove
+// paths are absolute when dir is; pass "." to keep them relative to the
+// working directory.
 func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileMove, error) {
 	var relos []Relo
 	var fileMoves []FileMove
@@ -94,8 +95,8 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				r.Remove = item.Remove
 
 			default:
-				id := ix.FindDef(item.Name, source)
-				if id == nil {
+				defs := ix.FindDefs(item.Name, source)
+				if len(defs) == 0 {
 					src := ""
 					if item.Source != "" {
 						src = " in " + item.Source
@@ -104,10 +105,10 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				}
 				// A bare name falls back to a method; moving one by it
 				// is too easy to do by accident.
-				if defs := ix.FindDefs(item.Name, source); rule.Dest != "" && defs[0].Recv != "" {
+				if rule.Dest != "" && defs[0].Recv != "" {
 					return nil, nil, fmt.Errorf("%q is a method; write %s.%s to move it", item.Name, defs[0].Recv, item.Name)
 				}
-				r.Ident = id
+				r.Ident = defs[0].Ident
 				r.Rename = item.Rename
 				r.Remove = item.Remove
 			}
