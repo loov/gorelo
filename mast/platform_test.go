@@ -246,10 +246,11 @@ func TestOrBuildTag(t *testing.T) {
 		t.Error("platform_unix.go not loaded")
 	}
 
-	grp := findFuncGroup(ix, "IsUnix", "platform_unix.go")
-	if grp == nil {
-		t.Fatal("IsUnix has no group")
-	}
+	checkLinkedAcrossPartitions(t, "IsUnix", map[string]string{
+		"unix.go":      "//go:build linux || darwin\n\npackage m\n\nfunc IsUnix() bool { return true }\n",
+		"use_linux.go": "package m\n\nvar _ = IsUnix()\n",
+		"use.go":       "package m\n\nvar _ = IsUnix\n",
+	})
 }
 
 func TestNegatedBuildTag(t *testing.T) {
@@ -272,10 +273,12 @@ func TestNegatedBuildTag(t *testing.T) {
 		t.Error("platform_notwindows.go not loaded")
 	}
 
-	grp := findFuncGroup(ix, "IsWindows", "platform_notwindows.go")
-	if grp == nil {
-		t.Fatal("IsWindows has no group")
-	}
+	checkLinkedAcrossPartitions(t, "IsWindows", map[string]string{
+		"notwindows.go":   "//go:build !windows\n\npackage m\n\nfunc IsWindows() bool { return false }\n",
+		"use_darwin.go":   "package m\n\nvar _ = IsWindows()\n",
+		"use_windows.go":  "package m\n\nfunc IsWindows() bool { return true }\n\nvar _ = IsWindows()\n",
+		"use_notlinux.go": "//go:build !linux\n\npackage m\n\nvar _ = IsWindows\n",
+	})
 }
 
 func TestCustomBuildTag(t *testing.T) {
@@ -298,16 +301,12 @@ func TestCustomBuildTag(t *testing.T) {
 		t.Error("custom_tag.go not loaded")
 	}
 
-	for _, name := range []string{"CustomFeature", "CustomGreeting"} {
-		idents := findIdentsInFile(ix, name, "custom_tag.go")
-		if len(idents) == 0 {
-			t.Errorf("no %s idents found", name)
-			continue
-		}
-		if ix.Group(idents[0]) == nil {
-			t.Errorf("%s has no group", name)
-		}
-	}
+	checkLinkedAcrossPartitions(t, "CustomFeature", map[string]string{
+		"custom.go":       "//go:build custom\n\npackage m\n\nvar CustomFeature = true\n",
+		"use_linux.go":    "//go:build custom\n\npackage m\n\nvar _ = CustomFeature\n",
+		"use_nocustom.go": "//go:build !custom\n\npackage m\n\nvar CustomFeature = false\n",
+		"use.go":          "package m\n\nvar _ = CustomFeature\n",
+	})
 }
 
 func TestBuildIgnoreFile(t *testing.T) {
@@ -330,14 +329,44 @@ func TestBuildIgnoreFile(t *testing.T) {
 		t.Error("ignored.go not loaded")
 	}
 
-	for _, name := range []string{"IgnoredVar", "IgnoredFunc"} {
-		idents := findIdentsInFile(ix, name, "ignored.go")
-		if len(idents) == 0 {
-			t.Errorf("no %s idents found in ignored.go", name)
+	checkLinkedAcrossPartitions(t, "IgnoredVar", map[string]string{
+		"ignored.go":        "//go:build ignore\n\npackage m\n\nvar IgnoredVar = 1\n",
+		"use_ignore.go":     "//go:build ignore && linux\n\npackage m\n\nvar _ = IgnoredVar\n",
+		"use_ignore_win.go": "//go:build ignore && windows\n\npackage m\n\nvar _ = IgnoredVar\n",
+	})
+}
+
+// checkLinkedAcrossPartitions loads files as a module, together with a
+// function F declared in both a linux and a windows file so the package
+// is checked in several passes, and checks that every ident named name
+// is in one group, which holds every definition of name.
+func checkLinkedAcrossPartitions(t *testing.T, name string, files map[string]string) {
+	t.Helper()
+	files["f_linux.go"] = "package m\n\nfunc F() {}\n"
+	files["f_windows.go"] = "package m\n\nfunc F() {}\n"
+	ix := loadModule(t, files)
+
+	var grp *mast.Group
+	n := 0
+	for file := range files {
+		if !strings.Contains(files[file], name) {
 			continue
 		}
-		if ix.Group(idents[0]) == nil {
-			t.Errorf("%s has no group", name)
+		for i, id := range identsIn(t, ix, "/"+file, name) {
+			g := ix.Group(id)
+			if g == nil {
+				t.Errorf("%s: %s ident %d is untracked", file, name, i)
+				continue
+			}
+			n++
+			if grp == nil {
+				grp = g
+			} else if g != grp {
+				t.Errorf("%s: %s ident %d is in another group", file, name, i)
+			}
 		}
+	}
+	if grp != nil && len(grp.Idents) != n {
+		t.Errorf("%s group has %d idents, want %d", name, len(grp.Idents), n)
 	}
 }
