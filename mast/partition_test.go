@@ -18,7 +18,11 @@ func parseFiles(t *testing.T, files ...string) []parsedFile {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, parsedFile{path: files[i], syntax: f, buildTag: buildTag(files[i], f)})
+		tag, err := buildTag(fset, files[i], f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, parsedFile{path: files[i], syntax: f, buildTag: tag})
 	}
 	return out
 }

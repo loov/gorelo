@@ -86,11 +86,12 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	for _, pkg := range initial {
 		reported := false
 		for _, e := range pkg.Errors {
-			// mast parses every file itself and reports syntax errors
-			// then, suppresses type errors (see the package doc), and
-			// loads the files the host build excludes.
+			// mast parses every file itself and reports syntax and
+			// //go:build errors then, suppresses type errors (see the
+			// package doc), and loads the files the host build excludes.
 			if e.Kind == packages.ParseError || e.Kind == packages.TypeError ||
-				strings.Contains(e.Msg, "build constraints exclude all Go files") {
+				strings.Contains(e.Msg, "build constraints exclude all Go files") ||
+				strings.Contains(e.Msg, "//go:build") {
 				continue
 			}
 			ix.Errors = append(ix.Errors, e)
@@ -205,11 +206,15 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 				continue
 			}
 		}
+		tag, err := buildTag(ix.Fset, path, f)
+		if err != nil {
+			errs = append(errs, err)
+		}
 		pf := parsedFile{
 			path:     path,
 			syntax:   f,
 			src:      src,
-			buildTag: buildTag(path, f),
+			buildTag: tag,
 		}
 		// Ignored helper files (e.g. a "package main" generator) can sit
 		// next to a library; they are not part of this package.
@@ -655,13 +660,18 @@ func isGoFileName(name string) bool {
 // BuildTag returns the build constraint of a file, or "". It
 // combines the filename constraint (*_linux.go, *_windows_amd64.go) with
 // the header's //go:build line, or its legacy // +build lines when there
-// is no //go:build line. Importing "C" also requires cgo.
+// is no //go:build line. Importing "C" also requires cgo. A malformed
+// //go:build line is left out.
 func BuildTag(path string, src []byte) string {
-	f, _ := parser.ParseFile(token.NewFileSet(), path, src, parser.ImportsOnly|parser.ParseComments)
-	return buildTag(path, f)
+	fset := token.NewFileSet()
+	f, _ := parser.ParseFile(fset, path, src, parser.ImportsOnly|parser.ParseComments)
+	tag, _ := buildTag(fset, path, f)
+	return tag
 }
 
-func buildTag(path string, f *ast.File) string {
+// buildTag is BuildTag for a parsed file. The error reports a header
+// that go/build rejects; the tag then leaves the header out.
+func buildTag(fset *token.FileSet, path string, f *ast.File) (string, error) {
 	// Files often repeat their name's constraint in the header; keep
 	// each conjunct once.
 	var terms []constraint.Expr
@@ -674,7 +684,8 @@ func buildTag(path string, f *ast.File) string {
 		}
 		terms = append(terms, e)
 	}
-	for _, e := range []constraint.Expr{filenameConstraint(filepath.Base(path)), headerConstraint(f)} {
+	header, err := headerConstraint(fset, f)
+	for _, e := range []constraint.Expr{filenameConstraint(filepath.Base(path)), header} {
 		if e != nil {
 			and(e)
 		}
@@ -688,7 +699,7 @@ func buildTag(path string, f *ast.File) string {
 		}
 	}
 	if len(terms) == 0 {
-		return ""
+		return "", err
 	}
 	// Keep GOOS first as in filenames, regardless of the header's order.
 	slices.SortFunc(terms, func(a, b constraint.Expr) int {
@@ -707,39 +718,73 @@ func buildTag(path string, f *ast.File) string {
 			expr = &constraint.AndExpr{X: expr, Y: term}
 		}
 	}
-	return expr.String()
+	return expr.String(), err
 }
 
-// headerConstraint returns the constraint in a file's header, or nil.
-func headerConstraint(f *ast.File) constraint.Expr {
-	// The header is every comment before the package clause, including
-	// /* */ blocks such as license headers.
+// headerConstraint returns the constraint in a file's header, or nil,
+// following go/build: the header is every comment before the package
+// clause, a //go:build line wins over // +build lines, and a // +build
+// line counts only when a blank line follows it before the first /* */
+// comment. A malformed or repeated //go:build line is an error, as in
+// go/build.
+func headerConstraint(fset *token.FileSet, f *ast.File) (constraint.Expr, error) {
 	if f == nil {
-		return nil
+		return nil, nil
 	}
-	var plusBuild constraint.Expr
+	line := func(pos token.Pos) int { return fset.Position(pos).Line }
+	var header []*ast.Comment
 	for _, cg := range f.Comments {
 		if cg.Pos() >= f.Package {
 			break
 		}
-		for _, c := range cg.List {
-			if constraint.IsGoBuild(c.Text) {
-				if e, err := constraint.Parse(c.Text); err == nil {
-					return e
-				}
+		header = append(header, cg.List...)
+	}
+
+	// Before the first /* */ comment every line is a // comment or
+	// blank; find the last blank one.
+	limit := line(f.Package)
+	slashed := map[int]bool{}
+	for _, c := range header {
+		if strings.HasPrefix(c.Text, "/*") {
+			limit = line(c.Pos())
+			break
+		}
+		slashed[line(c.Pos())] = true
+	}
+	lastBlank := 0
+	for l := limit - 1; l > 0; l-- {
+		if !slashed[l] {
+			lastBlank = l
+			break
+		}
+	}
+
+	var goBuild, plusBuild constraint.Expr
+	for _, c := range header {
+		switch {
+		case constraint.IsGoBuild(c.Text):
+			if goBuild != nil {
+				return nil, fmt.Errorf("%s: multiple //go:build comments", fset.Position(c.Pos()))
 			}
-			if constraint.IsPlusBuild(c.Text) {
-				if e, err := constraint.Parse(c.Text); err == nil {
-					if plusBuild == nil {
-						plusBuild = e
-					} else {
-						plusBuild = &constraint.AndExpr{X: plusBuild, Y: e}
-					}
+			e, err := constraint.Parse(c.Text)
+			if err != nil {
+				return nil, fmt.Errorf("%s: parsing //go:build line: %w", fset.Position(c.Pos()), err)
+			}
+			goBuild = e
+		case constraint.IsPlusBuild(c.Text) && line(c.Pos()) < lastBlank:
+			if e, err := constraint.Parse(c.Text); err == nil {
+				if plusBuild == nil {
+					plusBuild = e
+				} else {
+					plusBuild = &constraint.AndExpr{X: plusBuild, Y: e}
 				}
 			}
 		}
 	}
-	return plusBuild
+	if goBuild != nil {
+		return goBuild, nil
+	}
+	return plusBuild, nil
 }
 
 // filenameConstraint returns the constraint a file name implies, read
@@ -1120,11 +1165,12 @@ func discoverPkgName(dir string) string {
 		if err != nil {
 			continue
 		}
-		f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly|parser.ParseComments)
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, path, src, parser.PackageClauseOnly|parser.ParseComments)
 		if err != nil || f.Name == nil {
 			continue
 		}
-		if e := headerConstraint(f); e != nil && e.String() == "ignore" {
+		if e, _ := headerConstraint(fset, f); e != nil && e.String() == "ignore" {
 			continue
 		}
 		if strings.HasSuffix(name, "_test.go") {

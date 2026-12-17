@@ -296,3 +296,16 @@ func TestEmptyGoFileSkipped(t *testing.T) {
 		t.Errorf("Foreign = %d packages, want none", len(ix.Foreign))
 	}
 }
+
+// TestMalformedGoBuildReported verifies that a //go:build line go/build
+// rejects is reported rather than skipped.
+func TestMalformedGoBuildReported(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go": "package m\n",
+		"b.go": "//go:build linux &&\n\npackage m\n",
+	})
+	if len(ix.Errors) != 1 || !strings.Contains(ix.Errors[0].Error(), "b.go:1:1: parsing //go:build line") {
+		t.Errorf("Errors = %v, want one //go:build parse error", ix.Errors)
+	}
+}

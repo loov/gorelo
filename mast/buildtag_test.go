@@ -114,6 +114,36 @@ func TestExtractBuildTag(t *testing.T) {
 			want: "",
 		},
 		{
+			name: "plus build without blank line",
+			path: "foo.go",
+			src:  "// +build linux\npackage p\n",
+			want: "",
+		},
+		{
+			name: "plus build before block comment",
+			path: "foo.go",
+			src:  "// +build linux\n/* c */\n\npackage p\n",
+			want: "",
+		},
+		{
+			name: "plus build in later comment group",
+			path: "foo.go",
+			src:  "// Copyright\n\n// +build linux\n\n// Package p.\npackage p\n",
+			want: "linux",
+		},
+		{
+			name: "go:build wins over plus build",
+			path: "foo.go",
+			src:  "//go:build windows\n// +build linux\n\npackage p\n",
+			want: "windows",
+		},
+		{
+			name: "malformed go:build",
+			path: "foo.go",
+			src:  "//go:build linux &&\n\npackage p\n",
+			want: "",
+		},
+		{
 			name: "plain test file",
 			path: "foo_test.go",
 			src:  "package p\n",
