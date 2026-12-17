@@ -856,29 +856,45 @@ func partitionFiles(files []parsedFile) []fileSet {
 	}
 
 	// A selection inside another one adds nothing: the larger set checks
-	// the same files with more of their neighbours.
-	var sets []fileSet
+	// the same files with more of their neighbours, so it takes over the
+	// smaller one's configurations. The largest container is never
+	// inside another selection itself.
+	var kept []*selection
 	for _, s := range selections {
-		subsumed := slices.ContainsFunc(selections, func(o *selection) bool {
-			return len(o.tags) > len(s.tags) && isSubset(s.tags, o.tags)
-		})
-		if !subsumed {
-			set := withTags(s.tags)
-			set.cfgs = s.cfgs
-			sets = append(sets, set)
+		var container *selection
+		for _, o := range selections {
+			if len(o.tags) > len(s.tags) && isSubset(s.tags, o.tags) && (container == nil || len(o.tags) > len(container.tags)) {
+				container = o
+			}
+		}
+		if container != nil {
+			container.cfgs = append(container.cfgs, s.cfgs...)
+		} else {
+			kept = append(kept, s)
 		}
 	}
-	// A constraint no configuration satisfies is still checked.
+	var sets []fileSet
+	for _, s := range kept {
+		set := withTags(s.tags)
+		set.cfgs = s.cfgs
+		sets = append(sets, set)
+	}
+	// A constraint no configuration satisfies is still checked, for no
+	// configuration.
 	for i, ok := range selected {
 		if !ok {
-			sets = append(sets, withTags([]int{i}))
+			set := withTags([]int{i})
+			set.cfgs = []*buildConfig{}
+			sets = append(sets, set)
 		}
 	}
 	return sets
 }
 
 // fileSet is a set of files type-checked together, and the build
-// configurations that select exactly these files; nil cfgs means all.
+// configurations it stands for: those selecting exactly these files or a
+// subset of them. Nil cfgs means all configurations, and an empty
+// non-nil slice none.
 type fileSet struct {
 	files []parsedFile
 	cfgs  []*buildConfig
