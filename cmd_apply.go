@@ -107,12 +107,13 @@ type reloOptions struct {
 
 func runRelo(ctx context.Context, opts reloOptions) error {
 	var merged rules.File
+	stdout, stderr := clingy.Stdout(ctx), clingy.Stderr(ctx)
 
 	for _, rulesPath := range opts.ruleFiles {
 		data, err := os.ReadFile(rulesPath)
 		if err != nil {
 			if opts.defaultFiles && os.IsNotExist(err) {
-				continue
+				return fmt.Errorf("%s not found; pass rules or a rules file", rulesPath)
 			}
 			return err
 		}
@@ -177,16 +178,16 @@ func runRelo(ctx context.Context, opts reloOptions) error {
 
 	// Print warnings to stderr (always).
 	for _, w := range plan.Warnings {
-		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 
 	// Dry run or verbose: print plan summary.
 	if opts.dryRun || opts.verbose {
 		// check prints the plan as its output; apply -v reports it on
 		// stderr next to the writes.
-		w := os.Stdout
+		w := stdout
 		if !opts.dryRun {
-			w = os.Stderr
+			w = stderr
 		}
 		printDeclSummary(w, ix, relos, fileMoves, absDir)
 		fmt.Fprintln(w)
@@ -221,7 +222,7 @@ func runRelo(ctx context.Context, opts reloOptions) error {
 			}
 		}
 		if len(paths) > 0 {
-			if err := runFormatter(fmtCmd, paths); err != nil {
+			if err := runFormatter(fmtCmd, paths, stdout, stderr); err != nil {
 				return fmt.Errorf("edits were written, but formatter %q failed: %w", fmtCmd, err)
 			}
 		}
@@ -245,7 +246,7 @@ func syntaxErrorFiles(ix *mast.Index) map[string]bool {
 }
 
 // runFormatter splits the command string and runs it with the given file paths appended.
-func runFormatter(cmdStr string, paths []string) error {
+func runFormatter(cmdStr string, paths []string, stdout, stderr io.Writer) error {
 	parts := strings.Fields(cmdStr)
 	if len(parts) == 0 {
 		return nil
@@ -254,8 +255,8 @@ func runFormatter(cmdStr string, paths []string) error {
 	args = append(args, parts[1:]...)
 	args = append(args, paths...)
 	cmd := exec.Command(parts[0], args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	return cmd.Run()
 }
 

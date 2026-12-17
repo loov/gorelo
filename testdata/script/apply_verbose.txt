@@ -1,0 +1,22 @@
+# Without arguments and without gorelo.rules, apply says what is missing.
+! exec gorelo apply
+stderr 'gorelo\.rules not found'
+
+# apply -v reports the plan on stderr and keeps stdout empty.
+exec gorelo apply -v 'Helper=Assist'
+! stdout .
+stderr 'rename +func +Helper -> Assist'
+stderr 'modify +a\.go'
+
+# check prints the plan on stdout.
+exec gorelo check 'Assist=Helper'
+stdout 'rename +func +Assist -> Helper'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+func Helper() {}
