@@ -1,0 +1,42 @@
+# Detaching to an unexported name is fine when the only caller moves into
+# the same package.
+
+Widget#Use=!use -> target/use.go
+src/caller.go:Run -> target/use.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/src/widget.go --
+package src
+
+type Widget struct{}
+
+func (w *Widget) Use() error {
+	return nil
+}
+-- input/src/caller.go --
+package src
+
+func Run(w *Widget) error {
+	return w.Use()
+}
+-- golden/src/widget.go --
+package src
+
+type Widget struct{}
+-- golden/target/use.go --
+package target
+
+import (
+	"example.com/test/src"
+)
+
+func Run(w *src.Widget) error {
+	return use(w)
+}
+
+func use(w *src.Widget) error {
+	return nil
+}

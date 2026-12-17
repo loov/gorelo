@@ -2,6 +2,7 @@ package relo
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"path/filepath"
 
@@ -27,17 +28,16 @@ import (
 
 // checkUnexportedCrossPkg rejects cross-package moves of unexported
 // declarations that have references outside the move set. A reference
-// inside a file that is being file-moved to the same destination
-// directory travels along with the def and does not count as external.
+// inside a declaration that moves to the same destination directory,
+// including the moved declaration itself, travels along with the def
+// and does not count as external. Whole-file moves expand into such
+// per-declaration relos, so their files need no separate handling.
 //
 // Post-resolution because the decision depends on the full resolved
-// set plus the file-move plan (fmInfos): a per-relo check cannot see
-// which other files are riding along to the same directory.
-func checkUnexportedCrossPkg(resolved []*resolvedRelo, fmInfos []*fileMoveInfo) error {
-	fileMoveTargetDir := make(map[string]string, len(fmInfos))
-	for _, info := range fmInfos {
-		fileMoveTargetDir[info.move.From] = filepath.Dir(info.move.To)
-	}
+// set: a per-relo check cannot see which other declarations are
+// riding along to the same directory.
+func checkUnexportedCrossPkg(resolved []*resolvedRelo, _ []*fileMoveInfo) error {
+	byDef := relosByDefIdent(resolved)
 	for _, rr := range resolved {
 		// Synthesized relos (auto-added methods for a moving type)
 		// are handled by synthesize(): unexported methods that are
@@ -53,10 +53,17 @@ func checkUnexportedCrossPkg(resolved []*resolvedRelo, fmInfos []*fileMoveInfo) 
 		if token.IsExported(rr.TargetName) {
 			continue
 		}
-		if !hasExternalUses(rr.Group, finalDir(rr), fileMoveTargetDir) {
-			continue
+		for _, id := range rr.Group.Idents {
+			if id.Kind != mast.IdentUse || id.File == nil {
+				continue
+			}
+			// Code that stays behind is in another package than the
+			// destination, so only code moving there can use the name.
+			if dir, moves := useFinalDir(byDef, id); moves && (dir == "" || dir == finalDir(rr)) {
+				continue
+			}
+			return fmt.Errorf("unexported name %q cannot be moved cross-package without a rename to an exported name", rr.Group.Name)
 		}
-		return fmt.Errorf("unexported name %q cannot be moved cross-package without a rename to an exported name", rr.Group.Name)
 	}
 	return nil
 }
@@ -67,14 +74,33 @@ func checkUnexportedCrossPkg(resolved []*resolvedRelo, fmInfos []*fileMoveInfo) 
 // function it becomes, or the method a function becomes, is not when
 // its name is unexported.
 func checkUnexportedDetach(resolved []*resolvedRelo, ix *mast.Index) error {
+	byDef := relosByDefIdent(resolved)
+	var pkgByDir map[string]*mast.Package
 	for _, rr := range resolved {
 		if (!rr.Relo.Detach && rr.Relo.MethodOf == "") || token.IsExported(rr.TargetName) {
 			continue
 		}
-		pkgPath := finalImportPath(rr)
+		dir := finalDir(rr)
 		for _, id := range rr.Group.Idents {
-			if id.Kind != mast.IdentUse || id.File == nil || id.File.Pkg == nil || id.File.Pkg.Path == pkgPath {
+			if id.Kind != mast.IdentUse || id.File == nil || id.File.Pkg == nil {
 				continue
+			}
+			useDir, moves := useFinalDir(byDef, id)
+			if moves && useDir == "" {
+				continue
+			}
+			if useDir == dir {
+				if moves {
+					continue
+				}
+				if pkgByDir == nil {
+					pkgByDir = buildPkgByDir(ix)
+				}
+				// An external test or ignored file shares the directory
+				// but not the package.
+				if pkg := pkgByDir[dir]; pkg != nil && pkg.Name == id.File.Syntax.Name.Name {
+					continue
+				}
 			}
 			verb := "detach"
 			if !rr.Relo.Detach {
@@ -83,6 +109,55 @@ func checkUnexportedDetach(resolved []*resolvedRelo, ix *mast.Index) error {
 			return fmt.Errorf("cannot %s %q as unexported %q: it is used from another package at %v",
 				verb, rr.Group.Name, rr.TargetName, ix.Fset.Position(id.Ident.Pos()))
 		}
+	}
+	return nil
+}
+
+// relosByDefIdent indexes resolved relos by the ident of the definition
+// they relocate.
+func relosByDefIdent(resolved []*resolvedRelo) map[*ast.Ident]*resolvedRelo {
+	m := make(map[*ast.Ident]*resolvedRelo, len(resolved))
+	for _, rr := range resolved {
+		if rr.DefIdent != nil {
+			m[rr.DefIdent.Ident] = rr
+		}
+	}
+	return m
+}
+
+// useFinalDir returns the directory the code holding use id lives in
+// after the run, and whether the run moves that code. The code is the
+// top-level function, or the spec of a declaration group, around id.
+// The directory is "" when the run removes the code.
+func useFinalDir(byDef map[*ast.Ident]*resolvedRelo, id *mast.Ident) (string, bool) {
+	for _, def := range enclosingDefIdents(id.File.Syntax, id.Ident.Pos()) {
+		if rr := byDef[def]; rr != nil {
+			if isRemoval(rr) {
+				return "", true
+			}
+			return rr.TargetDir, rr.isCrossFileMove()
+		}
+	}
+	return filepath.Dir(id.File.Path), false
+}
+
+// enclosingDefIdents returns the names declared by the top-level
+// function, or the spec of a declaration group, that contains pos.
+func enclosingDefIdents(file *ast.File, pos token.Pos) []*ast.Ident {
+	for _, decl := range file.Decls {
+		if pos < decl.Pos() || pos >= decl.End() {
+			continue
+		}
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok {
+			return topLevelDefIdents(decl)
+		}
+		for _, spec := range gd.Specs {
+			if pos >= spec.Pos() && pos < spec.End() {
+				return topLevelDefIdents(&ast.GenDecl{Tok: gd.Tok, Specs: []ast.Spec{spec}})
+			}
+		}
+		return nil
 	}
 	return nil
 }

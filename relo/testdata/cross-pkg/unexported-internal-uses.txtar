@@ -1,0 +1,54 @@
+# Unexported declarations may move cross-package when every use moves
+# with them: recursion, calls between moved declarations, a receiver of
+# a method that follows its type, and a self-referencing type.
+
+src/a.go:fib a b t list -> dst/d.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/src/a.go --
+package src
+
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+func a() int { return b() }
+
+func b() int { return 1 }
+
+type t struct{}
+
+func (x *t) M() {}
+
+type list struct{ next *list }
+
+func Keep() int { return 0 }
+-- golden/dst/d.go --
+package dst
+
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+func a() int { return b() }
+
+func b() int { return 1 }
+
+type t struct{}
+
+func (x *t) M() {}
+
+type list struct{ next *list }
+-- golden/src/a.go --
+package src
+
+func Keep() int { return 0 }
