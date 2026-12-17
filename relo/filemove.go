@@ -263,13 +263,25 @@ func emitFileMoveEdits(cc *compileCtx) {
 // target directory. If the target is in the same directory as the
 // source, the source's package name is used. Otherwise, existing
 // packages in the target directory take precedence; the directory
-// basename is the final fallback.
+// basename is the final fallback. An external test file stays an
+// external test of its new package.
 func fileMovePackageName(cc *compileCtx, targetDir string, srcFile *mast.File) string {
+	name := srcFile.Syntax.Name.Name
 	if targetDir == filepath.Dir(srcFile.Path) {
-		return srcFile.Syntax.Name.Name
+		return name
+	}
+	suffix := ""
+	if isExternalTestPackage(name) {
+		suffix = "_test"
 	}
 	if pkg := cc.cachedPkgForDir(targetDir); pkg != nil {
-		return pkg.Name
+		return pkg.Name + suffix
 	}
-	return guessPackageName(targetDir)
+	return guessPackageName(targetDir) + suffix
+}
+
+// isExternalTestPackage reports whether name is the package clause of
+// an external test file.
+func isExternalTestPackage(name string) bool {
+	return strings.HasSuffix(name, "_test")
 }

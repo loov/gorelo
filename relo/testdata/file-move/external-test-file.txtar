@@ -1,0 +1,37 @@
+# Move an external test file (package a_test) to another package's
+# directory. It stays an external test of its new package.
+
+a/foo_test.go -> b/foo_test.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func A() string { return "a" }
+-- input/a/foo_test.go --
+package a_test
+
+import "testing"
+
+func TestFoo(t *testing.T) {}
+-- input/b/b.go --
+package b
+
+func B() string { return "b" }
+-- golden/a/a.go --
+package a
+
+func A() string { return "a" }
+-- golden/b/b.go --
+package b
+
+func B() string { return "b" }
+-- golden/b/foo_test.go --
+package b_test
+
+import "testing"
+
+func TestFoo(t *testing.T) {}
