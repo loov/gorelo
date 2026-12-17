@@ -21,21 +21,21 @@ app/
 package app
 
 type serverOptions struct {
-    addr    string
-    maxConn int
+	addr    string
+	maxConn int
 }
 
 type Server struct {
-    opts serverOptions
-    db   *DB
+	opts serverOptions
+	db   *DB
 }
 
 func newServer(opts serverOptions, db *DB) *Server {
-    return &Server{opts: opts, db: db}
+	return &Server{opts: opts, db: db}
 }
 
 func (s *Server) handleRequest() error {
-    return s.db.queryRow()
+	return s.db.queryRow()
 }
 ```
 
@@ -44,24 +44,24 @@ func (s *Server) handleRequest() error {
 package app
 
 type dbOptions struct {
-    dsn     string
-    maxIdle int
+	dsn     string
+	maxIdle int
 }
 
 type DB struct {
-    opts dbOptions
+	opts dbOptions
 }
 
 func newDB(opts dbOptions) *DB {
-    return &DB{opts: opts}
+	return &DB{opts: opts}
 }
 
 func (d *DB) queryRow() error {
-    return nil
+	return nil
 }
 
 func (d *DB) runMigrations() error {
-    return nil
+	return nil
 }
 ```
 
@@ -70,21 +70,35 @@ func (d *DB) runMigrations() error {
 package app
 
 type serviceOptions struct {
-    workers int
-    retries int
+	workers int
+	retries int
 }
 
 type Service struct {
-    opts   serviceOptions
-    server *Server
+	opts   serviceOptions
+	server *Server
 }
 
 func newService(opts serviceOptions, server *Server) *Service {
-    return &Service{opts: opts, server: server}
+	return &Service{opts: opts, server: server}
 }
 
 func (s *Service) processJob() error {
-    return s.server.handleRequest()
+	return s.server.handleRequest()
+}
+```
+
+```go
+// app/main.go
+package app
+
+func Run() error {
+	d := newDB(dbOptions{})
+	if err := d.runMigrations(); err != nil {
+		return err
+	}
+	s := newService(serviceOptions{}, newServer(serverOptions{}, d))
+	return s.processJob()
 }
 ```
 
@@ -104,14 +118,14 @@ server/server.go <-
     serverOptions=Options
     newServer=New
 
-# Server methods follow automatically.
-# handleRequest is private and used only internally,
-# but it calls db.queryRow across the new package boundary,
-# so it needs to be exported too.
+# Server methods follow automatically. Service calls handleRequest,
+# and handleRequest reads s.db and calls queryRow, so after the split
+# these cross package boundaries and must be exported.
 
 server/server.go <-
     Server.handleRequest=HandleRequest
     Server.opts=Opts
+    Server.db=DB
 
 # --- db package ---
 
@@ -165,28 +179,36 @@ app/
     main.go         — updated imports and references
 ```
 
+This is the output of `gorelo apply gorelo.rules` on the code above.
+The fields of the `Options` types stay unexported because no rule
+renames them. `server.go` and `service.go` import `app/db` and
+`app/server` as `appdb` and `appserver`, because the parameters named
+`db` and `server` would otherwise shadow the package names.
+
 ```go
 // app/server/server.go
 package server
 
-import "app/db"
+import (
+	appdb "app/db"
+)
 
 type Options struct {
-    Addr    string
-    MaxConn int
+	addr    string
+	maxConn int
 }
 
 type Server struct {
-    Opts *Options
-    DB   *db.DB
+	Opts Options
+	DB   *appdb.DB
 }
 
-func New(opts Options, d *db.DB) *Server {
-    return &Server{Opts: opts, DB: d}
+func New(opts Options, db *appdb.DB) *Server {
+	return &Server{Opts: opts, DB: db}
 }
 
 func (s *Server) HandleRequest() error {
-    return s.DB.QueryRow()
+	return s.DB.QueryRow()
 }
 ```
 
@@ -195,24 +217,24 @@ func (s *Server) HandleRequest() error {
 package db
 
 type Options struct {
-    DSN     string
-    MaxIdle int
+	dsn     string
+	maxIdle int
 }
 
 type DB struct {
-    Opts Options
+	Opts Options
 }
 
 func New(opts Options) *DB {
-    return &DB{Opts: opts}
+	return &DB{Opts: opts}
 }
 
 func (d *DB) QueryRow() error {
-    return nil
+	return nil
 }
 
 func (d *DB) RunMigrations() error {
-    return nil
+	return nil
 }
 ```
 
@@ -220,24 +242,46 @@ func (d *DB) RunMigrations() error {
 // app/service/service.go
 package service
 
-import "app/server"
+import (
+	appserver "app/server"
+)
 
 type Options struct {
-    Workers int
-    Retries int
+	workers int
+	retries int
 }
 
 type Service struct {
-    Opts   Options
-    Server *server.Server
+	Opts   Options
+	Server *appserver.Server
 }
 
-func New(opts Options, srv *server.Server) *Service {
-    return &Service{Opts: opts, Server: srv}
+func New(opts Options, server *appserver.Server) *Service {
+	return &Service{Opts: opts, Server: server}
 }
 
 func (s *Service) ProcessJob() error {
-    return s.Server.HandleRequest()
+	return s.Server.HandleRequest()
+}
+```
+
+```go
+// app/main.go
+package app
+
+import (
+	"app/db"
+	"app/server"
+	"app/service"
+)
+
+func Run() error {
+	d := db.New(db.Options{})
+	if err := d.RunMigrations(); err != nil {
+		return err
+	}
+	s := service.New(service.Options{}, server.New(server.Options{}, d))
+	return s.ProcessJob()
 }
 ```
 
@@ -247,10 +291,11 @@ automatically updated to use the new package paths and exported names.
 ## Generating backward-compatibility stubs
 
 If you want to keep the old `app.Server` etc. working during a transition
-period, add `--stubs`:
+period, add the `@stubs` directive, either as a line in `gorelo.rules` or
+as an argument:
 
 ```bash
-gorelo apply --stubs -f gorelo.rules
+gorelo apply @stubs gorelo.rules
 ```
 
 This generates `//go:fix` type aliases and wrapper functions in the original
