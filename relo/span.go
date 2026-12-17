@@ -58,7 +58,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 	// First pass: cache enclosing decl on every resolvedRelo so that
 	// checkConstBlock and downstream phases can use rr.Decl directly.
 	for _, rr := range resolved {
-		if rr.File == nil || rr.Group.Kind == mast.ObjectField {
+		if rr.File == nil || rr.Group.Kind == mast.ObjectField || isInterfaceMethod(rr.Group, rr.DefIdent) {
 			continue
 		}
 		rr.Decl = findEnclosingDecl(rr.File.Syntax, rr.DefIdent.Ident)
@@ -68,7 +68,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 	checkedBlocks := make(map[ast.Decl]bool)
 
 	for _, rr := range resolved {
-		if rr.File == nil || rr.Group.Kind == mast.ObjectField {
+		if rr.File == nil || rr.Group.Kind == mast.ObjectField || isInterfaceMethod(rr.Group, rr.DefIdent) {
 			continue
 		}
 

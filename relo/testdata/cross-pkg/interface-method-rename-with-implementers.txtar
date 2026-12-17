@@ -4,10 +4,6 @@
 ./a.Namer.Name=Title
 ./b.X.Name=Title
 
-# computeSpans finds no top-level declaration for an interface method
-# and warns; the rename itself is unaffected.
-@warn cannot find declaration for "Name"
-
 -- input/go.mod --
 module example.com/test
 

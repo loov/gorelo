@@ -4,9 +4,6 @@
 a.go -> b.go
 I#M=N
 
-# computeSpans still looks for a top-level declaration of M.
-@warn cannot find declaration for "M"
-
 -- input/go.mod --
 module example.com/pkg
 
