@@ -28,6 +28,14 @@ func TestGuessImportLocalName(t *testing.T) {
 		{"github.com/foo/go_bar", "bar"},           // go_ prefix stripped
 		{"github.com/foo/my-lib", "mylib"},         // dash removed
 		{"github.com/foo/my.lib", "mylib"},         // dot removed
+		{"example.com/m/lru-cache", "lrucache"},
+		{"gopkg.in/yaml.v3", "yamlv3"},
+		{"example.com/v8go", "v8go"},    // not a major version
+		{"example.com/v4l2", "v4l2"},    // not a major version
+		{"example.com/3d", "pkg3d"},     // starts with a digit
+		{"example.com/go-", "pkggo"},    // trims to a keyword
+		{"example.com/type", "pkgtype"}, // keyword
+		{"", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

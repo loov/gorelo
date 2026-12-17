@@ -446,22 +446,42 @@ func packageLocalName(ix *mast.Index, dir string) string {
 }
 
 // guessImportLocalName derives the package name from an import path.
+// The result is always a valid identifier, except for an empty path,
+// which gives "".
 func guessImportLocalName(impPath string) string {
+	if impPath == "" {
+		return ""
+	}
 	base := path.Base(impPath)
-	if len(base) >= 2 && base[0] == 'v' && base[1] >= '0' && base[1] <= '9' {
+	if isMajorVersion(base) {
 		parent := path.Base(path.Dir(impPath))
 		if parent != "." && parent != "/" {
 			base = parent
 		}
 	}
-	base = strings.TrimPrefix(base, "go-")
-	base = strings.TrimPrefix(base, "go_")
-	base = strings.ReplaceAll(base, "-", "")
-	base = strings.ReplaceAll(base, ".", "")
-	if base == "" {
-		return path.Base(impPath)
+	if trimmed := strings.TrimPrefix(strings.TrimPrefix(base, "go-"), "go_"); trimmed != "" {
+		base = trimmed
 	}
-	return base
+	name := identChars(base)
+	if !validIdent(name) {
+		// A name that starts with a digit, is a keyword or is empty.
+		name = "pkg" + name
+	}
+	return name
+}
+
+// isMajorVersion reports whether elem is a major version suffix such
+// as v2.
+func isMajorVersion(elem string) bool {
+	if len(elem) < 2 || elem[0] != 'v' {
+		return false
+	}
+	for _, c := range elem[1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // parentPrefixedName builds an alias from the parent directory of
