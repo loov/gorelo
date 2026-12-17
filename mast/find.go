@@ -3,6 +3,7 @@ package mast
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -120,7 +121,8 @@ func first(defs []Def) *ast.Ident {
 //
 // The type may be a named type (type T struct{...} or type T interface{...})
 // or an anonymous struct used as the type or value of a variable declaration
-// (var V struct{...} or var V = struct{...}{}).
+// (var V struct{...}, var V *struct{...}, var V = struct{...}{} or
+// var V = &struct{...}{}). An alias type A = T is not followed: name T.
 //
 // fieldPath may be a dotted path to reach fields in nested anonymous structs.
 // For example, "TLS.CertFile" first finds the field TLS, then looks for
@@ -164,19 +166,27 @@ func (ix *Index) FindFieldDefs(typeName, fieldPath, source string) []Def {
 							fields.add(ix, Def{Ident: id, File: file})
 						}
 					case *ast.ValueSpec:
-						if !valueSpecHasName(s, typeName) {
+						i := slices.IndexFunc(s.Names, func(id *ast.Ident) bool { return id.Name == typeName })
+						if i < 0 {
 							continue
 						}
-						// Check explicit type: var V struct{...}
-						if id := ix.findFieldByPath(s.Type, fieldPath); id != nil {
+						// Check explicit type: var V struct{...} or *struct{...}
+						typ := s.Type
+						if star, ok := typ.(*ast.StarExpr); ok {
+							typ = star.X
+						}
+						if id := ix.findFieldByPath(typ, fieldPath); id != nil {
 							fields.add(ix, Def{Ident: id, File: file})
 						}
-						// Check composite literal: var V = struct{...}{...}
-						for _, val := range s.Values {
-							cl, ok := val.(*ast.CompositeLit)
-							if !ok {
-								continue
-							}
+						// Check composite literal: var V = struct{...}{...} or &struct{...}{...}
+						if i >= len(s.Values) {
+							continue
+						}
+						val := s.Values[i]
+						if u, ok := val.(*ast.UnaryExpr); ok && u.Op == token.AND {
+							val = u.X
+						}
+						if cl, ok := val.(*ast.CompositeLit); ok {
 							if id := ix.findFieldByPath(cl.Type, fieldPath); id != nil {
 								fields.add(ix, Def{Ident: id, File: file})
 							}
@@ -222,8 +232,14 @@ func ReceiverTypeName(recv *ast.FieldList) string {
 		return ""
 	}
 	t := recv.List[0].Type
-	if star, ok := t.(*ast.StarExpr); ok {
-		t = star.X
+	for {
+		if p, ok := t.(*ast.ParenExpr); ok {
+			t = p.X
+		} else if star, ok := t.(*ast.StarExpr); ok {
+			t = star.X
+		} else {
+			break
+		}
 	}
 	if ident, ok := t.(*ast.Ident); ok {
 		return ident.Name
@@ -341,16 +357,6 @@ func fileMatchesSource(filePath, source string) bool {
 		return true
 	}
 	return strings.HasSuffix(filePath, string(filepath.Separator)+suffix)
-}
-
-// valueSpecHasName reports whether the ValueSpec declares a name matching target.
-func valueSpecHasName(s *ast.ValueSpec, target string) bool {
-	for _, id := range s.Names {
-		if id.Name == target {
-			return true
-		}
-	}
-	return false
 }
 
 // FindLocalDefs returns the defining idents of the parameters, results,

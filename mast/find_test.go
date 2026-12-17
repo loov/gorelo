@@ -434,3 +434,35 @@ type Server struct {
 		}
 	}
 }
+
+// TestFindFieldDefs covers several results, values matched by index,
+// pointer types and values, and parenthesized receivers.
+func TestFindFieldDefs(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go": `package a
+
+type T struct{ X int }
+
+func (p (*T)) M() {}
+
+var A, B = struct{ X int }{}, struct{ X int }{}
+
+var P *struct{ Y int }
+
+var Q = &struct{ Z int }{}
+`,
+		"b/b.go": "package b\n\ntype T struct{ X int }\n",
+	})
+	if got := len(ix.FindFieldDefs("T", "X", "")); got != 2 {
+		t.Errorf("FindFieldDefs(T, X) = %d results, want 2", got)
+	}
+	if got := len(ix.FindFieldDefs("A", "X", "")); got != 1 {
+		t.Errorf("FindFieldDefs(A, X) = %d results, want 1", got)
+	}
+	for _, tt := range []struct{ typ, field string }{{"P", "Y"}, {"Q", "Z"}, {"T", "M"}} {
+		if ix.FindFieldDef(tt.typ, tt.field, "") == nil {
+			t.Errorf("FindFieldDef(%s, %s) = nil", tt.typ, tt.field)
+		}
+	}
+}
