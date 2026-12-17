@@ -921,7 +921,7 @@ func isSubset(a, b []int) bool {
 }
 
 // hasConflictingDefinitions checks if different tag groups define the same
-// top-level names.
+// top-level names, other than init and _, which may repeat.
 func hasConflictingDefinitions(tagGroups map[string][]parsedFile, tagOrder []string) bool {
 	type nameSet = map[string]bool
 	groupNames := map[string]nameSet{}
@@ -932,7 +932,8 @@ func hasConflictingDefinitions(tagGroups map[string][]parsedFile, tagOrder []str
 			for _, decl := range f.syntax.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
-					if d.Recv == nil {
+					// init may be declared any number of times.
+					if d.Recv == nil && d.Name.Name != "init" {
 						names[d.Name.Name] = true
 					}
 				case *ast.GenDecl:
@@ -952,6 +953,9 @@ func hasConflictingDefinitions(tagGroups map[string][]parsedFile, tagOrder []str
 		groupNames[tag] = names
 	}
 
+	for _, names := range groupNames {
+		delete(names, "_")
+	}
 	for i := range tagOrder {
 		for j := i + 1; j < len(tagOrder); j++ {
 			a, b := groupNames[tagOrder[i]], groupNames[tagOrder[j]]
