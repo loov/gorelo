@@ -1,0 +1,31 @@
+# A use of an inner local with the new name is not captured by the
+# renamed local, since the inner declaration shadows it.
+
+F.w=v
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func F(xs []int) int {
+	w := 0
+	for _, x := range xs {
+		v := x
+		_ = v
+	}
+	return w
+}
+-- golden/a.go --
+package pkg
+
+func F(xs []int) int {
+	v := 0
+	for _, x := range xs {
+		v := x
+		_ = v
+	}
+	return v
+}

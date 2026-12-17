@@ -146,6 +146,13 @@ func capturedRef(cc *compileCtx, file *ast.File, grp *mast.Group, name string, s
 			if g == grp {
 				return true
 			}
+			// A local declared inside the scope shadows the renamed one
+			// wherever its own uses are.
+			if g != nil && isLocalGroup(g) {
+				if p := g.DefIdent().Ident.Pos(); scope.start <= p && p < scope.end {
+					return true
+				}
+			}
 			if g != nil {
 				if g.FindIdent(n, mast.IdentDef) != nil {
 					return true
