@@ -1,0 +1,19 @@
+# Clusters whose main types differ only in case get distinct files.
+exec gorelo cluster --rules
+stdout -count=1 '^store\.go <-$'
+stdout -count=1 '^store_2\.go <-$'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+
+type Store struct{ items map[string]Item }
+
+type Item struct{ v int }
+
+type store struct{ entries []entry }
+
+type entry struct{ v int }

@@ -572,6 +572,7 @@ func (c *cmdCluster) jsonResult(pkg *mast.Package, g *cluster.Graph, stats []clu
 // qualifier.
 func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat) error {
 	clusterNum := 0
+	used := make(map[string]bool)
 	for _, st := range stats {
 		if st.Size < 2 {
 			continue
@@ -590,7 +591,12 @@ func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, quali
 			}
 		}
 		name, _, _ := strings.Cut(main.label, ".")
-		targetFile := path.Join(path.Dir(main.file), strings.ToLower(name)+".go")
+		base := strings.ToLower(name)
+		targetFile := path.Join(path.Dir(main.file), base+".go")
+		if used[targetFile] { // Store and store lower to the same name
+			targetFile = path.Join(path.Dir(main.file), base+"_"+strconv.Itoa(clusterNum)+".go")
+		}
+		used[targetFile] = true
 
 		fmt.Fprintf(w, "# Cluster %d (cohesion: %.2f)\n", clusterNum, st.Cohesion)
 		fmt.Fprintf(w, "%s <-\n", targetFile)
