@@ -143,8 +143,15 @@ func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error
 			return nil, fmt.Errorf("no group for %q", arg)
 		}
 		if item.Field != "" && grp.Kind != mast.ObjectMethod {
-			// A field is not a top-level declaration; show its type.
-			grp = ix.Group(ix.FindDef(item.Name, source))
+			// A field is not a top-level declaration; show the type or
+			// variable that declares it.
+			var owner *ast.Ident
+			if def := grp.FindIdent(id, mast.IdentDef); def != nil && def.File != nil {
+				owner = ownerIdent(def.File.Syntax, id)
+			}
+			if grp = ix.Group(owner); grp == nil {
+				return nil, fmt.Errorf("no declaration owns %q", arg)
+			}
 		}
 		f.groups[grp] = true
 		if item.Field == "" && grp.Kind == mast.ObjectTypeName {
@@ -154,6 +161,29 @@ func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error
 		}
 	}
 	return f, nil
+}
+
+// ownerIdent returns the name of the top-level type or variable whose
+// declaration contains id, or nil.
+func ownerIdent(file *ast.File, id *ast.Ident) *ast.Ident {
+	for _, decl := range file.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || id.Pos() < gd.Pos() || id.End() > gd.End() {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			if id.Pos() < spec.Pos() || id.End() > spec.End() {
+				continue
+			}
+			switch s := spec.(type) {
+			case *ast.TypeSpec:
+				return s.Name
+			case *ast.ValueSpec:
+				return s.Names[0]
+			}
+		}
+	}
+	return nil
 }
 
 type lsFile struct {

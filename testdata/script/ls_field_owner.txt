@@ -1,0 +1,24 @@
+# A field selects the type that declares it, not the first type with
+# that name.
+exec gorelo ls Config.Port
+stdout 'q/q\.go'
+! stdout 'p/p\.go'
+
+# A field of an anonymous struct variable selects the variable.
+exec gorelo ls settings.Debug
+stdout 'var +settings'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p/p.go --
+package p
+
+type Config struct{}
+-- q/q.go --
+package q
+
+type Config struct{ Port int }
+
+var settings struct{ Debug bool }
