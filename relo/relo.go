@@ -88,8 +88,14 @@ type compileCtx struct {
 }
 
 func checkDestination(path string) error {
+	if path == "" {
+		return nil
+	}
 	base := filepath.Base(path)
-	if path != "" && (strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".")) {
+	if !strings.HasSuffix(base, ".go") {
+		return fmt.Errorf("destination %q is not a .go file", path)
+	}
+	if strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".") {
 		return fmt.Errorf("destination %q is ignored by Go", path)
 	}
 	return nil

@@ -700,3 +700,34 @@ func TestCompileReusesIndex(t *testing.T) {
 		}
 	}
 }
+
+// Compile validates what the CLI validates, since callers can build
+// Relos without going through rules.
+func TestCompileRejectsInvalidRelos(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a.go": "package p\ntype T int\nfunc (t T) F() {}\nfunc G(t T) {}\n",
+	})
+	g := ix.FindDef("G", "")
+	f := ix.FindFieldDef("T", "F", "")
+	tests := []struct {
+		name string
+		relo Relo
+		want string
+	}{
+		{"non-go destination", Relo{Ident: g, MoveTo: filepath.Join(dir, "b.txt")}, "not a .go file"},
+		{"remove and move", Relo{Ident: g, Remove: true, MoveTo: filepath.Join(dir, "b.go")}, "cannot both be removed"},
+		{"remove and rename", Relo{Ident: g, Remove: true, Rename: "H"}, "cannot both be removed"},
+		{"remove and attach", Relo{Ident: g, Remove: true, MethodOf: "T"}, "cannot both be removed"},
+		{"remove and detach", Relo{Ident: f, Remove: true, Detach: true}, "cannot both be removed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := Compile(ix, []Relo{tt.relo}, nil, &Options{NoVerify: true})
+			if !errContains(err, tt.want) {
+				t.Errorf("Compile error = %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+}

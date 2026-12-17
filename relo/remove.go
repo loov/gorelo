@@ -29,6 +29,9 @@ func prepareRemovals(ix *mast.Index, relos []Relo) error {
 		if grp == nil {
 			continue // resolve reports untracked idents
 		}
+		if r.MoveTo != "" || r.Rename != "" || r.Detach || r.MethodOf != "" {
+			return fmt.Errorf("%q cannot both be removed and moved, renamed, detached or attached", grp.Name)
+		}
 		switch grp.Kind {
 		case mast.ObjectTypeName, mast.ObjectFunc, mast.ObjectMethod, mast.ObjectConst, mast.ObjectVar:
 		default:
