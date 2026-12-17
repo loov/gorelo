@@ -207,10 +207,23 @@ func TestVerifyIgnoresNonGoOverlay(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	overlay := map[string][]byte{filepath.Join(dir, "notes.txt"): []byte("package p\n")}
-	if hasGoFiles(dir, overlay) {
+	if hasGoFiles(dir, overlay, nil) {
 		t.Error("hasGoFiles counted notes.txt")
 	}
 	if names := goFileNames(dir, overlay); len(names) != 0 {
 		t.Errorf("goFileNames = %v, want none", names)
+	}
+}
+
+func TestVerifyCountsNewIgnoredFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gen.go")
+	overlay := map[string][]byte{path: []byte("//go:build ignore\n\npackage main\n")}
+	if !hasGoFiles(dir, overlay, nil) {
+		t.Error("hasGoFiles treated a new ignored file as deleted")
+	}
+	if hasGoFiles(dir, overlay, map[string]bool{path: true}) {
+		t.Error("hasGoFiles counted a deleted file")
 	}
 }

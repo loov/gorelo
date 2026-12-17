@@ -33,10 +33,12 @@ func Verify(ix *mast.Index, plan *Plan) error {
 	overlay := make(map[string][]byte)
 	dirs := make(map[string]bool)
 	edited := make(map[string]bool)
+	deleted := make(map[string]bool)
 	for _, fe := range plan.Edits {
 		dirs[filepath.Dir(fe.Path)] = true
 		edited[fe.Path] = true
 		if fe.IsDelete {
+			deleted[fe.Path] = true
 			// An overlay cannot remove a file; one excluded by its
 			// build constraint is ignored like a missing one.
 			overlay[fe.Path] = []byte("//go:build ignore\n\npackage ignore\n")
@@ -80,7 +82,7 @@ func Verify(ix *mast.Index, plan *Plan) error {
 
 	var patterns, existing []string
 	for dir := range dirs {
-		if !hasGoFiles(dir, overlay) {
+		if !hasGoFiles(dir, overlay, deleted) {
 			continue
 		}
 		patterns = append(patterns, dir)
@@ -228,9 +230,9 @@ func typeErrors(dir string, c buildConfig, overlay map[string][]byte, patterns [
 	return errs, nil
 }
 
-// hasGoFiles reports whether dir holds a Go file once overlay, where
-// deleted files are build-ignored, is applied.
-func hasGoFiles(dir string, overlay map[string][]byte) bool {
+// hasGoFiles reports whether dir holds a Go file once overlay is
+// applied and the deleted files are gone.
+func hasGoFiles(dir string, overlay map[string][]byte, deleted map[string]bool) bool {
 	names := make(map[string]bool)
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
@@ -238,9 +240,9 @@ func hasGoFiles(dir string, overlay map[string][]byte) bool {
 			names[filepath.Join(dir, e.Name())] = true
 		}
 	}
-	for path, content := range overlay {
+	for path := range overlay {
 		if filepath.Dir(path) == dir && strings.HasSuffix(path, ".go") {
-			names[path] = !strings.HasPrefix(string(content), "//go:build ignore\n")
+			names[path] = !deleted[path]
 		}
 	}
 	for _, ok := range names {
