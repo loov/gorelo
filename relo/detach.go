@@ -643,7 +643,7 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 			return fmt.Errorf("cannot attach %q: missing receiver at %v", rr.Group.Name, fset.Position(call.Pos()))
 		}
 
-		recv, parens := attachRecvExpr(call.Args[0])
+		recv, parens := attachRecvExpr(ix, parents, call.Args[0])
 		if recv == nil {
 			return fmt.Errorf("cannot attach %q: the call at %v passes an untyped constant as the receiver",
 				rr.Group.Name, fset.Position(call.Pos()))
@@ -693,23 +693,14 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 
 // attachRecvExpr returns the selector operand and whether it needs
 // parentheses. An untyped constant has no type to carry a method.
-func attachRecvExpr(arg ast.Expr) (ast.Expr, bool) {
-	switch x := ast.Unparen(arg).(type) {
-	case *ast.BasicLit:
+func attachRecvExpr(ix *mast.Index, parents parentsCache, arg ast.Expr) (ast.Expr, bool) {
+	if untypedConst(ix, parents, arg, 0) {
 		return nil, false
-	case *ast.Ident:
-		if x.Name == "nil" {
-			return nil, false
-		}
-	case *ast.UnaryExpr:
-		if _, lit := ast.Unparen(x.X).(*ast.BasicLit); lit {
-			return nil, false
-		}
-		if x.Op == token.AND {
-			switch x.X.(type) {
-			case *ast.Ident, *ast.SelectorExpr:
-				return x.X, false
-			}
+	}
+	if x, ok := ast.Unparen(arg).(*ast.UnaryExpr); ok && x.Op == token.AND {
+		switch x.X.(type) {
+		case *ast.Ident, *ast.SelectorExpr:
+			return x.X, false
 		}
 	}
 	switch arg.(type) {
@@ -718,6 +709,56 @@ func attachRecvExpr(arg ast.Expr) (ast.Expr, bool) {
 		return arg, false
 	}
 	return arg, true
+}
+
+// untypedConst reports whether e is an untyped constant expression:
+// literals, nil, true, false, iota, constants declared without a type
+// and operators applied to them. The index has no type information, so
+// constant calls such as len("x") are not recognized.
+func untypedConst(ix *mast.Index, parents parentsCache, e ast.Expr, depth int) bool {
+	if depth > 16 {
+		return false // a constant cycle, which does not compile
+	}
+	switch x := ast.Unparen(e).(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op != token.AND && x.Op != token.ARROW && untypedConst(ix, parents, x.X, depth+1)
+	case *ast.BinaryExpr:
+		return untypedConst(ix, parents, x.X, depth+1) && untypedConst(ix, parents, x.Y, depth+1)
+	case *ast.Ident:
+		grp := ix.Group(x)
+		if grp == nil {
+			switch x.Name {
+			case "nil", "true", "false", "iota":
+				return true
+			}
+			return false
+		}
+		def := grp.DefIdent()
+		if grp.Kind != mast.ObjectConst || def == nil || def.File == nil {
+			return false
+		}
+		m := parents.of(def.File.Syntax)
+		spec, ok := m[def.Ident].(*ast.ValueSpec)
+		if !ok {
+			return false
+		}
+		i := slices.Index(spec.Names, def.Ident)
+		// A spec without values repeats the previous one in its group.
+		if gd, ok := m[spec].(*ast.GenDecl); ok && len(spec.Values) == 0 && spec.Type == nil {
+			for _, sp := range gd.Specs[:slices.Index(gd.Specs, ast.Spec(spec))] {
+				if vs := sp.(*ast.ValueSpec); len(vs.Values) > 0 || vs.Type != nil {
+					spec = vs
+				}
+			}
+		}
+		if spec.Type != nil || i >= len(spec.Values) {
+			return false
+		}
+		return untypedConst(ix, parents, spec.Values[i], depth+1)
+	}
+	return false
 }
 
 // findFuncDecl returns the FuncDecl whose Name matches ident.

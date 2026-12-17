@@ -1,0 +1,23 @@
+# A call that passes an untyped constant expression as the first
+# argument has no receiver expression to call the method on.
+
+@error passes an untyped constant as the receiver
+f=T#F
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type T int
+
+const (
+	a = iota
+	b
+)
+
+func f(t T) bool { return t == 0 }
+
+var x = f(b + 2)

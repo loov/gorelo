@@ -1,0 +1,35 @@
+# A typed constant can carry a method, so a call that passes one as the
+# receiver is rewritten.
+
+f=T#F
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type T int
+
+const (
+	a T = iota
+	b
+)
+
+func f(t T) bool { return t == 0 }
+
+var x = f(b)
+-- golden/main.go --
+package mypkg
+
+type T int
+
+const (
+	a T = iota
+	b
+)
+
+func (t T) F() bool { return t == 0 }
+
+var x = b.F()
