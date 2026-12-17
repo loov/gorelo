@@ -1,0 +1,30 @@
+# Import names and labels are not dependencies.
+exec gorelo deps ./q.Run
+stdout 'func +Helper +p/p\.go:3'
+! stdout 'unknown'
+! stdout '\bed\b'
+! stdout 'loop'
+
+exec gorelo ls --deps ./q.Run
+stdout 'deps: Helper$'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p/p.go --
+package p
+
+func Helper() {}
+-- q/q.go --
+package q
+
+import ed "example.com/m/p"
+
+func Run() {
+loop:
+	for {
+		ed.Helper()
+		break loop
+	}
+}

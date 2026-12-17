@@ -180,13 +180,23 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 	}, nil
 }
 
-// Only uses create dependencies. A spec may declare several names.
+// packageReference returns the package-level type, func, var or const,
+// or the method, that id uses, or nil. Only uses create dependencies;
+// import names, labels and fields do not.
 func packageReference(ix *mast.Index, id *ast.Ident) *mast.Group {
 	g := ix.Group(id)
-	if g == nil || !g.IsPackageScope() || g.FindIdent(id, mast.IdentUse) == nil {
+	if g == nil || g.FindIdent(id, mast.IdentUse) == nil {
 		return nil
 	}
-	return g
+	switch g.Kind {
+	case mast.ObjectFunc, mast.ObjectMethod:
+		return g
+	case mast.ObjectTypeName, mast.ObjectVar, mast.ObjectConst:
+		if g.IsPackageScope() {
+			return g
+		}
+	}
+	return nil
 }
 
 // declNodes returns the top-level declaration node of every definition in
