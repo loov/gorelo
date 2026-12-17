@@ -1,0 +1,34 @@
+# --for names one type, also when a glob selects its methods.
+! exec gorelo coverage -for 'DB.Get*' 'Test*'
+stderr '"DB" is ambiguous'
+stderr '\./p\.DB'
+stderr '\./q\.DB'
+
+! exec gorelo coverage -for 'DB' 'Test*'
+stderr '"DB" is ambiguous'
+
+exec gorelo coverage -for './q.DB.Get*' 'Test*'
+stdout 'TestGet.*GetAll'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p/p.go --
+package p
+
+type DB struct{}
+
+func (DB) Get() {}
+-- q/q.go --
+package q
+
+type DB struct{}
+
+func (DB) GetAll() {}
+-- q/q_test.go --
+package q
+
+import "testing"
+
+func TestGet(t *testing.T) { DB{}.GetAll() }

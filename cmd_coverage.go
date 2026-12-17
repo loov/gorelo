@@ -312,8 +312,13 @@ func resolveTargetMethods(ix *mast.Index, absDir, arg string) (*mast.Group, []*m
 	if err := validateGlob(item.Field); err != nil {
 		return nil, nil, "", fmt.Errorf("parsing --for %q: %w", arg, err)
 	}
-	item, source, err := relo.ResolveItem(ix, item, absDir)
+	item, source, err := relo.ResolveItemSource(ix, item, absDir)
 	if err != nil {
+		return nil, nil, "", err
+	}
+	// The field is a method glob, so check that the type alone is unique.
+	typeItem := rules.Item{Source: source, SourceExact: true, Name: item.Name}
+	if _, _, err := relo.ResolveItem(ix, typeItem, absDir); err != nil {
 		return nil, nil, "", err
 	}
 	id := ix.FindDef(item.Name, source)
