@@ -1,20 +1,17 @@
 package relo
 
-// finalloc.go is the single source of truth for "post-operation identity"
-// of a resolvedRelo or a mast.Group caught up in a Compile run. Every
-// rewrite-phase caller (detach, assemble, consumer, rename edits, imports)
-// must route through these helpers when it needs to know "what name will
-// this declaration have" or "which directory/package will it live in"
-// after all the relos in this run are applied.
-//
-// Reading rr.Group.Name, rr.File.Pkg.Path, rr.DefIdent.Ident.Name, or
-// pkg.Path directly in a rewrite context loses concurrent rename / move
-// information and has caused real bugs (bc45f06, 7d8c120). The TestNoRaw*
-// lint in internal_test.go enforces that detach.go and assemble.go do not
-// reintroduce the bug-prone patterns.
+// The directory a resolvedRelo's declaration lives in after the run is
+// rr.TargetDir; finalImportPath gives that package's import path.
+// Rewrite-phase code (detach, assemble, consumer, rename edits, imports)
+// must use these rather than rr.Group.Pkg, rr.File.Pkg.Path or
+// filepath.Dir(rr.TargetFile). Reading source-side state in a rewrite
+// context loses concurrent rename and move information and has caused
+// real bugs (bc45f06, 7d8c120). TestNoRawIdentityReadsInRewriters in
+// finalloc_lint_test.go keeps detach.go and assemble.go free of these
+// patterns.
 
 // finalDir returns the directory the relo's declaration will live in
-// after the run.
+// after the run. It is the same as rr.TargetDir.
 func finalDir(rr *resolvedRelo) string {
 	return rr.TargetDir
 }
