@@ -278,6 +278,12 @@ func (k ObjectKind) HasStub() bool {
 // Load parses and type-checks packages matching patterns, including
 // all files regardless of build constraints. Returns an Index linking
 // all identifiers.
+//
+// Parse and type errors in the loaded packages do not stop loading;
+// they are collected in Index.Errors. The returned error reports only
+// a failure to load at all. go/packages skips directories whose files
+// all fail the host's build constraints, so Load finds them by walking
+// the modules under cfg.Dir, and skips that walk when Dir is empty.
 func Load(cfg *Config, patterns ...string) (*Index, error) {
 	if cfg == nil {
 		cfg = &Config{}
