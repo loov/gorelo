@@ -84,6 +84,11 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 			Decl: decl,
 		}
 
+		if rr.isCrossFileMove() && declSharesLine(ix.Fset, rr.File.Syntax, decl) {
+			return nil, fmt.Errorf("cannot move %q: its declaration shares a line with another declaration; put each declaration on its own line",
+				rr.Group.Name)
+		}
+
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
 			s.Start, s.End = declByteRange(ix.Fset, d, d.Doc, rr.File)
@@ -259,6 +264,26 @@ func newlineLen(src []byte, i int) int {
 		return 2
 	}
 	return 0
+}
+
+// declSharesLine reports whether decl starts or ends on a line that
+// holds another top-level declaration of file. declByteRange ends the
+// span at the declaration, so the rest of the line would stay behind.
+func declSharesLine(fset *token.FileSet, file *ast.File, decl ast.Decl) bool {
+	line := func(p token.Pos) int { return fset.PositionFor(p, false).Line }
+	first, last := line(decl.Pos()), line(decl.End())
+	for _, other := range file.Decls {
+		if other == decl {
+			continue
+		}
+		if l := line(other.Pos()); l == first || l == last {
+			return true
+		}
+		if l := line(other.End()); l == first || l == last {
+			return true
+		}
+	}
+	return false
 }
 
 // specSharesLine reports whether spec starts or ends on a line that

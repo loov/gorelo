@@ -1,0 +1,17 @@
+# a and b are declared on one line. Moving a would leave "; var b = 2"
+# behind, so the move is refused.
+
+a -> t.go
+
+@error cannot move "a": its declaration shares a line with another declaration
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/s.go --
+package m
+
+var a = 1; var b = 2
+
+func F() int { return a + b }
