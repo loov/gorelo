@@ -27,11 +27,6 @@ func (w Warning) String() string {
 	return w.Message
 }
 
-// Warnf creates a Warning without source location.
-func Warnf(format string, args ...any) Warning {
-	return Warning{Message: fmt.Sprintf(format, args...)}
-}
-
 // Warnings collects advisory messages emitted during compilation.
 type Warnings []Warning
 
@@ -42,7 +37,7 @@ func (w *Warnings) Add(warnings ...Warning) {
 
 // Addf appends a formatted warning without source location.
 func (w *Warnings) Addf(format string, args ...any) {
-	*w = append(*w, Warnf(format, args...))
+	*w = append(*w, Warning{Message: fmt.Sprintf(format, args...)})
 }
 
 // AddAtf appends a warning with file and line from a resolvedRelo.
@@ -59,13 +54,4 @@ func (w *Warnings) AddAtf(rr *resolvedRelo, ix *mast.Index, format string, args 
 		}
 	}
 	*w = append(*w, warn)
-}
-
-// Strings returns all warning messages as formatted strings.
-func (w Warnings) Strings() []string {
-	s := make([]string, len(w))
-	for i, warn := range w {
-		s[i] = warn.String()
-	}
-	return s
 }
