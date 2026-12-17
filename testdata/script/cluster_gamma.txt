@@ -1,0 +1,28 @@
+# --gamma must be a positive finite number.
+! exec gorelo cluster --gamma 0
+stderr 'gamma must be a positive number'
+! exec gorelo cluster --gamma -1
+stderr 'gamma must be a positive number'
+! exec gorelo cluster --gamma NaN
+stderr 'gamma must be a positive number'
+! exec gorelo cluster --gamma +Inf
+stderr 'gamma must be a positive number'
+
+# A small gamma is printed as given.
+exec gorelo cluster --gamma 0.05
+stdout 'no split found at gamma=0\.05,'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p.go --
+package p
+
+type A struct{ b B }
+
+type B struct{ c C }
+
+type C struct{ d D }
+
+type D struct{ a A }

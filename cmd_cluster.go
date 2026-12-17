@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"math"
 	"path"
 	"path/filepath"
 	"slices"
@@ -40,6 +41,9 @@ func (c *cmdCluster) Setup(params clingy.Parameters) {
 }
 
 func (c *cmdCluster) Execute(ctx context.Context) error {
+	if !(c.gamma > 0) || math.IsInf(c.gamma, 1) { // !(x > 0) also rejects NaN
+		return fmt.Errorf("--gamma must be a positive number, got %v", c.gamma)
+	}
 	ix, absDir, err := loadIndex()
 	if err != nil {
 		return err
@@ -122,7 +126,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 
 		if !multiCluster {
 			pkgLabel := relPath(absDir, packageDir(pkg))
-			fmt.Fprintf(w, "package %s  (%d declarations) — no split found at gamma=%.1f, try higher gamma\n",
+			fmt.Fprintf(w, "package %s  (%d declarations) — no split found at gamma=%g, try higher gamma\n",
 				pkgLabel, g.NumNodes(), c.gamma)
 			continue
 		}
