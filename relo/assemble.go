@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/loov/gorelo/mast"
@@ -21,7 +21,8 @@ type assembler struct {
 
 	out map[string]FileEdit
 
-	fileMoveTargetPaths map[string]bool
+	// moveSource maps each file-move target to its source path.
+	moveSource map[string]string
 }
 
 // assemble builds the final FileEdit list (phase 8).
@@ -30,9 +31,11 @@ func assemble(cc *compileCtx) error {
 	a := &assembler{
 		compileCtx: cc,
 		out:        make(map[string]FileEdit),
+		moveSource: make(map[string]string, len(cc.fmInfos)),
 	}
-
-	a.fileMoveTargetPaths = collectFileMoveTargetPaths(cc.fmInfos)
+	for _, info := range cc.fmInfos {
+		a.moveSource[info.move.To] = info.move.From
+	}
 	inputs, existedBefore, err := a.gatherInputs()
 	if err != nil {
 		return err
@@ -50,14 +53,6 @@ func collectFileMoveSourcePaths(infos []*fileMoveInfo) map[string]bool {
 	m := make(map[string]bool, len(infos))
 	for _, info := range infos {
 		m[info.move.From] = true
-	}
-	return m
-}
-
-func collectFileMoveTargetPaths(infos []*fileMoveInfo) map[string]bool {
-	m := make(map[string]bool, len(infos))
-	for _, info := range infos {
-		m[info.move.To] = true
 	}
 	return m
 }
@@ -117,9 +112,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 	existedBefore = make(map[string]bool, len(inputPaths))
 	for path := range inputPaths {
 		if f := a.ix.FilesByPath[path]; f != nil {
-			dup := make([]byte, len(f.Src))
-			copy(dup, f.Src)
-			inputs[path] = dup
+			inputs[path] = f.Src
 			existedBefore[path] = true
 			continue
 		}
@@ -134,7 +127,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 		// lands after it. File-move targets start empty because the
 		// whole-file Move carries the complete content including the
 		// package clause.
-		if a.fileMoveTargetPaths[path] {
+		if _, ok := a.moveSource[path]; ok {
 			continue
 		}
 		if rrs, ok := a.byTarget[path]; ok {
@@ -152,12 +145,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[string]bool) error {
 	stubs := a.generateAllStubs()
 
-	sortedPaths := make([]string, 0, len(outputs))
-	for p := range outputs {
-		sortedPaths = append(sortedPaths, p)
-	}
-	sort.Strings(sortedPaths)
-	for _, path := range sortedPaths {
+	for _, path := range sortedKeys(outputs) {
 		text := string(outputs[path])
 		if stub, has := stubs[path]; has {
 			text += stub
@@ -199,13 +187,7 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 // alone so unrelated lines do not change, and output that does not
 // parse is returned as is.
 func (a *assembler) gofmt(path, content string) string {
-	orig := a.ix.FilesByPath[path]
-	for _, info := range a.fmInfos {
-		if info.move.To == path {
-			orig = a.ix.FilesByPath[info.move.From]
-		}
-	}
-	if orig != nil {
+	if orig := a.origFile(path); orig != nil {
 		if clean, err := format.Source(orig.Src); err != nil || !bytes.Equal(clean, orig.Src) {
 			return content
 		}
@@ -217,6 +199,16 @@ func (a *assembler) gofmt(path, content string) string {
 		return content
 	}
 	return string(out)
+}
+
+// origFile returns the original content of the output file at path:
+// the move source for a file-move target, else the file itself. It
+// returns nil for a new file.
+func (a *assembler) origFile(path string) *mast.File {
+	if from, ok := a.moveSource[path]; ok {
+		path = from
+	}
+	return a.ix.FilesByPath[path]
 }
 
 // importPruning returns which imports of the output file at path may
@@ -232,12 +224,7 @@ func (a *assembler) importPruning(path string) importPruning {
 			prunable[e.Path] = true
 		}
 	}
-	orig := a.ix.FilesByPath[path]
-	for _, info := range a.fmInfos {
-		if info.move.To == path {
-			orig = a.ix.FilesByPath[info.move.From]
-		}
-	}
+	orig := a.origFile(path)
 	if orig != nil {
 		names = importNames(a.ix, orig.Syntax)
 		for impPath := range names {
@@ -421,12 +408,7 @@ func guessPackageName(dir string) string {
 
 // sortedKeys returns sorted keys of a map.
 func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(m))
 }
 
 // fileContent returns the source bytes of a mast.File.
