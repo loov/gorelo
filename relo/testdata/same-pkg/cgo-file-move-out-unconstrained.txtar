@@ -1,0 +1,27 @@
+# Importing "C" makes a file require cgo, but a declaration that does
+# not use C carries no such constraint into its new file.
+
+Plain -> plain.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/cgo.go --
+package m
+
+import "C"
+
+func Plain() int { return 1 }
+
+func Other() {}
+-- golden/cgo.go --
+package m
+
+import "C"
+
+func Other() {}
+-- golden/plain.go --
+package m
+
+func Plain() int { return 1 }

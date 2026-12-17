@@ -23,7 +23,7 @@ func checkConstraints(cc *compileCtx) error {
 	for _, fm := range cc.fmInfos {
 		target := fm.move.To
 		tags[target] = mast.BuildTag(target, fm.srcFile.Src)
-		if err := compatibleTarget(filepath.Base(fm.move.From), fm.srcFile, target, tags[target]); err != nil {
+		if err := compatibleTarget(filepath.Base(fm.move.From), fm.srcFile, fm.srcFile.BuildTag, target, tags[target]); err != nil {
 			return err
 		}
 	}
@@ -36,13 +36,13 @@ func checkConstraints(cc *compileCtx) error {
 			tag, ok := tags[target]
 			if !ok {
 				if f := cc.ix.FilesByPath[target]; f != nil {
-					tag = f.BuildTag
+					tag = declBuildTag(f)
 				} else {
 					tag = mast.BuildTag(target, []byte(buildTargetPreamble(cc, rrs)))
 				}
 				tags[target] = tag
 			}
-			if err := compatibleTarget(rr.Group.Name, rr.File, target, tag); err != nil {
+			if err := compatibleTarget(rr.Group.Name, rr.File, declBuildTag(rr.File), target, tag); err != nil {
 				return err
 			}
 		}
@@ -50,15 +50,32 @@ func checkConstraints(cc *compileCtx) error {
 	return nil
 }
 
-func compatibleTarget(name string, src *mast.File, target, tag string) error {
+func compatibleTarget(name string, src *mast.File, srcTag, target, tag string) error {
 	if !isTestFile(src.Path) && isTestFile(target) {
 		return fmt.Errorf("cannot move %q from %q into test file %q", name, filepath.Base(src.Path), filepath.Base(target))
 	}
-	if src.BuildTag != tag {
+	if srcTag != tag {
 		return fmt.Errorf("cannot move %q from %q (build constraint %q) into %q (build constraint %q)",
-			name, filepath.Base(src.Path), src.BuildTag, filepath.Base(target), tag)
+			name, filepath.Base(src.Path), srcTag, filepath.Base(target), tag)
 	}
 	return nil
+}
+
+// declBuildTag returns the build constraint that a declaration from f
+// needs in another file. It leaves out the cgo term that importing "C"
+// adds: a declaration that uses C takes the import, and with it the
+// term, along.
+func declBuildTag(f *mast.File) string {
+	if f.Syntax == nil {
+		return f.BuildTag
+	}
+	for _, imp := range f.Syntax.Imports {
+		if imp.Path.Value == `"C"` {
+			header := f.Src[:f.Syntax.Package-f.Syntax.FileStart]
+			return mast.BuildTag(f.Path, append(slices.Clip(header), "package p\n"...))
+		}
+	}
+	return f.BuildTag
 }
 
 // detectConflicts checks for naming and movement conflicts (phase 5).

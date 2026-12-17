@@ -379,7 +379,7 @@ func collectBuildConstraint(rrs []*resolvedRelo) string {
 	seen := make(map[string]bool)
 	for _, rr := range rrs {
 		if rr.File != nil {
-			seen[rr.File.BuildTag] = true
+			seen[declBuildTag(rr.File)] = true
 		}
 	}
 	hasUnconstrained := seen[""]
