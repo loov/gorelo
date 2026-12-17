@@ -130,8 +130,14 @@ func applyPlan(plan *Plan) (err error) {
 				dirs = append(dirs, missing[i])
 			}
 		}
-		// 0666 lets the umask pick a new file's mode.
-		tmp, err := createTemp(dir, "."+filepath.Base(s.path)+".*.tmp", 0666)
+		// A new file gets 0666 minus the umask. A replacement starts
+		// with the original's bits, so the umask can only narrow them,
+		// and gets them back exactly once written.
+		perm := fs.FileMode(0666)
+		if statErr == nil {
+			perm = fi.Mode().Perm()
+		}
+		tmp, err := createTemp(dir, "."+filepath.Base(s.path)+".*.tmp", perm)
 		if err != nil {
 			return fmt.Errorf("writing %v: %w", s, err)
 		}
