@@ -19,14 +19,25 @@ import (
 // edits are emitted onto the same Plan. For cross-file moves, the decl
 // edits sit inside the moved span and ride along with the enclosing
 // Move (or carryPlanInSpans for file-move targets).
+//
+// A declaration with build-tag variants has one resolvedRelo per
+// variant, but they share the call sites, which are rewritten once.
 func computeDetachEdits(cc *compileCtx) error {
+	callSitesDone := make(map[*mast.Group]bool)
 	for _, rr := range cc.resolved {
+		if !rr.Relo.Detach && rr.Relo.MethodOf == "" {
+			continue
+		}
+		if err := checkAllVariants(cc, rr); err != nil {
+			return err
+		}
+		callSites := !callSitesDone[rr.Group]
+		callSitesDone[rr.Group] = true
 		var err error
-		switch {
-		case rr.Relo.Detach:
-			err = detachMethod(cc, rr)
-		case rr.Relo.MethodOf != "":
-			err = attachMethod(cc, rr)
+		if rr.Relo.Detach {
+			err = detachMethod(cc, rr, callSites)
+		} else {
+			err = attachMethod(cc, rr, callSites)
 		}
 		if err != nil {
 			return err
@@ -35,8 +46,29 @@ func computeDetachEdits(cc *compileCtx) error {
 	return nil
 }
 
+// checkAllVariants returns an error unless every build variant of
+// rr's declaration is detached or attached the same way, since the
+// call sites they share can only take one form.
+func checkAllVariants(cc *compileCtx, rr *resolvedRelo) error {
+	for _, id := range rr.Group.Idents {
+		if id.Kind != mast.IdentDef || id.File == nil {
+			continue
+		}
+		other := cc.byDef[definition{rr.Group, id.File}]
+		if other == nil || other.Relo.Detach != rr.Relo.Detach || other.Relo.MethodOf != rr.Relo.MethodOf {
+			verb := "detach"
+			if !rr.Relo.Detach {
+				verb = "attach"
+			}
+			return fmt.Errorf("cannot %s %q: the build variant in %s must be %sed as well; add a rule for it",
+				verb, rr.Group.Name, filepath.Base(id.File.Path), verb)
+		}
+	}
+	return nil
+}
+
 // detachMethod converts a method to a standalone function.
-func detachMethod(cc *compileCtx, rr *resolvedRelo) error {
+func detachMethod(cc *compileCtx, rr *resolvedRelo, callSites bool) error {
 	ix := cc.ix
 	if rr.File == nil {
 		return nil
@@ -53,6 +85,9 @@ func detachMethod(cc *compileCtx, rr *resolvedRelo) error {
 	}
 
 	detachDeclEdits(ix, rr, fd, typeParams, cc.edits)
+	if !callSites {
+		return nil
+	}
 	return detachCallSites(cc, rr, fd)
 }
 
@@ -308,7 +343,7 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 }
 
 // attachMethod converts a standalone function to a method.
-func attachMethod(cc *compileCtx, rr *resolvedRelo) error {
+func attachMethod(cc *compileCtx, rr *resolvedRelo, callSites bool) error {
 	ix, edits := cc.ix, cc.edits
 	if rr.File == nil {
 		return nil
@@ -356,6 +391,9 @@ func attachMethod(cc *compileCtx, rr *resolvedRelo) error {
 	}
 
 	attachDeclEdits(ix, rr, fd, recvParams, edits)
+	if !callSites {
+		return nil
+	}
 	return attachCallSites(cc, rr, firstField.Type, recvParams)
 }
 
