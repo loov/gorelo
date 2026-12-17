@@ -1,0 +1,26 @@
+# Attach a function used as a value while renaming the receiver type.
+# The method expression names the type by its new name.
+
+S=T
+Start=S.Start
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/s.go --
+package pkg
+
+type S struct{}
+
+func Start(s *S) {}
+
+var f = Start
+-- golden/s.go --
+package pkg
+
+type T struct{}
+
+func (s *T) Start() {}
+
+var f = (*T).Start

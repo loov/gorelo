@@ -546,6 +546,17 @@ func attachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvPar
 // The ident region rename is handled by the rename pass.
 func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvParams []int) error {
 	ix, edits := cc.ix, cc.edits
+	// The method expression names the receiver type by its final name.
+	typeName := rr.Relo.MethodOf
+	_, ptrRecv := recvType.(*ast.StarExpr)
+	if star, ok := recvType.(*ast.StarExpr); ok {
+		recvType = star.X
+	}
+	if tid, ok := unwrapIndex(recvType).(*ast.Ident); ok {
+		if name := cc.targetNames[ix.Group(tid)]; name != "" {
+			typeName = name
+		}
+	}
 	for _, id := range rr.Group.Idents {
 		if id.Kind != mast.IdentUse || id.File == nil {
 			continue
@@ -556,7 +567,7 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 		call := enclosingCallOnly(id.File.Syntax, id.Ident)
 		if call == nil {
 			// A function value needs a method expression with the same signature.
-			name := rr.Relo.MethodOf
+			name := typeName
 			if rr.isCrossPackageMove() || len(recvParams) > 0 ||
 				(id.Qualifier == nil && cc.inLocalScope(id.File.Syntax, name, id.Ident.Pos())) {
 				return fmt.Errorf("cannot attach %q: cannot preserve function value at %v", rr.Group.Name, fset.Position(id.Ident.Pos()))
@@ -567,7 +578,7 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 				start = fset.Position(id.Qualifier.Pos()).Offset
 				name = id.Qualifier.Name + "." + name
 			}
-			if _, ptr := recvType.(*ast.StarExpr); ptr {
+			if ptrRecv {
 				name = "(*" + name + ")"
 			}
 			emitEdit(edits, filePath, start, end, name+".", "attach-method-expression")
