@@ -152,3 +152,38 @@ func TestCrossPackageConstrainedSelectors(t *testing.T) {
 		}
 	}
 }
+
+// TestAliasReceiverMethodAcrossPackages verifies that a method declared
+// on an alias of a named type is one group with its uses through the
+// named type in another package.
+func TestAliasReceiverMethodAcrossPackages(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go": "package a\n\ntype T struct{}\n\ntype A = T\n\nfunc (A) M() {}\n\nfunc (*A) P() {}\n",
+		"b/b.go": "package b\n\nimport \"m/a\"\n\nfunc F(t a.T) { t.M(); t.P() }\n",
+	})
+	for _, name := range []string{"M", "P"} {
+		if groupAt(t, ix, "a/a.go", name, 0) != groupAt(t, ix, "b/b.go", name, 0) {
+			t.Errorf("t.%s in b is not in the group of A.%s", name, name)
+		}
+	}
+}
+
+// TestAliasReceiverMethodAcrossVariants verifies that build-tag variants
+// of a method, one declared on an alias and one on the named type, are
+// one group.
+func TestAliasReceiverMethodAcrossVariants(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":         "package a\n\ntype T struct{}\n\ntype A = T\n",
+		"a/a_linux.go":   "package a\n\nfunc (A) M() {}\n",
+		"a/a_windows.go": "package a\n\nfunc (T) M() {}\n",
+		"b/b.go":         "package b\n\nimport \"m/a\"\n\nfunc F(t a.T) { t.M() }\n",
+	})
+	use := groupAt(t, ix, "b/b.go", "M", 0)
+	for _, file := range []string{"a/a_linux.go", "a/a_windows.go"} {
+		if groupAt(t, ix, file, "M", 0) != use {
+			t.Errorf("M in %s is not in the group of t.M in b", file)
+		}
+	}
+}

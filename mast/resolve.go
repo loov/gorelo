@@ -555,10 +555,13 @@ type qualifiedRef struct {
 }
 
 // baseTypeName returns a string representation of the base type for a receiver.
+// An alias receiver names its target type, so that a method declared on
+// an alias and its variant declared on the type are one group.
 func baseTypeName(t types.Type) string {
 	if ptr, ok := t.(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
+	t = types.Unalias(t)
 	if named, ok := t.(*types.Named); ok {
 		return named.Obj().Name()
 	}
