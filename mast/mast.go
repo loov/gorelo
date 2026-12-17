@@ -143,56 +143,48 @@ func (g *Group) FindIdent(target *ast.Ident, kind IdentKind) *Ident {
 }
 
 // IsPackageScope reports whether the group represents a package-scope
-// declaration (as opposed to a local variable, parameter, or result).
-// A package-scope group has at least one Def ident at file top-level —
-// not nested inside any FuncDecl or FuncLit.
+// declaration: a function, method, type, variable or constant declared
+// at file top level. Locals, parameters, results, type parameters,
+// struct fields, interface methods and import names are not.
 func (g *Group) IsPackageScope() bool {
 	for _, id := range g.Idents {
-		if id.Kind != IdentDef || id.File == nil {
-			continue
-		}
-		if !isInsideFuncBody(id.Ident, id.File.Syntax) {
+		if id.Kind == IdentDef && id.File != nil && isTopLevelName(id.Ident, id.File.Syntax) {
 			return true
 		}
 	}
 	return false
 }
 
-// isInsideFuncBody reports whether ident is nested inside any FuncDecl
-// (other than being that FuncDecl's own Name) or any FuncLit. The Name
-// ident of a top-level FuncDecl is considered package-scope even though
-// it is syntactically inside the FuncDecl node.
-func isInsideFuncBody(ident *ast.Ident, file *ast.File) bool {
-	var found bool
-	ast.Inspect(file, func(n ast.Node) bool {
-		if found || n == nil {
-			return false
+// isTopLevelName reports whether ident is the name of a top-level
+// FuncDecl, TypeSpec or ValueSpec in file.
+func isTopLevelName(ident *ast.Ident, file *ast.File) bool {
+	i, found := slices.BinarySearchFunc(file.Decls, ident.Pos(), func(d ast.Decl, pos token.Pos) int {
+		if d.End() <= pos {
+			return -1
 		}
-		switch fn := n.(type) {
-		case *ast.FuncDecl:
-			if ident == fn.Name {
-				return true
-			}
-			if ident.Pos() >= fn.Pos() && ident.End() <= fn.End() {
-				found = true
-				return false
-			}
-		case *ast.FuncLit:
-			if ident.Pos() >= fn.Pos() && ident.End() <= fn.End() {
-				found = true
-				return false
-			}
+		if d.Pos() > pos {
+			return 1
 		}
-		return true
+		return 0
 	})
-	return found
-}
-
-// HasUses reports whether the group has any Use idents.
-func (g *Group) HasUses() bool {
-	for _, id := range g.Idents {
-		if id.Kind == IdentUse {
-			return true
+	if !found {
+		return false
+	}
+	switch d := file.Decls[i].(type) {
+	case *ast.FuncDecl:
+		return d.Name == ident
+	case *ast.GenDecl:
+		for _, spec := range d.Specs {
+			switch s := spec.(type) {
+			case *ast.TypeSpec:
+				if s.Name == ident {
+					return true
+				}
+			case *ast.ValueSpec:
+				if slices.Contains(s.Names, ident) {
+					return true
+				}
+			}
 		}
 	}
 	return false

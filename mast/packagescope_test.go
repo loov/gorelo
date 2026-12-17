@@ -418,3 +418,34 @@ func TestIsPackageScope_DeeplyNestedFuncLitLocal(t *testing.T) {
 		t.Error("deeply-nested FuncLit local 'step' should NOT be package-scope")
 	}
 }
+
+// TestIsPackageScope_TypeMembers verifies that type parameters of generic
+// types, struct fields, interface methods and import names are not
+// package-scope, while the types, methods and values are.
+func TestIsPackageScope_TypeMembers(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go": `package m
+
+import str "strings"
+
+type List[T any] struct{ Field T }
+
+type I interface{ Meth() }
+
+func (l List[T]) M() T { return l.Field }
+
+var V, W = str.ToUpper, 1
+`,
+	})
+	for _, name := range []string{"T", "Field", "Meth", "str"} {
+		if groupAt(t, ix, "a.go", name, 0).IsPackageScope() {
+			t.Errorf("%s should NOT be package-scope", name)
+		}
+	}
+	for _, name := range []string{"List", "I", "M", "V", "W"} {
+		if !groupAt(t, ix, "a.go", name, 0).IsPackageScope() {
+			t.Errorf("%s should be package-scope", name)
+		}
+	}
+}

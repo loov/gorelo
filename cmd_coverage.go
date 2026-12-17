@@ -549,8 +549,9 @@ func newCallGraph(ix *mast.Index) *callGraph {
 	return cg
 }
 
-// refsOf returns the package-scope groups referenced from every
-// build-tag variant of the function g.
+// refsOf returns the package-scope groups and the methods, interface
+// methods included, referenced from every build-tag variant of the
+// function g.
 func (cg *callGraph) refsOf(g *mast.Group) []*mast.Group {
 	if refs, ok := cg.refs[g]; ok {
 		return refs
@@ -568,7 +569,7 @@ func (cg *callGraph) refsOf(g *mast.Group) []*mast.Group {
 				return true
 			}
 			ref := cg.ix.Group(ident)
-			if ref != nil && ref.IsPackageScope() && !seen[ref] {
+			if ref != nil && (ref.IsPackageScope() || ref.Kind == mast.ObjectMethod) && !seen[ref] {
 				seen[ref] = true
 				refs = append(refs, ref)
 			}
