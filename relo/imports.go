@@ -104,11 +104,11 @@ func warnNontransferableImports(cc *compileCtx) error {
 			localName := importLocalName(imp, impPath)
 			switch {
 			case localName == ".":
-				plan.Warnings.AddAtf(rr, ix,
+				plan.Warnings.addAtf(rr, ix,
 					"moved decl %q uses dot import %s which cannot be automatically transferred",
 					rr.Group.Name, imp.Path.Value)
 			case localName == "_" && !needs[key][impPath]:
-				plan.Warnings.AddAtf(rr, ix,
+				plan.Warnings.addAtf(rr, ix,
 					"moved decl %q has blank import %s for side effects which cannot be automatically transferred",
 					rr.Group.Name, imp.Path.Value)
 			}

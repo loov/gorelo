@@ -74,7 +74,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 
 		decl := rr.Decl
 		if decl == nil {
-			plan.Warnings.AddAtf(rr, ix,
+			plan.Warnings.addAtf(rr, ix,
 				"cannot find declaration for %q in %q", rr.Group.Name, rr.File.Path)
 			continue
 		}

@@ -164,17 +164,17 @@ func detectConflicts(cc *compileCtx) error {
 		}
 		if rr.Group.Kind == mast.ObjectFunc && rr.Group.Name == "init" && rr.TargetName == "init" &&
 			!rr.isCrossPackageMove() && reordersInit(cc, rr) {
-			plan.Warnings.AddAtf(rr, ix, "moving init may change the execution order of init functions")
+			plan.Warnings.addAtf(rr, ix, "moving init may change the execution order of init functions")
 		}
 		if rr.Group.Kind == mast.ObjectVar && initializerCalls(rr) {
-			plan.Warnings.AddAtf(rr, ix, "moving var %q may change the initialization order of calls or receives", rr.Group.Name)
+			plan.Warnings.addAtf(rr, ix, "moving var %q may change the initialization order of calls or receives", rr.Group.Name)
 		}
 		if declDirective(rr.Decl, rr.DefIdent.Ident, "go:embed") {
-			plan.Warnings.AddAtf(rr, ix,
+			plan.Warnings.addAtf(rr, ix,
 				"moved decl %q has a //go:embed directive", rr.Group.Name)
 		}
 		if declDirective(rr.Decl, rr.DefIdent.Ident, "go:generate") {
-			plan.Warnings.AddAtf(rr, ix,
+			plan.Warnings.addAtf(rr, ix,
 				"moved decl %q has a //go:generate directive", rr.Group.Name)
 		}
 	}
@@ -245,11 +245,11 @@ func checkCrossPkgRefs(cc *compileCtx) {
 
 			warned[grp] = true
 			if srcPkg.Name == "main" {
-				cc.plan.Warnings.AddAtf(rr, ix,
+				cc.plan.Warnings.addAtf(rr, ix,
 					"moved decl %q references %q which stays in package main (main cannot be imported)",
 					rr.Group.Name, name)
 			} else if !token.IsExported(name) {
-				cc.plan.Warnings.AddAtf(rr, ix,
+				cc.plan.Warnings.addAtf(rr, ix,
 					"moved decl %q references unexported %q which is not in the move set",
 					rr.Group.Name, name)
 			}

@@ -44,7 +44,7 @@ func computeRenames(cc *compileCtx) {
 		}
 		warned[rr.Group] = true
 		if typeHasEmbeddedUses(rr.Group) {
-			plan.Warnings.AddAtf(rr, ix,
+			plan.Warnings.addAtf(rr, ix,
 				"renaming type %q to %q will also change embedded field names, which may affect serialization and reflection",
 				rr.Group.Name, rr.TargetName)
 			for _, fgrp := range ix.EmbeddedFieldGroups(rr.Group) {
@@ -134,11 +134,11 @@ func warnRuntimeVisibleRenames(cc *compileCtx) {
 				what = fmt.Sprintf("attaching %q as method %q", oldName, newName)
 			}
 			if lost != "" {
-				cc.plan.Warnings.AddAtf(rr, cc.ix,
+				cc.plan.Warnings.addAtf(rr, cc.ix,
 					"%s: the type may stop satisfying %s, which is often checked at run time", what, lost)
 			}
 			if gained != "" {
-				cc.plan.Warnings.AddAtf(rr, cc.ix,
+				cc.plan.Warnings.addAtf(rr, cc.ix,
 					"%s: the type may start satisfying %s, which is often checked at run time", what, gained)
 			}
 		case rr.Group.Kind == mast.ObjectField:
@@ -146,7 +146,7 @@ func warnRuntimeVisibleRenames(cc *compileCtx) {
 				continue
 			}
 			if f := enclosingField(rr.File.Syntax, rr.DefIdent.Ident); f != nil && !hasJSONTag(f) {
-				cc.plan.Warnings.AddAtf(rr, cc.ix,
+				cc.plan.Warnings.addAtf(rr, cc.ix,
 					"renaming field %q to %q changes its name in reflection-based encodings such as encoding/json; add a tag to keep the old name",
 					oldName, newName)
 			}

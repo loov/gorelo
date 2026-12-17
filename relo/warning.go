@@ -40,8 +40,8 @@ func (w *Warnings) Addf(format string, args ...any) {
 	*w = append(*w, Warning{Message: fmt.Sprintf(format, args...)})
 }
 
-// AddAtf appends a warning with file and line from a resolvedRelo.
-func (w *Warnings) AddAtf(rr *resolvedRelo, ix *mast.Index, format string, args ...any) {
+// addAtf appends a warning with file and line from a resolvedRelo.
+func (w *Warnings) addAtf(rr *resolvedRelo, ix *mast.Index, format string, args ...any) {
 	warn := Warning{Message: fmt.Sprintf(format, args...)}
 	if rr.File != nil {
 		warn.File = rr.File.Path

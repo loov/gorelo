@@ -82,7 +82,7 @@ func checkRemovals(cc *compileCtx) error {
 	}
 	for _, rr := range removed {
 		if rr.Group.Kind == mast.ObjectVar && initializerCalls(rr) {
-			cc.plan.Warnings.AddAtf(rr, cc.ix,
+			cc.plan.Warnings.addAtf(rr, cc.ix,
 				"removing var %q drops its initializer, which makes a call; any side effects of that call are lost",
 				rr.Group.Name)
 		}

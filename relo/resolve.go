@@ -361,7 +361,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 						continue
 					}
 					if methodHasExternalUses(grp, recvType) {
-						plan.Warnings.AddAtf(typeRelo, ix,
+						plan.Warnings.addAtf(typeRelo, ix,
 							"method %q is declared in test file %q and moves into non-test file %q",
 							recvType+"."+grp.Name, filepath.Base(file.Path), filepath.Base(targetFile))
 					} else {
@@ -431,7 +431,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 		}
 		for _, id := range typ.Idents {
 			if rr := seen[definition{typ, id.File}]; id.Kind == mast.IdentDef && rr != nil && rr.isCrossPackageMove() {
-				plan.Warnings.AddAtf(rr, ix, "constructor %q exists but is not being moved with type %q", ctorName, typ.Name)
+				plan.Warnings.addAtf(rr, ix, "constructor %q exists but is not being moved with type %q", ctorName, typ.Name)
 				break
 			}
 		}
@@ -449,7 +449,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 		}
 		typeKey := rr.Group.Pkg + "." + recvType
 		if _, ok := movedTypes[typeKey]; !ok {
-			plan.Warnings.AddAtf(rr, ix,
+			plan.Warnings.addAtf(rr, ix,
 				"method %q is being moved but type %q is not",
 				recvType+"."+rr.Group.Name, recvType)
 		}
