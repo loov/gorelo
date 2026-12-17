@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strconv"
 )
 
 // objectKey uniquely identifies a logical entity across type-check passes.
@@ -452,38 +453,57 @@ func (c *fieldOwnerCache) lookup(field types.Object) string {
 	m, ok := c.byScope[scope]
 	if !ok {
 		m = map[fieldKey]string{}
-		var walk func(parent string, st *types.Struct)
-		walk = func(parent string, st *types.Struct) {
-			for f := range st.Fields() {
-				m[fieldKey{pos: f.Pos(), name: f.Name()}] = parent
-				// Follow only anonymous struct types; fields of a named
-				// type are owned by that type.
-				if inner, ok := types.Unalias(f.Type()).(*types.Struct); ok {
-					walk(parent+"."+f.Name(), inner)
+		// walk records the fields and methods of the anonymous types
+		// in t under owner, a path from a package-level name that is
+		// the same in mast's parse and in the importer's copy of the
+		// package, whose positions differ. Named types own their
+		// members, so the walk stops at them.
+		var walk func(owner string, t types.Type)
+		walk = func(owner string, t types.Type) {
+			switch t := types.Unalias(t).(type) {
+			case *types.Struct:
+				for f := range t.Fields() {
+					m[fieldKey{pos: f.Pos(), name: f.Name()}] = owner
+					walk(owner+"."+f.Name(), f.Type())
+				}
+			case *types.Interface:
+				for fn := range t.ExplicitMethods() {
+					m[fieldKey{pos: fn.Pos(), name: fn.Name()}] = owner
+					walk(owner+"."+fn.Name(), fn.Type())
+				}
+			case *types.Pointer:
+				walk(owner+"*", t.Elem())
+			case *types.Slice:
+				walk(owner+"[]", t.Elem())
+			case *types.Array:
+				walk(owner+"[]", t.Elem())
+			case *types.Map:
+				walk(owner+"[key]", t.Key())
+				walk(owner+"[]", t.Elem())
+			case *types.Chan:
+				walk(owner+"<-", t.Elem())
+			case *types.Signature:
+				for i := range t.Params().Len() {
+					walk(owner+"("+strconv.Itoa(i)+")", t.Params().At(i).Type())
+				}
+				for i := range t.Results().Len() {
+					walk(owner+"->"+strconv.Itoa(i), t.Results().At(i).Type())
 				}
 			}
 		}
-		// A package-level var of anonymous struct or interface type owns
-		// its fields or methods by name too: positions differ between
-		// mast's parse and the importer's copy of the package. Vars and types share one
-		// namespace, so the name alone cannot collide.
+		// Vars, funcs and types share one namespace, so the name alone
+		// cannot collide.
 		for _, name := range scope.Names() {
-			var st *types.Struct
 			switch obj := scope.Lookup(name).(type) {
 			case *types.TypeName:
-				st, _ = obj.Type().Underlying().(*types.Struct)
-			case *types.Var:
-				switch t := types.Unalias(obj.Type()).(type) {
-				case *types.Struct:
-					st = t
-				case *types.Interface:
-					for fn := range t.ExplicitMethods() {
-						m[fieldKey{pos: fn.Pos(), name: fn.Name()}] = name
+				walk(name, obj.Type().Underlying())
+				if named, ok := obj.Type().(*types.Named); ok {
+					for fn := range named.Methods() {
+						walk(name+"."+fn.Name(), fn.Type())
 					}
 				}
-			}
-			if st != nil {
-				walk(name, st)
+			case *types.Var, *types.Func:
+				walk(name, obj.Type())
 			}
 		}
 		c.byScope[scope] = m
