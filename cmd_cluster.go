@@ -454,7 +454,6 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 	g := cluster.NewGraph(len(nodes))
 	for _, ni := range nodes {
 		g.Nodes[ni.id] = cluster.Node{
-			ID:    ni.id,
 			Label: ni.label,
 			Kind:  ni.kind,
 			File:  ni.file,

@@ -15,7 +15,6 @@ type Graph struct {
 
 // Node is a graph vertex with display metadata.
 type Node struct {
-	ID    int
 	Label string // declaration name, e.g. "Server"
 	Kind  string // "type", "func", "var", "const"
 	File  string // relative file path of definition

@@ -229,9 +229,6 @@ func aggregate(g *Graph, communities []int) (*Graph, []int) {
 
 	numAgg := len(commToAgg)
 	agg := NewGraph(numAgg)
-	for i := range agg.Nodes {
-		agg.Nodes[i].ID = i
-	}
 
 	mapping := make([]int, len(communities))
 	for u, c := range communities {
