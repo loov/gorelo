@@ -66,27 +66,26 @@ func detectConflicts(cc *compileCtx) error {
 	ix, resolved, spans := cc.ix, cc.resolved, cc.spans
 	plan := cc.plan
 
-	// Check naming conflicts in target packages.
-	// Build a map of names being placed into each target directory.
+	// Check naming conflicts in target packages: every name placed into
+	// a directory must be free there once the whole plan has run.
 	type targetEntry struct {
-		name      string
-		buildTag  string
-		reloGroup *mast.Group
+		name     string
+		buildTag string
+		rr       *resolvedRelo
 	}
 	byTargetDir := make(map[string][]targetEntry)
 	for _, rr := range resolved {
-		if rr.targetKind().TravelsWithType() || (rr.targetKind() == mast.ObjectFunc && rr.TargetName == "init") {
+		if rr.targetKind().TravelsWithType() || (rr.targetKind() == mast.ObjectFunc && rr.TargetName == "init") || isRemoval(rr) {
 			continue
 		}
-		dir := rr.TargetDir
 		tag := ""
 		if rr.File != nil {
 			tag = rr.File.BuildTag
 		}
-		byTargetDir[dir] = append(byTargetDir[dir], targetEntry{
-			name:      rr.TargetName,
-			buildTag:  tag,
-			reloGroup: rr.Group,
+		byTargetDir[rr.TargetDir] = append(byTargetDir[rr.TargetDir], targetEntry{
+			name:     rr.TargetName,
+			buildTag: tag,
+			rr:       rr,
 		})
 	}
 
@@ -99,79 +98,39 @@ func detectConflicts(cc *compileCtx) error {
 				if entries[i].name != entries[j].name {
 					continue
 				}
-				if entries[i].reloGroup == entries[j].reloGroup {
+				if entries[i].rr.Group == entries[j].rr.Group {
 					continue
 				}
 				if !constraintsMayOverlap(entries[i].buildTag, entries[j].buildTag) {
 					continue
 				}
-				return fmt.Errorf("name collision: multiple declarations named %q are being moved to %q",
+				return fmt.Errorf("name collision: multiple declarations named %q end up in %q",
 					entries[i].name, dir)
 			}
 		}
 	}
 
-	// Check against existing declarations in target packages.
+	// Check against the declarations that still hold a name in the
+	// target package after the run.
+	finalDecls := make(map[[2]string]map[string][]finalDecl)
 	for _, dir := range sortedKeys(byTargetDir) {
-		entries := byTargetDir[dir]
-		targetPkg := cc.cachedPkgForDir(dir)
-		if targetPkg == nil {
-			continue
-		}
-
-		// Build set of groups being moved out of this package, keyed by
-		// their original name.  We use this to skip collision checks when
-		// the existing declaration at that name is the one being moved away.
-		movedFromGroups := make(map[*mast.Group]bool)
-		movedFromNames := make(map[string]bool)
-		for _, rr := range resolved {
-			if rr.isCrossFileMove() && rr.File.Pkg == targetPkg {
-				movedFromGroups[rr.Group] = true
-				// Only mark the name as vacated when moving to a different
-				// package. Same-package moves keep the name in the package.
-				if rr.TargetDir != dir {
-					movedFromNames[rr.Group.Name] = true
-				}
-			}
-		}
-
-		// Build a set of groups that are leaving this package entirely
-		// (cross-package moves). These vacate their names.
-		leavingGroups := make(map[*mast.Group]bool)
-		for _, rr := range resolved {
-			if rr.File != nil && rr.File.Pkg == targetPkg && rr.TargetDir != dir {
-				leavingGroups[rr.Group] = true
-			}
-		}
-
-		for _, entry := range entries {
-			// If this entry's group is leaving the package entirely,
-			// it vacates the name — skip collision check.
-			if leavingGroups[entry.reloGroup] {
+		for _, entry := range byTargetDir[dir] {
+			pkgName := cc.targetPkgName(entry.rr)
+			if pkgName == "" {
 				continue
 			}
-			for _, file := range targetPkg.Files {
-				// Skip declarations whose name is being vacated
-				// (cross-package moves that remove the name).
-				if movedFromNames[entry.name] {
+			key := [2]string{dir, pkgName}
+			decls, ok := finalDecls[key]
+			if !ok {
+				decls = cc.finalPackageDecls(dir, pkgName)
+				finalDecls[key] = decls
+			}
+			for _, fd := range decls[entry.name] {
+				if (fd.group == entry.rr.Group && fd.file == entry.rr.File) || !constraintsMayOverlap(entry.buildTag, fd.file.BuildTag) {
 					continue
 				}
-
-				if !constraintsMayOverlap(entry.buildTag, file.BuildTag) {
-					continue
-				}
-
-				for _, decl := range file.Syntax.Decls {
-					if !nameConflicts(decl, entry.name) {
-						continue
-					}
-					// Don't flag the entry's own declaration as a collision.
-					if movedFromGroups[entry.reloGroup] && declDefinesGroup(ix, decl, entry.reloGroup) {
-						continue
-					}
-					return fmt.Errorf("name collision: %q already exists in %q",
-						entry.name, file.Path)
-				}
+				return fmt.Errorf("name collision: %q already exists in %q",
+					entry.name, fd.file.Path)
 			}
 		}
 	}
@@ -320,30 +279,6 @@ func extractConstraintTag(constraint string) string {
 		return ""
 	}
 	return tag
-}
-
-// declDefinesGroup checks if a declaration's defining ident belongs to the given group.
-func declDefinesGroup(ix *mast.Index, decl ast.Decl, grp *mast.Group) bool {
-	switch d := decl.(type) {
-	case *ast.FuncDecl:
-		return ix.Group(d.Name) == grp
-	case *ast.GenDecl:
-		for _, spec := range d.Specs {
-			switch s := spec.(type) {
-			case *ast.TypeSpec:
-				if ix.Group(s.Name) == grp {
-					return true
-				}
-			case *ast.ValueSpec:
-				for _, n := range s.Names {
-					if ix.Group(n) == grp {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
 
 // The go command presents files in lexical order. A declaration moved

@@ -1,0 +1,27 @@
+# Moving Foo into a package that removes its own Foo in the same run.
+
+sub/b.go:Foo=-
+a.go:Foo -> sub/foo.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func Foo() int { return 1 }
+-- input/sub/b.go --
+package sub
+
+func Foo() int { return 2 }
+
+func Keep() int { return 3 }
+-- golden/sub/b.go --
+package sub
+
+func Keep() int { return 3 }
+-- golden/sub/foo.go --
+package sub
+
+func Foo() int { return 1 }

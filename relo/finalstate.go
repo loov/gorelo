@@ -1,0 +1,80 @@
+package relo
+
+import (
+	"cmp"
+	"go/ast"
+	"path/filepath"
+
+	"github.com/loov/gorelo/mast"
+)
+
+// finalOf returns the name and directory that the definition of grp in
+// file has after the run, and whether the run removes it. Checks that
+// ask whether a name is free in a package after the plan should go
+// through here rather than inferring it from moves or renames alone.
+func (cc *compileCtx) finalOf(grp *mast.Group, file *mast.File) (name, dir string, removed bool) {
+	if rr := cc.byDef[definition{grp, file}]; rr != nil {
+		return rr.TargetName, rr.TargetDir, isRemoval(rr)
+	}
+	return cmp.Or(cc.targetNames[grp], grp.Name), filepath.Dir(file.Path), false
+}
+
+// finalPackageDecls returns, for each top-level declaration of a file in
+// dir whose package clause is pkgName, the def idents that still hold
+// their name in dir after the run, keyed by that final name. Definitions
+// the run moves, renames or removes are reported under their final name
+// only when they stay in dir, so a vacated name is free.
+func (cc *compileCtx) finalPackageDecls(dir, pkgName string) map[string][]finalDecl {
+	out := make(map[string][]finalDecl)
+	for _, path := range sortedKeys(cc.ix.FilesByPath) {
+		f := cc.ix.FilesByPath[path]
+		if filepath.Dir(path) != dir || f.Syntax.Name.Name != pkgName {
+			continue
+		}
+		for _, decl := range f.Syntax.Decls {
+			if fd, ok := decl.(*ast.FuncDecl); ok && (fd.Recv != nil || fd.Name.Name == "init") {
+				continue
+			}
+			for _, id := range topLevelDefIdents(decl) {
+				if id.Name == "_" {
+					continue
+				}
+				// A redeclared name has no group; it stays as it is.
+				name := id.Name
+				grp := cc.ix.Group(id)
+				if grp != nil {
+					var finalDir string
+					var removed bool
+					name, finalDir, removed = cc.finalOf(grp, f)
+					if removed || finalDir != dir {
+						continue
+					}
+				}
+				out[name] = append(out[name], finalDecl{grp, f, decl})
+			}
+		}
+	}
+	return out
+}
+
+// finalDecl is a declaration that holds a name in its package after the run.
+type finalDecl struct {
+	group *mast.Group
+	file  *mast.File
+	decl  ast.Decl
+}
+
+// targetPkgName returns the package clause of the file rr moves into,
+// or "" when its directory has no package yet.
+func (cc *compileCtx) targetPkgName(rr *resolvedRelo) string {
+	if f := cc.ix.FilesByPath[rr.TargetFile]; f != nil {
+		return f.Syntax.Name.Name
+	}
+	if rr.File != nil && rr.SourceDir == rr.TargetDir {
+		return rr.File.Syntax.Name.Name
+	}
+	if pkg := cc.cachedPkgForDir(rr.TargetDir); pkg != nil {
+		return pkg.Name
+	}
+	return ""
+}

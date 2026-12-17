@@ -1,0 +1,23 @@
+# Removing Foo frees its name for Bar.
+
+Foo=-
+Bar=Foo
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func Foo() int { return 1 }
+
+func Bar() int { return 2 }
+
+func Use() int { return Bar() }
+-- golden/a.go --
+package pkg
+
+func Foo() int { return 2 }
+
+func Use() int { return Foo() }

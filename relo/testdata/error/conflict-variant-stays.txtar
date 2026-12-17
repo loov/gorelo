@@ -1,0 +1,24 @@
+# Only the linux variant of b.Foo leaves; the darwin one still holds
+# the name when a.Foo arrives.
+
+b/foo_linux.go:Foo -> c/foo_linux.go
+a/a.go:Foo -> b/new.go
+
+@error name collision: "Foo" already exists in
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func Foo() int { return 1 }
+-- input/b/foo_linux.go --
+package b
+
+func Foo() int { return 2 }
+-- input/b/foo_darwin.go --
+package b
+
+func Foo() int { return 3 }
