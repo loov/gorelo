@@ -429,6 +429,9 @@ func attachMethod(cc *compileCtx, rr *resolvedRelo, callSites bool) error {
 		return err
 	}
 	if tp := fd.Type.TypeParams; tp != nil && len(fieldListTypes(tp)) > len(recvParams) {
+		if rr.File.Pkg == nil {
+			return fmt.Errorf("cannot attach %q as method: unknown package of %s", rr.Group.Name, rr.File.Path)
+		}
 		if v := rr.File.Pkg.GoVersion; v != "" && version.Compare("go"+v, "go1.27") < 0 {
 			return fmt.Errorf("cannot attach %q as method: generic methods require go1.27 or later (module is go%s)", rr.Group.Name, v)
 		}
@@ -602,8 +605,8 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 	ix, edits := cc.ix, cc.edits
 	// The method expression names the receiver type by its final name.
 	typeName := rr.Relo.MethodOf
-	_, ptrRecv := recvType.(*ast.StarExpr)
-	if star, ok := recvType.(*ast.StarExpr); ok {
+	star, ptrRecv := recvType.(*ast.StarExpr)
+	if ptrRecv {
 		recvType = star.X
 	}
 	if tid, ok := unwrapIndex(recvType).(*ast.Ident); ok {
