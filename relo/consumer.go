@@ -1,8 +1,10 @@
 package relo
 
 import (
+	"cmp"
 	"go/ast"
 	"go/token"
+	"slices"
 	"sort"
 
 	ed "github.com/loov/gorelo/edit"
@@ -38,11 +40,22 @@ func computeConsumerEdits(cc *compileCtx) {
 	for grp := range movedGroups {
 		sortedGroups = append(sortedGroups, grp)
 	}
-	sort.Slice(sortedGroups, func(i, j int) bool {
-		if sortedGroups[i].Pkg != sortedGroups[j].Pkg {
-			return sortedGroups[i].Pkg < sortedGroups[j].Pkg
+	// Groups can share a package and name (methods of different types),
+	// so the position of the first ident breaks ties.
+	firstPos := func(g *mast.Group) token.Position {
+		if len(g.Idents) == 0 {
+			return token.Position{}
 		}
-		return sortedGroups[i].Name < sortedGroups[j].Name
+		return ix.Fset.Position(g.Idents[0].Ident.Pos())
+	}
+	slices.SortFunc(sortedGroups, func(a, b *mast.Group) int {
+		pa, pb := firstPos(a), firstPos(b)
+		return cmp.Or(
+			cmp.Compare(a.Pkg, b.Pkg),
+			cmp.Compare(a.Name, b.Name),
+			cmp.Compare(pa.Filename, pb.Filename),
+			cmp.Compare(pa.Offset, pb.Offset),
+		)
 	})
 
 	for _, grp := range sortedGroups {
@@ -63,14 +76,13 @@ func computeConsumerEdits(cc *compileCtx) {
 			if info == nil || !info.isCrossPackageMove() {
 				continue
 			}
-			qe := cc.classifyRefFrom(finalDir(info), id.File)
+			qe := cc.classifyRefFrom(info.TargetDir, id.File)
 
 			if qe.LocalRef {
 				cc.consumerRefs[id.Ident] = true
 				if qualified {
 					qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
-					selOff := ix.Fset.Position(id.Ident.Pos()).Offset
-					emitEdit(edits, filePath, qualOff, selOff, "", "consumer-qualifier")
+					emitEdit(edits, filePath, qualOff, identOff, "", "consumer-qualifier")
 				}
 				continue
 			}
