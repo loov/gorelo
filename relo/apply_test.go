@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -106,7 +107,7 @@ func TestApplyPlan_DeleteNonexistent(t *testing.T) {
 
 	plan := &Plan{
 		Edits: []FileEdit{
-			{Path: "/tmp/relo_test_nonexistent_file.go", IsDelete: true},
+			{Path: filepath.Join(t.TempDir(), "nonexistent.go"), IsDelete: true},
 		},
 	}
 	err := applyPlan(plan)
@@ -334,4 +335,51 @@ func TestCompileUnreadableTarget(t *testing.T) {
 	if !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("got %v, want permission error", err)
 	}
+}
+
+// checkContent fails unless path holds want.
+func checkContent(t *testing.T, path, want string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != want {
+		t.Errorf("%s = %q, want %q", filepath.Base(path), data, want)
+	}
+}
+
+func TestApplyPlan_PreservesMode(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(path, []byte("package old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyPlan(&Plan{Edits: []FileEdit{{Path: path, Content: "package new\n"}}}); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0600 {
+		t.Errorf("mode = %v, want 0600", fi.Mode().Perm())
+	}
+}
+
+func TestApplyPlan_ReadOnlyTarget(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(path, []byte("package old\n"), 0444); err != nil {
+		t.Fatal(err)
+	}
+	err := applyPlan(&Plan{Edits: []FileEdit{{Path: path, Content: "package new\n"}}})
+	if err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("got %v, want read-only error", err)
+	}
+	checkContent(t, path, "package old\n")
 }

@@ -3,9 +3,31 @@ package relo
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
+
+// applyStep is one file of a plan being applied.
+type applyStep struct {
+	name   string // path as given in the plan
+	path   string // file to replace, create or delete; name with symlinks resolved for writes
+	tmp    string // staged content, renamed to path
+	backup string // original file, moved aside
+	create bool
+	done   bool // path has been replaced or deleted
+}
+
+// String quotes the plan's path, and the resolved path when it differs.
+func (s *applyStep) String() string {
+	if s.path == s.name {
+		return strconv.Quote(s.name)
+	}
+	return fmt.Sprintf("%q (%q)", s.name, s.path)
+}
 
 // applyPlan writes all file edits to disk (phase 9).
 //
@@ -17,17 +39,14 @@ import (
 // succeeded; when a step fails, the backups are restored and the files
 // and directories the plan created are removed again.
 //
-// A written path that is a symlink is followed: the link stays and its
-// target receives the new content. A deleted symlink is removed itself.
+// A read-only file is refused. A written path that is a symlink is
+// followed: the link stays and its target receives the new content. A
+// deleted symlink is removed itself. Replaced files keep
+// their permission bits but not their owner, extended attributes or
+// other hard links; new files get 0666 minus the umask. Directories
+// emptied by deletions are left in place.
 func applyPlan(plan *Plan) (err error) {
-	type step struct {
-		tmp    string // staged content, renamed to path
-		path   string // file to replace, create or delete
-		backup string // original file, moved aside
-		create bool
-		done   bool // path has been replaced or deleted
-	}
-	var steps []*step
+	var steps []*applyStep
 	var dirs []string // directories created, parents first
 
 	defer func() {
@@ -44,7 +63,7 @@ func applyPlan(plan *Plan) (err error) {
 					rerr = os.Remove(s.path)
 				}
 				if rerr != nil {
-					err = errors.Join(err, fmt.Errorf("restoring %q: %w", s.path, rerr))
+					err = errors.Join(err, fmt.Errorf("restoring %v: %w", s, rerr))
 				} else {
 					s.backup = ""
 				}
@@ -66,8 +85,8 @@ func applyPlan(plan *Plan) (err error) {
 	}()
 
 	// backup moves s.path aside so that it can be restored.
-	backup := func(s *step) error {
-		f, err := os.CreateTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.orig")
+	backup := func(s *applyStep) error {
+		f, err := createTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.orig", 0600)
 		if err != nil {
 			return err
 		}
@@ -76,24 +95,26 @@ func applyPlan(plan *Plan) (err error) {
 		return os.Rename(s.path, s.backup)
 	}
 
-	var deletes []*step
+	var deletes []*applyStep
 	for _, fe := range plan.Edits {
-		path := fe.Path
-		if real, err := filepath.EvalSymlinks(path); err == nil && !fe.IsDelete && !fe.IsNew {
-			path = real
+		s := &applyStep{name: fe.Path, path: fe.Path, create: fe.IsNew}
+		if real, err := filepath.EvalSymlinks(fe.Path); err == nil && !fe.IsDelete && !fe.IsNew {
+			s.path = real
 		}
-		fi, statErr := os.Stat(path)
+		fi, statErr := os.Stat(s.path)
 		if statErr == nil && fi.IsDir() {
-			return fmt.Errorf("writing %q: is a directory", fe.Path)
+			return fmt.Errorf("writing %v: is a directory", s)
 		}
-		s := &step{path: path, create: fe.IsNew}
+		if statErr == nil && !fe.IsNew && fi.Mode().Perm()&0200 == 0 {
+			return fmt.Errorf("writing %v: file is read-only", s)
+		}
 		steps = append(steps, s)
 		if fe.IsDelete {
 			deletes = append(deletes, s)
 			continue
 		}
 
-		dir := filepath.Dir(path)
+		dir := filepath.Dir(s.path)
 		if fe.IsNew {
 			var missing []string
 			for d := dir; ; d = filepath.Dir(d) {
@@ -109,24 +130,24 @@ func applyPlan(plan *Plan) (err error) {
 				dirs = append(dirs, missing[i])
 			}
 		}
-		tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+		// 0666 lets the umask pick a new file's mode.
+		tmp, err := createTemp(dir, "."+filepath.Base(s.path)+".*.tmp", 0666)
 		if err != nil {
-			return fmt.Errorf("writing %q: %w", fe.Path, err)
+			return fmt.Errorf("writing %v: %w", s, err)
 		}
 		s.tmp = tmp.Name()
 		_, err = tmp.WriteString(fe.Content)
+		if err == nil {
+			err = tmp.Sync()
+		}
 		if cerr := tmp.Close(); err == nil {
 			err = cerr
 		}
-		if err == nil {
-			mode := os.FileMode(0644)
-			if statErr == nil {
-				mode = fi.Mode().Perm()
-			}
-			err = os.Chmod(s.tmp, mode)
+		if err == nil && statErr == nil {
+			err = os.Chmod(s.tmp, fi.Mode().Perm())
 		}
 		if err != nil {
-			return fmt.Errorf("writing %q: %w", fe.Path, err)
+			return fmt.Errorf("writing %v: %w", s, err)
 		}
 	}
 
@@ -137,14 +158,14 @@ func applyPlan(plan *Plan) (err error) {
 		if s.create {
 			// Link installs the staged file atomically without replacing a late arrival.
 			if err := os.Link(s.tmp, s.path); err != nil {
-				return fmt.Errorf("creating %q: %w", s.path, err)
+				return fmt.Errorf("creating %v: %w", s, err)
 			}
 			s.done = true
 			continue
 		}
 		if _, err := os.Lstat(s.path); err == nil {
 			if err := backup(s); err != nil {
-				return fmt.Errorf("writing %q: %w", s.path, err)
+				return fmt.Errorf("writing %v: %w", s, err)
 			}
 		}
 		if err := os.Rename(s.tmp, s.path); err != nil {
@@ -152,7 +173,7 @@ func applyPlan(plan *Plan) (err error) {
 				os.Rename(s.backup, s.path)
 				s.backup = ""
 			}
-			return fmt.Errorf("writing %q: %w", s.path, err)
+			return fmt.Errorf("writing %v: %w", s, err)
 		}
 		s.tmp = ""
 		s.done = true
@@ -160,9 +181,22 @@ func applyPlan(plan *Plan) (err error) {
 
 	for _, s := range deletes {
 		if err := backup(s); err != nil {
-			return fmt.Errorf("deleting %q: %w", s.path, err)
+			return fmt.Errorf("deleting %v: %w", s, err)
 		}
 		s.done = true
 	}
 	return nil
+}
+
+// createTemp is os.CreateTemp with a chosen permission, which the umask
+// then restricts.
+func createTemp(dir, pattern string, perm fs.FileMode) (*os.File, error) {
+	for range 100 {
+		name := filepath.Join(dir, strings.Replace(pattern, "*", strconv.FormatUint(rand.Uint64(), 36), 1))
+		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
+		}
+	}
+	return nil, fmt.Errorf("creating temp file in %q: too many collisions", dir)
 }
