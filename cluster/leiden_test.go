@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"math/rand/v2"
 	"slices"
 	"testing"
 )
@@ -21,6 +22,33 @@ func TestLeiden_Deterministic(t *testing.T) {
 			t.Fatalf("partition changed between runs with the same seed:\n got %v\nwant %v", got, want)
 		}
 	}
+}
+
+func TestLeiden_KeepsLocalMovePartition(t *testing.T) {
+	// Leiden used to return the refined partition when aggregation made
+	// no progress, which here gives [0 1 1 1 2 0] with Q=0.04.
+	g := NewGraph(6)
+	for _, e := range [][2]int{{0, 5}, {4, 0}, {5, 0}, {4, 0}, {0, 2}, {4, 2}, {1, 2}, {1, 3}, {4, 1}, {5, 1}} {
+		g.AddEdge(e[0], e[1], 1)
+	}
+	got := Leiden(g, 1, 0)
+	if q := Modularity(g, got, 1); q < 0.08-1e-9 {
+		t.Errorf("Q=%v < 0.08 for %v", q, got)
+	}
+}
+
+func TestLeiden_LargeSparse(t *testing.T) {
+	// The previous implementation recursed inside its pass loop and did
+	// not finish within minutes on graphs of this size.
+	const n = 5000
+	rng := rand.New(rand.NewPCG(3, 4))
+	g := NewGraph(n)
+	for u := range n {
+		for range 3 {
+			g.AddEdge(u, rng.IntN(n), 1)
+		}
+	}
+	Leiden(g, 1, 0)
 }
 
 func TestLeiden_TwoCliques(t *testing.T) {

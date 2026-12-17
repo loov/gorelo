@@ -13,57 +13,87 @@ import (
 // Standard modularity uses gamma=1.0. For Go packages, 1.0-2.0 is typical.
 //
 // seed controls deterministic node ordering for reproducibility.
+//
+// Every returned community induces a connected subgraph of g.
 func Leiden(g *Graph, gamma float64, seed uint64) []int {
-	n := g.NumNodes()
-	if n == 0 {
+	if g.NumNodes() == 0 {
 		return nil
 	}
+	rng := rand.New(rand.NewPCG(seed, 0))
 
-	communities := make([]int, n)
+	// membership maps each original node to its node in the current level.
+	membership := make([]int, g.NumNodes())
+	communities := make([]int, g.NumNodes())
 	for i := range communities {
+		membership[i] = i
 		communities[i] = i
 	}
 
-	rng := rand.New(rand.NewPCG(seed, 0))
-
-	for range 10 {
-		improved := localMove(g, communities, gamma, rng)
-		if !improved {
-			break
-		}
-		communities = refine(g, communities, gamma, rng)
-
-		agg, mapping := aggregate(g, communities)
-		if agg.NumNodes() == n {
+	for {
+		localMove(g, communities, gamma, rng)
+		if countDistinct(communities) == g.NumNodes() {
 			break
 		}
 
-		sub := Leiden(agg, gamma, seed)
-
-		// Map aggregated communities back to original nodes.
-		for i := range communities {
-			communities[i] = sub[mapping[i]]
+		refined := refine(g, communities, gamma, rng)
+		agg, mapping := aggregate(g, refined)
+		if agg.NumNodes() == g.NumNodes() {
+			break
 		}
-		n = agg.NumNodes()
+
+		// The aggregate starts from the unrefined partition, so the
+		// next level keeps the modularity reached so far.
+		aggCommunities := make([]int, agg.NumNodes())
+		for u, a := range mapping {
+			aggCommunities[a] = communities[u]
+		}
+		for i, u := range membership {
+			membership[i] = mapping[u]
+		}
+		g, communities = agg, compact(aggCommunities)
 	}
 
-	return compact(communities)
+	result := make([]int, len(membership))
+	for i, u := range membership {
+		result[i] = communities[u]
+	}
+	return compact(result)
 }
 
+// gainEpsilon is the minimum modularity gain for a move. It keeps
+// rounding noise from counting as an improvement.
+const gainEpsilon = 1e-12
+
 // localMove visits nodes in random order and greedily moves each to the
-// neighboring community that maximizes modularity gain. Repeats until
-// no moves improve.
+// neighboring community, or to an empty one, that maximizes modularity gain.
+// Repeats until no move improves. Community IDs must be in [0, NumNodes()).
 func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool {
 	n := g.NumNodes()
-	m2 := 2 * g.TotalWeight
-	if m2 == 0 {
+	m := g.TotalWeight
+	if m == 0 {
 		return false
 	}
 
-	// Precompute community degree sums.
-	commDegree := make(map[int]float64)
+	commDegree := make([]float64, n)
+	commSize := make([]int, n)
 	for u := range n {
 		commDegree[communities[u]] += g.Degree(u)
+		commSize[communities[u]]++
+	}
+	var empty []int
+	for c := range n {
+		if commSize[c] == 0 {
+			empty = append(empty, c)
+		}
+	}
+
+	weightTo := make([]float64, n)
+	var touched []int
+
+	// gain of placing u (detached, degree ku) into community c, up to a
+	// term that is the same for every c.
+	gain := func(c int, ku float64) float64 {
+		return weightTo[c]/m - gamma*ku*commDegree[c]/(2*m*m)
 	}
 
 	order := rng.Perm(n)
@@ -74,34 +104,44 @@ func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool 
 		for _, u := range order {
 			ku := g.Degree(u)
 			oldComm := communities[u]
-
-			// Remove u from its community for degree computation.
 			commDegree[oldComm] -= ku
+			commSize[oldComm]--
 
-			// Compute edge weight from u to each neighboring community.
-			weightTo := make(map[int]float64)
 			for _, e := range g.Adj[u] {
-				weightTo[communities[e.Target]] += e.Weight
+				c := communities[e.Target]
+				if weightTo[c] == 0 {
+					touched = append(touched, c)
+				}
+				weightTo[c] += e.Weight
 			}
 
 			bestComm := oldComm
-			bestGain := 0.0
-
-			// Sorted iteration makes ties resolve to the lowest community ID.
-			for _, c := range slices.Sorted(maps.Keys(weightTo)) {
-				wc := weightTo[c]
-				// delta_Q = wc/m - gamma * ku * commDegree[c] / (2m^2)
-				gain := wc/g.TotalWeight - gamma*ku*commDegree[c]/(m2*m2/2)
-				if gain > bestGain {
-					bestGain = gain
-					bestComm = c
+			bestGain := gain(oldComm, ku)
+			for _, c := range touched {
+				if gc := gain(c, ku); gc > bestGain+gainEpsilon {
+					bestGain, bestComm = gc, c
 				}
 			}
+			// An empty community has gain 0. There is always one when
+			// u shares its community, otherwise staying already gives 0.
+			if 0 > bestGain+gainEpsilon {
+				bestComm = empty[len(empty)-1]
+				empty = empty[:len(empty)-1]
+			}
+
+			for _, c := range touched {
+				weightTo[c] = 0
+			}
+			touched = touched[:0]
 
 			communities[u] = bestComm
 			commDegree[bestComm] += ku
-
+			commSize[bestComm]++
 			if bestComm != oldComm {
+				if commSize[oldComm] == 0 {
+					commDegree[oldComm] = 0
+					empty = append(empty, oldComm)
+				}
 				changed = true
 				anyImproved = true
 			}
@@ -111,91 +151,68 @@ func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool 
 	return anyImproved
 }
 
-// refine splits communities that are not well-connected internally.
-// Each community is re-examined: nodes start as singletons within their
-// community and are merged only if well-connected to the target subcommunity.
+// refine splits each community into subcommunities. Nodes start as
+// singletons, and a node that is still a singleton joins the subcommunity
+// within its community that gives the largest positive modularity gain.
+// A node only joins a subcommunity it has an edge to, so every
+// subcommunity is connected. Unlike the paper, there is no
+// gamma-connectivity check and moves are greedy rather than randomized.
 func refine(g *Graph, communities []int, gamma float64, rng *rand.Rand) []int {
 	n := g.NumNodes()
-	m2 := 2 * g.TotalWeight
-	if m2 == 0 {
-		return communities
+	m := g.TotalWeight
+
+	sub := make([]int, n)
+	subDegree := make([]float64, n)
+	subSize := make([]int, n)
+	for u := range n {
+		sub[u] = u
+		subDegree[u] = g.Degree(u)
+		subSize[u] = 1
+	}
+	if m == 0 {
+		return sub
 	}
 
-	refined := make([]int, n)
-	nextID := 0
+	weightTo := make([]float64, n)
+	var touched []int
 
-	// Group nodes by their community.
-	members := make(map[int][]int)
-	for u, c := range communities {
-		members[c] = append(members[c], u)
-	}
-
-	// Sorted iteration keeps rng.Shuffle calls and sub-community IDs stable.
-	for _, c := range slices.Sorted(maps.Keys(members)) {
-		nodes := members[c]
-		if len(nodes) == 1 {
-			refined[nodes[0]] = nextID
-			nextID++
+	for _, u := range rng.Perm(n) {
+		if subSize[sub[u]] != 1 {
 			continue
 		}
-
-		// Start each node in its own sub-community within this community.
-		subComm := make(map[int]int, len(nodes))
-		subDegree := make(map[int]float64)
-		for _, u := range nodes {
-			subComm[u] = nextID
-			subDegree[nextID] = g.Degree(u)
-			nextID++
-		}
-
-		nodeSet := make(map[int]bool, len(nodes))
-		for _, u := range nodes {
-			nodeSet[u] = true
-		}
-
-		// Try merging nodes within this community.
-		order := make([]int, len(nodes))
-		copy(order, nodes)
-		rng.Shuffle(len(order), func(i, j int) {
-			order[i], order[j] = order[j], order[i]
-		})
-
-		for _, u := range order {
-			ku := g.Degree(u)
-			oldSub := subComm[u]
-			subDegree[oldSub] -= ku
-
-			// Compute edge weight to each sub-community (only within this community).
-			weightTo := make(map[int]float64)
-			for _, e := range g.Adj[u] {
-				if !nodeSet[e.Target] {
-					continue
-				}
-				weightTo[subComm[e.Target]] += e.Weight
+		ku := g.Degree(u)
+		for _, e := range g.Adj[u] {
+			if communities[e.Target] != communities[u] {
+				continue
 			}
-
-			bestSub := oldSub
-			bestGain := 0.0
-
-			for _, sc := range slices.Sorted(maps.Keys(weightTo)) {
-				wc := weightTo[sc]
-				gain := wc/g.TotalWeight - gamma*ku*subDegree[sc]/(m2*m2/2)
-				if gain > bestGain {
-					bestGain = gain
-					bestSub = sc
-				}
+			c := sub[e.Target]
+			if weightTo[c] == 0 {
+				touched = append(touched, c)
 			}
-
-			subComm[u] = bestSub
-			subDegree[bestSub] += ku
+			weightTo[c] += e.Weight
 		}
 
-		for _, u := range nodes {
-			refined[u] = subComm[u]
+		// Staying alone has gain 0.
+		best, bestGain := sub[u], 0.0
+		for _, c := range touched {
+			gc := weightTo[c]/m - gamma*ku*subDegree[c]/(2*m*m)
+			if gc > bestGain+gainEpsilon {
+				best, bestGain = c, gc
+			}
+			weightTo[c] = 0
+		}
+		touched = touched[:0]
+
+		if best != sub[u] {
+			subSize[sub[u]] = 0
+			subDegree[sub[u]] = 0
+			sub[u] = best
+			subSize[best]++
+			subDegree[best] += ku
 		}
 	}
 
-	return compact(refined)
+	return compact(sub)
 }
 
 // aggregate builds a coarsened graph where each community becomes a single node.
@@ -261,6 +278,15 @@ func aggregate(g *Graph, communities []int) (*Graph, []int) {
 	}
 
 	return agg, mapping
+}
+
+// countDistinct returns the number of distinct values in communities.
+func countDistinct(communities []int) int {
+	seen := make(map[int]struct{}, len(communities))
+	for _, c := range communities {
+		seen[c] = struct{}{}
+	}
+	return len(seen)
 }
 
 // compact renumbers community IDs to be dense and 0-based.
