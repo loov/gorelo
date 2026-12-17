@@ -630,3 +630,41 @@ func TestCheckImportCycles(t *testing.T) {
 		})
 	}
 }
+
+func TestEnclosingMemberList(t *testing.T) {
+	t.Parallel()
+
+	file, _ := parseSource(t, `package p
+
+type T struct{ A int }
+
+type I interface{ M() }
+
+func f() {
+	type T struct{ X int }
+	_ = T{}
+}
+`)
+	tests := []struct {
+		field    string
+		wantName string
+		isStruct bool
+	}{
+		{"A", "T", true},
+		{"M", "I", false},
+		{"X", "", true}, // a local T is not the package-level T
+	}
+	for _, tt := range tests {
+		var ident *ast.Ident
+		ast.Inspect(file, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name == tt.field {
+				ident = id
+			}
+			return ident == nil
+		})
+		name, list, isStruct := enclosingMemberList(file, ident)
+		if name != tt.wantName || list == nil || isStruct != tt.isStruct {
+			t.Errorf("%s: got (%q, %v, %v), want (%q, non-nil, %v)", tt.field, name, list != nil, isStruct, tt.wantName, tt.isStruct)
+		}
+	}
+}

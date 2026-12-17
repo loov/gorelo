@@ -789,20 +789,28 @@ func (ei *embedIndex) init(cc *compileCtx) {
 
 // enclosingMemberList returns the field list of the innermost struct or
 // interface type containing ident, the name of the type it declares when
-// that type literal is the whole of a type spec, and whether it is a
-// struct.
+// that type literal is the whole of a package-level type spec, and
+// whether it is a struct.
 func enclosingMemberList(file *ast.File, ident *ast.Ident) (string, *ast.FieldList, bool) {
 	var typeName string
 	var list *ast.FieldList
 	var specName string
 	isStruct := false
+	local := false
 	ast.Inspect(file, func(n ast.Node) bool {
 		if n == nil || ident.Pos() < n.Pos() || ident.Pos() >= n.End() {
 			return false
 		}
 		switch t := n.(type) {
+		case *ast.BlockStmt:
+			// A type declared in a function body has no methods and is
+			// not the package-level type of the same name.
+			local = true
 		case *ast.TypeSpec:
 			specName = t.Name.Name
+			if local {
+				specName = ""
+			}
 			if _, ok := t.Type.(*ast.StructType); !ok {
 				if _, ok := t.Type.(*ast.InterfaceType); !ok {
 					specName = ""
