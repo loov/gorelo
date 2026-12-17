@@ -317,6 +317,9 @@ func (cc *compileCtx) cachedImportPath(dir string) string {
 	if v, ok := cc.importPathCache[dir]; ok {
 		return v
 	}
+	if cc.importPathCache == nil {
+		cc.importPathCache = make(map[string]string)
+	}
 	v := guessImportPath(dir)
 	cc.importPathCache[dir] = v
 	return v
@@ -330,7 +333,9 @@ func (cc *compileCtx) cachedPkgForDir(dir string) *mast.Package {
 	return nil
 }
 
-// cachedPackageLocalName returns the package local name for dir, using cached lookups.
+// cachedPackageLocalName returns the package local name for dir, using
+// cached lookups. resolve has already refused moves between directories
+// without an import path, so the guess has one to work from.
 func (cc *compileCtx) cachedPackageLocalName(dir string) string {
 	if pkg := cc.cachedPkgForDir(dir); pkg != nil {
 		return pkg.Name

@@ -731,3 +731,20 @@ func TestCompileRejectsInvalidRelos(t *testing.T) {
 		})
 	}
 }
+
+// Without a go.mod there is no import path to qualify references to a
+// declaration moved to another package.
+func TestCompileRejectsUnknownImportPath(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a.go": "package p\nfunc G() {}\nfunc H() { G() }\n",
+	})
+	if err := os.Remove(filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	relos := []Relo{{Ident: ix.FindDef("G", ""), MoveTo: filepath.Join(dir, "sub", "b.go")}}
+	_, err := Compile(ix, relos, nil, &Options{NoVerify: true})
+	if !errContains(err, "cannot determine import path") {
+		t.Errorf("Compile error = %v, want one about the import path", err)
+	}
+}

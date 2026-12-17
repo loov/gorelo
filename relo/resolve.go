@@ -229,6 +229,19 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 		return nil, err
 	}
 
+	// References across packages are qualified by import path, so a
+	// move between directories needs one for both ends.
+	for _, rr := range resolved {
+		if !rr.isCrossPackageMove() {
+			continue
+		}
+		for _, dir := range []string{rr.SourceDir, rr.TargetDir} {
+			if cc.cachedImportPath(dir) == "" {
+				return nil, fmt.Errorf("cannot determine import path for %s (no go.mod?)", dir)
+			}
+		}
+	}
+
 	// Include synthesized methods when propagating each group's final name.
 	for _, rr := range resolved {
 		if rr.TargetName != rr.Group.Name && renames[rr.Group] == "" {
