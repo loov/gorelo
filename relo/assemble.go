@@ -62,7 +62,7 @@ func collectFileMoveSourcePaths(infos []*fileMoveInfo) map[string]bool {
 // on the final layout produced by plan.Apply, and before
 // removeUnusedImportsText so any imports it adds that turn out to be
 // unused get pruned in the same run. Entries are pre-deduped and
-// alias-resolved at addition time (see addImportEntry); addImports
+// alias-resolved at addition time (see addImportEntryAt); addImports
 // handles the actual insertion.
 func (a *assembler) applyImportsPass() error {
 	for _, filePath := range sortedKeys(a.imports.byFile) {

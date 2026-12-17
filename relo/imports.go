@@ -16,7 +16,7 @@ import (
 
 // importChange describes import modifications needed for a file.
 // Existing is loaded lazily from the file's parsed AST on the first
-// call to addImportEntry; Add accumulates new imports. Each entry's
+// call to addImportEntryAt; Add accumulates new imports. Each entry's
 // Alias field carries any explicit alias (from the source spec, the
 // package's real name when it differs from the path basename, or
 // collision resolution).
@@ -26,7 +26,7 @@ type importChange struct {
 	Add            []importEntry
 
 	// used maps local name → import path for all entries in Existing and Add.
-	// Maintained incrementally by loadExistingImports and addImportEntry.
+	// Maintained incrementally by loadExistingImports and addImportEntryAt.
 	used map[string]string
 
 	// reserved holds identifiers declared or referenced in the file (or
@@ -129,26 +129,19 @@ func addBlankImport(is *importSet, ix *mast.Index, filePath, impPath string) {
 	ic.Add = append(ic.Add, importEntry{Path: impPath, Alias: "_"})
 }
 
-// addImportEntry registers entry as an import to add to filePath. On the
-// first call for a file, the file's pre-existing imports are loaded
-// from the index into ic.Existing. When entry.Alias is empty and the
-// package's real name (per ix.Pkgs) differs from the path basename, an
-// explicit alias is set so the rewritten code's qualifier resolves.
-// The entry is deduplicated against both Existing and Add by import
-// path; if its desired local name still collides with a different
-// already-known import, a parent-prefixed alias is assigned and
-// recorded in ic.Aliases. applyImportsPass picks the entries up after
-// assembly. It returns the local name the file will use for the
-// import; for an entry without an explicit alias that is the name of
-// an existing import of the same path, if any.
-func addImportEntry(is *importSet, ix *mast.Index, filePath string, entry importEntry) string {
-	return addImportEntryAt(is, ix, filePath, entry, nil)
-}
-
-// addImportEntryAt is addImportEntry for a use site where the names in
-// site are declared and would shadow an import. An existing import of
-// the path whose name is in site is not reused; the path is imported
-// again under a name that is free.
+// addImportEntryAt registers entry as an import to add to filePath and
+// returns the local name the file will use for it. On the first call
+// for a file, the file's pre-existing imports are loaded from the index
+// into ic.Existing. When entry.Alias is empty and the package's real
+// name (per ix.Pkgs) differs from the guess from its path, an explicit
+// alias is set so the rewritten code's qualifier resolves. An entry
+// without an explicit alias reuses an existing or queued import of the
+// same path. If the desired local name is taken by another import or
+// by a name in the file, a parent-prefixed alias or a numeric suffix
+// is used. The names in site are declared at the use site and would
+// shadow an import: an import of the path under such a name is not
+// reused, and the path is imported again under a free name.
+// applyImportsPass picks the entries up after assembly.
 func addImportEntryAt(is *importSet, ix *mast.Index, filePath string, entry importEntry, site map[string]bool) string {
 	ic := is.ensureFile(filePath)
 	loadExistingImports(ic, ix, filePath)
@@ -439,15 +432,7 @@ func (is *importSet) ensureFile(path string) *importChange {
 
 // findPkgForDir returns the non-test package whose files reside in dir, or nil.
 func findPkgForDir(ix *mast.Index, dir string) *mast.Package {
-	for _, pkg := range ix.Pkgs {
-		if len(pkg.Files) == 0 || strings.HasSuffix(pkg.Name, "_test") {
-			continue
-		}
-		if filepath.Dir(pkg.Files[0].Path) == dir {
-			return pkg
-		}
-	}
-	return nil
+	return buildPkgByDir(ix)[dir]
 }
 
 // buildPkgByDir builds a dir → *mast.Package map for all non-test packages.
@@ -476,16 +461,6 @@ func importLocalName(imp *ast.ImportSpec, impPath string) string {
 		return imp.Name.Name
 	}
 	return guessImportLocalName(impPath)
-}
-
-// packageLocalName returns the actual package name for a directory by
-// checking the index. Falls back to guessImportLocalName when the
-// package is not in the index (e.g., new target directories).
-func packageLocalName(ix *mast.Index, dir string) string {
-	if pkg := findPkgForDir(ix, dir); pkg != nil {
-		return pkg.Name
-	}
-	return guessImportLocalName(guessImportPath(dir))
 }
 
 // guessImportLocalName derives the package name from an import path.

@@ -144,10 +144,10 @@ func TestAddImportEntry_FirstKeepsShortName(t *testing.T) {
 	// When two imports share a localName, the first keeps the short
 	// name; subsequent ones get a parent-prefixed alias. Equivalent
 	// to the former resolveCollisions behavior, expressed via the
-	// addImportEntry path.
+	// addImportEntryAt path.
 	is := &importSet{byFile: make(map[string]*importChange)}
-	addImportEntry(is, nil, "/dst/file.go", importEntry{Path: "crypto/rand"})
-	addImportEntry(is, nil, "/dst/file.go", importEntry{Path: "math/rand"})
+	addImportEntryAt(is, nil, "/dst/file.go", importEntry{Path: "crypto/rand"}, nil)
+	addImportEntryAt(is, nil, "/dst/file.go", importEntry{Path: "math/rand"}, nil)
 
 	ic := is.byFile["/dst/file.go"]
 	if ic == nil || len(ic.Add) != 2 {
@@ -167,9 +167,9 @@ func TestAddImportEntry_NumericSuffixWhenParentPrefixUsed(t *testing.T) {
 	// When parentPrefixedName is already taken, a numeric suffix is
 	// generated.
 	is := &importSet{byFile: make(map[string]*importChange)}
-	addImportEntry(is, nil, "/dst/file.go", importEntry{Path: "aaa/rand"})
-	addImportEntry(is, nil, "/dst/file.go", importEntry{Path: "bbb/rand"})
-	addImportEntry(is, nil, "/dst/file.go", importEntry{Path: "ccc/rand"})
+	addImportEntryAt(is, nil, "/dst/file.go", importEntry{Path: "aaa/rand"}, nil)
+	addImportEntryAt(is, nil, "/dst/file.go", importEntry{Path: "bbb/rand"}, nil)
+	addImportEntryAt(is, nil, "/dst/file.go", importEntry{Path: "ccc/rand"}, nil)
 
 	ic := is.byFile["/dst/file.go"]
 	if ic == nil || len(ic.Add) != 3 {
@@ -190,8 +190,8 @@ func TestAddImportEntry_NoCollision(t *testing.T) {
 	t.Parallel()
 
 	is := &importSet{byFile: make(map[string]*importChange)}
-	addImportEntry(is, nil, "/dst/file.go", importEntry{Path: "encoding/json"})
-	addImportEntry(is, nil, "/dst/file.go", importEntry{Path: "fmt"})
+	addImportEntryAt(is, nil, "/dst/file.go", importEntry{Path: "encoding/json"}, nil)
+	addImportEntryAt(is, nil, "/dst/file.go", importEntry{Path: "fmt"}, nil)
 
 	ic := is.byFile["/dst/file.go"]
 	if ic == nil || len(ic.Add) != 2 {
@@ -204,7 +204,7 @@ func TestAddImportEntry_NoCollision(t *testing.T) {
 	}
 }
 
-func TestPackageLocalName(t *testing.T) {
+func TestCachedPackageLocalName(t *testing.T) {
 	t.Parallel()
 
 	base := t.TempDir()
@@ -228,13 +228,13 @@ func TestPackageLocalName(t *testing.T) {
 		Pkgs: []*mast.Package{testPkg, mainPkg}, // _test first
 	}
 
-	got := packageLocalName(ix, libDir)
+	got := newTestCompileCtx(ix).cachedPackageLocalName(libDir)
 	if got != "mylib" {
-		t.Errorf("packageLocalName = %q, want %q", got, "mylib")
+		t.Errorf("cachedPackageLocalName = %q, want %q", got, "mylib")
 	}
 }
 
-func TestPackageLocalName_Integration(t *testing.T) {
+func TestCachedPackageLocalName_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads a real module via mast.Load")
 	}
@@ -280,13 +280,13 @@ func TestPackageLocalName_Integration(t *testing.T) {
 		t.Fatal("mylib package not found in index")
 	}
 
-	got := packageLocalName(ix, libDir)
+	got := newTestCompileCtx(ix).cachedPackageLocalName(libDir)
 	if got != "mylib" {
-		t.Errorf("packageLocalName = %q, want %q", got, "mylib")
+		t.Errorf("cachedPackageLocalName = %q, want %q", got, "mylib")
 	}
 }
 
-func TestPackageLocalName_Fallback(t *testing.T) {
+func TestCachedPackageLocalName_Fallback(t *testing.T) {
 	t.Parallel()
 
 	// When the directory has no packages in the index, fall back to
@@ -302,9 +302,9 @@ func TestPackageLocalName_Fallback(t *testing.T) {
 	}
 
 	ix := &mast.Index{}
-	got := packageLocalName(ix, subDir)
+	got := newTestCompileCtx(ix).cachedPackageLocalName(subDir)
 	if got != "mylib" {
-		t.Errorf("packageLocalName fallback = %q, want %q", got, "mylib")
+		t.Errorf("cachedPackageLocalName fallback = %q, want %q", got, "mylib")
 	}
 }
 
@@ -382,4 +382,8 @@ func Hello() {
 			t.Logf("  warning: %s", w.Message)
 		}
 	}
+}
+
+func newTestCompileCtx(ix *mast.Index) *compileCtx {
+	return &compileCtx{ix: ix, pkgByDir: buildPkgByDir(ix), importPathCache: make(map[string]string)}
 }
