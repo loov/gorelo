@@ -140,6 +140,8 @@ func TestLeiden_Empty(t *testing.T) {
 func TestLeiden_GammaSensitivity(t *testing.T) {
 	// Ring of 6 nodes with three pairs more strongly connected.
 	// 0=1  2=3  4=5  (strong), 1-2, 3-4, 5-0 (weak).
+	// The best partition is one community for gamma < 0.25, the three
+	// pairs for 0.25 < gamma < 5, and singletons for gamma > 5.
 	g := NewGraph(6)
 	g.AddEdge(0, 1, 5)
 	g.AddEdge(2, 3, 5)
@@ -148,22 +150,30 @@ func TestLeiden_GammaSensitivity(t *testing.T) {
 	g.AddEdge(3, 4, 1)
 	g.AddEdge(5, 0, 1)
 
-	lowGamma := Leiden(g, 0.5, 42)
-	highGamma := Leiden(g, 3.0, 42)
-
-	lowCount := countCommunities(lowGamma)
-	highCount := countCommunities(highGamma)
-
-	if highCount < lowCount {
-		t.Errorf("higher gamma should produce >= communities: low=%d (gamma=0.5), high=%d (gamma=3.0)",
-			lowCount, highCount)
+	for _, tc := range []struct {
+		gamma float64
+		want  []int
+	}{
+		{0.1, []int{0, 0, 0, 0, 0, 0}},
+		{1, []int{0, 0, 1, 1, 2, 2}},
+		{10, []int{0, 1, 2, 3, 4, 5}},
+	} {
+		got := Leiden(g, tc.gamma, 42)
+		if !samePartition(got, tc.want) {
+			t.Errorf("gamma=%v: got %v, want %v", tc.gamma, got, tc.want)
+		}
 	}
 }
 
-func countCommunities(communities []int) int {
-	seen := map[int]bool{}
-	for _, c := range communities {
-		seen[c] = true
+// samePartition reports whether a and b group nodes the same way,
+// ignoring community IDs.
+func samePartition(a, b []int) bool {
+	for i := range a {
+		for j := range a {
+			if (a[i] == a[j]) != (b[i] == b[j]) {
+				return false
+			}
+		}
 	}
-	return len(seen)
+	return true
 }
