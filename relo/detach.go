@@ -479,22 +479,43 @@ func checkAttachRecvType(cc *compileCtx, rr *resolvedRelo, typ ast.Expr) error {
 	if ts == nil {
 		return fail("cannot find the type declaration")
 	}
-	if ts.Assign.IsValid() {
-		target, ok := unwrapIndex(ts.Type).(*ast.Ident)
-		var tg *mast.Group
-		if ok {
-			tg = ix.Group(target)
+	// Follow defined types and aliases declared in the module to the
+	// underlying type. A cycle is a type error, so the walk is bounded.
+	for range 32 {
+		if ts.Assign.IsValid() {
+			switch ts.Type.(type) {
+			case *ast.IndexExpr, *ast.IndexListExpr:
+				return fail("the type is an alias of an instantiated generic type")
+			}
+			target, ok := ts.Type.(*ast.Ident)
+			var tg *mast.Group
+			if ok {
+				tg = ix.Group(target)
+			}
+			if tg == nil || tg.Kind != mast.ObjectTypeName || tg.Pkg != grp.Pkg {
+				return fail("the type is an alias of a type declared in another package")
+			}
 		}
-		if tg == nil || tg.Kind != mast.ObjectTypeName || tg.Pkg != grp.Pkg {
-			return fail("the type is an alias of a type declared in another package")
+		var next *ast.Ident
+		switch t := unwrapIndex(ts.Type).(type) {
+		case *ast.InterfaceType:
+			return fail("the type is an interface")
+		case *ast.StarExpr:
+			return fail("the type is a pointer type")
+		case *ast.Ident:
+			next = t
+		case *ast.SelectorExpr:
+			next = t.Sel
 		}
-		return nil
-	}
-	switch ts.Type.(type) {
-	case *ast.InterfaceType:
-		return fail("the type is an interface")
-	case *ast.StarExpr:
-		return fail("the type is a pointer type")
+		if next == nil {
+			return nil
+		}
+		if ix.Group(next) == nil && (next.Name == "error" || next.Name == "any" || next.Name == "comparable") {
+			return fail("the type is an interface")
+		}
+		if ts = typeSpecFor(ix, next); ts == nil {
+			return nil
+		}
 	}
 	return nil
 }

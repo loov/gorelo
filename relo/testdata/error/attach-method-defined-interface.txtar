@@ -1,0 +1,18 @@
+# Methods cannot be declared on a defined type whose underlying type is
+# an interface.
+
+@error the type is an interface
+Helper=T#H
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type I interface{ M() }
+
+type T I
+
+func Helper(t T) { t.M() }

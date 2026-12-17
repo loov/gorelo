@@ -1,0 +1,20 @@
+# Methods cannot be declared on a defined type whose underlying type is
+# a pointer.
+
+@error the type is a pointer type
+Helper=P#H
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/main.go --
+package mypkg
+
+type T struct{}
+
+type Q *T
+
+type P Q
+
+func Helper(p P) {}
