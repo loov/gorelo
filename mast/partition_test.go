@@ -63,3 +63,22 @@ func TestPartitionConfigs(t *testing.T) {
 		t.Errorf("sets cover %d configurations, want %d", total, want)
 	}
 }
+
+func TestPartitionToolchainTags(t *testing.T) {
+	t.Parallel()
+	sets := partitionFiles(parseFiles(t,
+		"a.go", "package p\n",
+		"a_cgo.go", "//go:build cgo\n\npackage p\n\nfunc F() {}\n",
+		"a_nocgo.go", "//go:build !cgo\n\npackage p\n\nfunc F() {}\n",
+	))
+	// Each variant is selected by real configurations, not left to the
+	// fallback for constraints nothing satisfies.
+	for _, set := range sets {
+		if len(set.cfgs) == 0 {
+			t.Errorf("set %v covers no configuration", set.files)
+		}
+	}
+	if len(sets) != 2 {
+		t.Errorf("got %d sets, want 2", len(sets))
+	}
+}

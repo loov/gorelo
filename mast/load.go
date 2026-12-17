@@ -382,7 +382,7 @@ func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkg
 
 	_ = types.NewChecker(tcfg, ix.Fset, tpkg, info).Files(astFiles)
 
-	resolveInfo(ix, info, fileMap)
+	resolveInfo(ix, info, astFiles, fileMap)
 	return tpkg, info
 }
 
@@ -876,6 +876,14 @@ func partitionFiles(files []parsedFile) []fileSet {
 		return sets
 	}
 
+	// Toolchain tags (cgo, go1.N, ...) don't count against MaxCustomTags,
+	// but both values are still worth checking when only a few appear:
+	// a cgo file and its !cgo fallback are separate builds.
+	vars := custom
+	if tc := toolchainTags(exprs); len(tc) <= maxToolchainTags {
+		vars = append(slices.Clone(custom), tc...)
+	}
+
 	// Group the configurations by the tag groups they select.
 	type selection struct {
 		tags []int
@@ -886,9 +894,9 @@ func partitionFiles(files []parsedFile) []fileSet {
 	selected := make([]bool, len(tagOrder))
 	for _, goos := range slices.Sorted(maps.Keys(buildtags.KnownOS)) {
 		for _, goarch := range slices.Sorted(maps.Keys(buildtags.KnownArch)) {
-			for mask := range 1 << len(custom) {
-				cfg := &buildConfig{goos: goos, goarch: goarch, tags: make(map[string]bool, len(custom))}
-				for i, tag := range custom {
+			for mask := range 1 << len(vars) {
+				cfg := &buildConfig{goos: goos, goarch: goarch, tags: make(map[string]bool, len(vars))}
+				for i, tag := range vars {
 					cfg.tags[tag] = mask&(1<<i) != 0
 				}
 				key := buildtags.Selection(exprs, cfg.has)
@@ -943,6 +951,24 @@ func partitionFiles(files []parsedFile) []fileSet {
 		}
 	}
 	return sets
+}
+
+// maxToolchainTags bounds how many toolchain tags are enumerated on top
+// of the custom ones; past it they are all false.
+const maxToolchainTags = 2
+
+// toolchainTags returns the tags in exprs that the go command sets itself.
+func toolchainTags(exprs []constraint.Expr) []string {
+	tags := map[string]bool{}
+	for _, e := range exprs {
+		e.Eval(func(tag string) bool {
+			if buildtags.Toolchain(tag) {
+				tags[tag] = true
+			}
+			return false
+		})
+	}
+	return slices.Sorted(maps.Keys(tags))
 }
 
 // fileSet is a set of files type-checked together, and the build
