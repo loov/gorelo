@@ -40,14 +40,15 @@ func shouldSkip(obj types.Object) bool {
 }
 
 // resolveInfo processes a single type-check pass's Info, building
-// and populating groups in the index.
-func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
+// and populating groups in the index. astFiles are the files the pass
+// checked; info holds nothing for the package's other files.
+func resolveInfo(ix *Index, info *types.Info, astFiles []*ast.File, fileMap map[*ast.File]*File) {
 	// Build O(1) filename lookup for fileForIdent.
-	byName := filesByName(fileMap)
+	byName := filesByName(astFiles, fileMap)
 
 	// Build a map from Sel ident to its package qualifier ident
 	// for expressions like pkg.Name.
-	qualifiers := buildQualifierMap(info, fileMap)
+	qualifiers := buildQualifierMap(info, astFiles)
 	fields := newFieldOwnerCache()
 
 	for sel, qual := range qualifiers {
@@ -115,7 +116,7 @@ func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
 	// case clause, rather than in info.Defs for the guard ident
 	// itself. Register the guard ident as a Def so rewrites that
 	// iterate a group's Def idents see the binding.
-	processTypeSwitchGuards(ix, info, fileMap, qualifiers, byName, fields)
+	processTypeSwitchGuards(ix, info, astFiles, qualifiers, byName, fields)
 
 	// Process embedded fields: link the embedded field ident to the
 	// type name's group as well.
@@ -146,8 +147,8 @@ func resolveInfo(ix *Index, info *types.Info, fileMap map[*ast.File]*File) {
 // object (all case implicits share a position — the guard ident's
 // pos — so they collapse into one group via objectKeyFor's position-
 // based Scope key).
-func processTypeSwitchGuards(ix *Index, info *types.Info, fileMap map[*ast.File]*File, qualifiers map[*ast.Ident]*ast.Ident, byName map[string]*File, fields *fieldOwnerCache) {
-	for astFile := range fileMap {
+func processTypeSwitchGuards(ix *Index, info *types.Info, astFiles []*ast.File, qualifiers map[*ast.Ident]*ast.Ident, byName map[string]*File, fields *fieldOwnerCache) {
+	for _, astFile := range astFiles {
 		ast.Inspect(astFile, func(n ast.Node) bool {
 			ts, ok := n.(*ast.TypeSwitchStmt)
 			if !ok {
@@ -203,9 +204,9 @@ func typeSwitchGuardIdent(ts *ast.TypeSwitchStmt) *ast.Ident {
 // buildQualifierMap walks the AST to find selector expressions where
 // X is a package name (e.g. pkg.Type). It returns a map from the Sel
 // ident to the package qualifier ident.
-func buildQualifierMap(info *types.Info, fileMap map[*ast.File]*File) map[*ast.Ident]*ast.Ident {
+func buildQualifierMap(info *types.Info, astFiles []*ast.File) map[*ast.Ident]*ast.Ident {
 	qualifiers := map[*ast.Ident]*ast.Ident{}
-	for astFile := range fileMap {
+	for _, astFile := range astFiles {
 		ast.Inspect(astFile, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
@@ -308,11 +309,13 @@ func fileForIdent(ident *ast.Ident, fset *token.FileSet, byName map[string]*File
 	return nil
 }
 
-// filesByName builds a lookup map from filename to *File.
-func filesByName(fileMap map[*ast.File]*File) map[string]*File {
-	m := make(map[string]*File, len(fileMap))
-	for _, f := range fileMap {
-		m[f.Path] = f
+// filesByName builds a lookup map from filename to *File for astFiles.
+func filesByName(astFiles []*ast.File, fileMap map[*ast.File]*File) map[string]*File {
+	m := make(map[string]*File, len(astFiles))
+	for _, af := range astFiles {
+		if f := fileMap[af]; f != nil {
+			m[f.Path] = f
+		}
 	}
 	return m
 }
