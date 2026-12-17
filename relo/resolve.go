@@ -158,6 +158,9 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 				return nil, fmt.Errorf("conflicting relos for %q: (%q, %q) vs (%q, %q)",
 					grp.Name, existing.TargetFile, existing.TargetName, newTarget, newName)
 			}
+			if e := existing.Relo; e.MethodOf != r.MethodOf || e.Detach != r.Detach || e.Remove != r.Remove {
+				return nil, fmt.Errorf("conflicting relos for %q: they disagree on attach, detach or remove", grp.Name)
+			}
 			// Identical — silently deduplicate.
 			continue
 		}

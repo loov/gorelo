@@ -308,27 +308,38 @@ func TestResolve_MethodAutoSynthesis(t *testing.T) {
 }
 
 // TestResolve_ConflictingExplicitRelos tests that two explicit relos
-// for the same group with different targets produce an error.
+// for the same group that disagree produce an error.
 func TestResolve_ConflictingExplicitRelos(t *testing.T) {
 	t.Parallel()
 
 	ix := loadTestIndex(t, map[string]string{
-		"main.go": "package p\n\nvar X = 1\n",
+		"main.go": "package p\n\nvar X = 1\n\ntype T struct{}\n\ntype U struct{}\n\nfunc F(t T) {}\n\nfunc (T) M() {}\n",
 	})
-
-	varIdent := findDefIdentInIndex(ix, "X")
-	if varIdent == nil {
-		t.Fatal("var X not found")
+	dir := filepath.Dir(ix.Pkgs[0].Files[0].Path)
+	x := findDefIdentInIndex(ix, "X")
+	f := findDefIdentInIndex(ix, "F")
+	m := findDefIdentInIndex(ix, "M")
+	if x == nil || f == nil || m == nil {
+		t.Fatal("declarations not found")
 	}
 
-	plan := &Plan{}
-	relos := []Relo{
-		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "a.go")},
-		{Ident: varIdent, MoveTo: filepath.Join(filepath.Dir(ix.Pkgs[0].Files[0].Path), "b.go")},
+	tests := []struct {
+		name string
+		a, b Relo
+	}{
+		{"targets", Relo{Ident: x, MoveTo: filepath.Join(dir, "a.go")}, Relo{Ident: x, MoveTo: filepath.Join(dir, "b.go")}},
+		{"attaches", Relo{Ident: f, MethodOf: "T"}, Relo{Ident: f, MethodOf: "U"}},
+		{"detach", Relo{Ident: m, Detach: true}, Relo{Ident: m}},
+		{"remove", Relo{Ident: x, Remove: true}, Relo{Ident: x}},
 	}
-	_, err := resolveTest(ix, plan, relos)
-	if !errContains(err, "conflicting relos") {
-		t.Fatalf("expected 'conflicting relos' error, got: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := resolveTest(ix, &Plan{}, []Relo{tt.a, tt.b})
+			if !errContains(err, "conflicting relos") {
+				t.Fatalf("expected 'conflicting relos' error, got: %v", err)
+			}
+		})
 	}
 }
 
