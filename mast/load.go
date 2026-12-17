@@ -356,6 +356,7 @@ func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkg
 
 	tpkg := types.NewPackage(pkgPath, pkgName)
 	tcfg := &types.Config{
+		GoVersion: goVersion(astFiles, fileMap),
 		Importer: importerFunc(func(path string) (*types.Package, error) {
 			if tp := imp(path); tp != nil {
 				return tp, nil
@@ -369,6 +370,18 @@ func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkg
 
 	resolveInfo(ix, info, fileMap)
 	return tpkg, info
+}
+
+// goVersion returns the language version for type-checking files, from
+// their package's go.mod, or "" when it is unknown.
+func goVersion(astFiles []*ast.File, fileMap map[*ast.File]*File) string {
+	if len(astFiles) == 0 {
+		return ""
+	}
+	if v := fileMap[astFiles[0]].Pkg.GoVersion; v != "" {
+		return "go" + v
+	}
+	return ""
 }
 
 // checkedPass is one type-check of a set of a package's files.
