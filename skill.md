@@ -149,7 +149,9 @@ declaration source (doc comment, signature, and body):
 - `*` matches any run of characters, including `/` and newlines.
 - `?` matches any single character.
 - `|` separates alternatives (`A|B|C`); a declaration matches when it
-  contains any one of them.
+  contains any one of them. An empty alternative is an error.
+- `\` makes the next `|`, `*`, `?` or `\` literal: `'a \|\| b'` finds
+  `a || b`.
 - A pattern with no wildcards is a literal substring.
 
 Unlike the name-oriented globs elsewhere, the pattern is unanchored, so

@@ -30,11 +30,15 @@ exec gorelo grep 'for*range|<-ctx'
 stdout 'method  Server.Serve'
 stdout 'func    Worker'
 
-# Empty alternatives are ignored, but an all-empty pattern is rejected.
-exec gorelo grep 'recover()|'
-stdout 'Server.Stop'
-! exec gorelo grep '||'
-stderr 'no non-empty patterns'
+# An empty alternative is rejected, so "x || y" is not read as "x " or
+# " y"; a backslash makes '|', '*' and '?' literal.
+! exec gorelo grep 'recover()|'
+stderr 'empty alternative'
+! exec gorelo grep 'a || b'
+stderr 'empty alternative'
+exec gorelo grep 'a \|\| b'
+stdout '1 declaration contain'
+stdout 'func    Either'
 
 # A source specifier restricts which files are searched.
 exec gorelo grep 'ctx.Done()' work.go
@@ -132,3 +136,8 @@ func Worker(ctx context.Context, tasks []int) {
 func Boom() {
 	panic("boom")
 }
+
+-- either.go --
+package main
+
+func Either(a, b bool) bool { return a || b }

@@ -189,6 +189,7 @@ Examples:
   gorelo grep 'ctx.Done()'             # decls whose source contains the snippet
   gorelo grep 'http.*Handler'          # '*' spans any text, including newlines
   gorelo grep 'panic(|recover('        # '|' matches any of several patterns
+  gorelo grep 'a \|\| b'                # '\' makes '|', '*' or '?' literal
   gorelo grep 'panic(' ./pkg.*         # restrict the search to a package
   gorelo grep 'recover()' 'DB.*'       # restrict to methods of type DB
 

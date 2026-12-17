@@ -25,7 +25,8 @@ import (
 // '*' matches any run of characters (including newlines), '?' matches any
 // single character, and a pattern with no wildcards is a literal substring.
 // Several alternatives may be separated by '|' ("A|B|C"); a declaration
-// matches when it contains any one of them.
+// matches when it contains any one of them. A backslash makes '|', '*',
+// '?' or '\' literal ("a \|\| b").
 //
 // Optional specifiers restrict which declarations are searched, using the
 // standard gorelo grammar with '*' and '?' globs in the name and source
@@ -48,7 +49,7 @@ func (c *cmdGrep) Setup(params clingy.Parameters) {
 	c.jsonOutput = params.Flag("json", "emit JSON output", false,
 		clingy.Transform(strconv.ParseBool), clingy.Boolean).(bool)
 	c.pattern = params.Arg("pattern",
-		"glob to find in declaration source ('*' and '?' wildcards; '|' separates alternatives; no wildcards = literal substring)").(string)
+		"glob to find in declaration source ('*' and '?' wildcards; '|' separates alternatives; '\\' escapes them; no wildcards = literal substring)").(string)
 	c.args = params.Arg("specifier",
 		"optional scope (e.g. ./pkg.*, file.go, Name*, Type.Method*); '*' and '?' globs supported",
 		clingy.Repeated, clingy.Optional).([]string)
@@ -213,37 +214,45 @@ func lineAt(file *mast.File, tf *token.File, offset int) (int, string) {
 // compileContentGlob translates a content glob into an unanchored, dotall
 // regexp. The pattern may hold several alternatives separated by '|'; a
 // declaration matches when it contains any one of them. Within each
-// alternative '*' becomes ".*", '?' becomes ".", and every other character
+// alternative '*' becomes ".*", '?' becomes ".", a backslash before '|',
+// '*', '?' or '\\' makes that character literal, and every other character
 // is matched literally, so an alternative with no wildcards behaves as a
-// plain substring search.
+// plain substring search. An empty alternative is an error, so that
+// "x || y" is not silently read as "x " or " y".
 func compileContentGlob(pattern string) (*regexp.Regexp, error) {
 	var alts []string
-	for alt := range strings.SplitSeq(pattern, "|") {
-		if alt == "" {
-			continue
+	var alt strings.Builder
+	endAlt := func() error {
+		if alt.Len() == 0 {
+			return fmt.Errorf(`empty alternative; write \| to match a literal '|'`)
 		}
-		alts = append(alts, globToRegexp(alt))
+		alts = append(alts, alt.String())
+		alt.Reset()
+		return nil
 	}
-	if len(alts) == 0 {
-		return nil, fmt.Errorf("no non-empty patterns")
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; {
+		case c == '\\' && i+1 < len(pattern) && strings.IndexByte(`|*?\`, pattern[i+1]) >= 0:
+			i++
+			alt.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
+		case c == '|':
+			if err := endAlt(); err != nil {
+				return nil, err
+			}
+		case c == '*':
+			alt.WriteString(".*")
+		case c == '?':
+			alt.WriteString(".")
+		default:
+			// QuoteMeta passes the bytes of a multi-byte rune through
+			// unchanged, so the rune is rebuilt in the output.
+			alt.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
+		}
+	}
+	if err := endAlt(); err != nil {
+		return nil, err
 	}
 	return regexp.Compile("(?s)(?:" + strings.Join(alts, "|") + ")")
-}
-
-// globToRegexp translates a single glob alternative into a regexp fragment.
-func globToRegexp(glob string) string {
-	var sb strings.Builder
-	for _, r := range glob {
-		switch r {
-		case '*':
-			sb.WriteString(".*")
-		case '?':
-			sb.WriteString(".")
-		default:
-			sb.WriteString(regexp.QuoteMeta(string(r)))
-		}
-	}
-	return sb.String()
 }
 
 // grepSpec is a parsed scope filter restricting which declarations are
