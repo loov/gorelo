@@ -928,7 +928,7 @@ func checkImportCycles(cc *compileCtx) error {
 			var err error
 			syntax, err = parser.ParseFile(token.NewFileSet(), path, fs.content, parser.ImportsOnly)
 			if err != nil {
-				continue
+				return fmt.Errorf("planned edit does not parse: %w", err)
 			}
 		}
 		// External test packages and ignored generators may import the

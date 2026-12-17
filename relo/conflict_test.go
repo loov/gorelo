@@ -3,6 +3,7 @@ package relo
 import (
 	"go/ast"
 	"go/token"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -585,5 +586,47 @@ func G(x int) { _ = x /* IN */ }
 	})
 	if checked != 14 {
 		t.Errorf("checked %d marked idents, want 14", checked)
+	}
+}
+
+func TestCheckImportCycles(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/m\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := FileEdit{Path: filepath.Join(dir, "a", "a.go"), Content: "package a\n\nimport _ \"example.com/m/b\"\n"}
+	b := FileEdit{Path: filepath.Join(dir, "b", "b.go"), Content: "package b\n\nimport _ \"example.com/m/a\"\n"}
+	broken := FileEdit{Path: filepath.Join(dir, "c", "c.go"), Content: "package c\n\nimport (\n"}
+
+	tests := []struct {
+		name    string
+		edits   []FileEdit
+		wantErr string
+	}{
+		{"no cycle", []FileEdit{a}, ""},
+		{"cycle", []FileEdit{a, b}, "import cycle not allowed: example.com/m/a -> example.com/m/b -> example.com/m/a"},
+		{"unparsable edit", []FileEdit{a, broken}, "planned edit does not parse"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cc := &compileCtx{
+				ix:              &mast.Index{FilesByPath: map[string]*mast.File{}},
+				plan:            &Plan{Edits: tt.edits},
+				importPathCache: map[string]string{},
+				pkgByDir:        map[string]*mast.Package{},
+			}
+			err := checkImportCycles(cc)
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if tt.wantErr == "" && got != "" || !strings.Contains(got, tt.wantErr) {
+				t.Errorf("got error %q, want %q", got, tt.wantErr)
+			}
+		})
 	}
 }
