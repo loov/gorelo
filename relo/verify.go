@@ -20,8 +20,9 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
-// Verify type-checks the packages the plan edits, and the packages
-// that import them, with the plan's contents in place. It returns an
+// Verify type-checks the packages the plan edits, and the packages in
+// ix.Pkgs that import them, with the plan's contents in place.
+// Importers that ix did not load are not checked. It returns an
 // error listing every type error that the unedited tree does not have,
 // so a module with errors of its own can still be refactored. Errors
 // from loading the packages, which carry no position, are listed
@@ -49,9 +50,9 @@ func Verify(ix *mast.Index, plan *Plan) error {
 		overlay[fe.Path] = []byte(fe.Content)
 	}
 
-	// Every package that imports an edited one, directly or through
-	// others, sees its new API: an alias or an embedded type can carry
-	// it to packages that never import the edited one.
+	// Every loaded package that imports an edited one, directly or
+	// through others, sees its new API: an alias or an embedded type
+	// can carry it to packages that never import the edited one.
 	importers := make(map[string][]string)
 	for _, pkg := range ix.Pkgs {
 		for _, f := range pkg.Files {
