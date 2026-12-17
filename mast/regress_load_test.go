@@ -309,3 +309,23 @@ func TestMalformedGoBuildReported(t *testing.T) {
 		t.Errorf("Errors = %v, want one //go:build parse error", ix.Errors)
 	}
 }
+
+// TestDiscoverPkgNameSkipsIgnoreConjunction verifies that a generator
+// built only with the ignore tag does not name a directory the walk
+// discovers.
+func TestDiscoverPkgNameSkipsIgnoreConjunction(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go":         "package m\n",
+		"p/gen.go":     "//go:build ignore && tools\n\npackage main\n",
+		"p/p_plan9.go": "package p\n",
+	})
+	for _, pkg := range ix.Pkgs {
+		if pkg.Path == "m/p" && pkg.Name != "p" {
+			t.Errorf("m/p: Name = %q, want p", pkg.Name)
+		}
+	}
+	if !hasPkg(ix, "m/p") {
+		t.Error("m/p not loaded")
+	}
+}

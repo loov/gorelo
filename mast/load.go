@@ -1146,8 +1146,9 @@ func discoverMissedDirs(roots []walkRoot, loadedDirs map[string]bool) []string {
 	return missed
 }
 
-// A directory may contain only tagged tests. Prefer a production file
-// when present, then fall back to the test package's base name.
+// discoverPkgName returns the package name of the .go files in dir, or
+// "". A directory may contain only tagged tests, so a production file
+// wins when present, then the test package's base name.
 func discoverPkgName(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -1161,7 +1162,6 @@ func discoverPkgName(dir string) string {
 		}
 		path := filepath.Join(dir, name)
 		src, err := os.ReadFile(path)
-		// "ignore" files are often generators with their own package clause.
 		if err != nil {
 			continue
 		}
@@ -1170,7 +1170,9 @@ func discoverPkgName(dir string) string {
 		if err != nil || f.Name == nil {
 			continue
 		}
-		if e, _ := headerConstraint(fset, f); e != nil && e.String() == "ignore" {
+		// Files built only with the ignore tag are often generators
+		// with their own package clause.
+		if e, _ := headerConstraint(fset, f); requiresTag(e, "ignore") {
 			continue
 		}
 		if strings.HasSuffix(name, "_test.go") {
@@ -1180,6 +1182,20 @@ func discoverPkgName(dir string) string {
 		return f.Name.Name
 	}
 	return testPkg
+}
+
+// requiresTag reports whether e can only be true when tag is set. It
+// looks through && and || but not through negation.
+func requiresTag(e constraint.Expr, tag string) bool {
+	switch e := e.(type) {
+	case *constraint.TagExpr:
+		return e.Tag == tag
+	case *constraint.AndExpr:
+		return requiresTag(e.X, tag) || requiresTag(e.Y, tag)
+	case *constraint.OrExpr:
+		return requiresTag(e.X, tag) && requiresTag(e.Y, tag)
+	}
+	return false
 }
 
 // ReadModulePath returns the module path declared by the go.mod file in
