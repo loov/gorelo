@@ -7,11 +7,12 @@ Install the required tools:
 ```
 go install golang.org/x/tools/cmd/goimports@latest
 go install honnef.co/go/tools/cmd/staticcheck@latest
+go install golang.org/x/tools/cmd/deadcode@latest
 ```
 
 ## Makefile
 
-Run all checks (format, vet, staticcheck):
+Run all checks (format, vet, staticcheck, deadcode):
 
 ```
 make
@@ -23,6 +24,7 @@ Individual targets:
 make fmt           # format code with goimports
 make vet           # go vet for all platforms
 make staticcheck   # staticcheck for all platforms
+make deadcode      # report functions no test or program reaches
 ```
 
 The vet and staticcheck targets run against linux, darwin, and windows

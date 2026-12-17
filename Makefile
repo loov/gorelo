@@ -1,5 +1,5 @@
 .PHONY: all
-all: fmt test vet staticcheck
+all: fmt test vet staticcheck deadcode
 
 # --- formatting ---
 
@@ -30,7 +30,11 @@ staticcheck: $(STATICCHECK_TARGETS)
 $(STATICCHECK_TARGETS): staticcheck/%:
 	GOOS=$(word 1,$(subst /, ,$*)) GOARCH=$(word 2,$(subst /, ,$*)) staticcheck ./...
 
+.PHONY: deadcode
+deadcode:
+	@out=$$(deadcode -test ./...); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
+
 .PHONY: quickcheck
-quickcheck:
+quickcheck: deadcode
 	go vet ./...
 	staticcheck ./...
