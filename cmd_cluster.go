@@ -63,6 +63,9 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 	for _, pkg := range pkgs {
 		g, nodeGroups := buildGraph(ix, absDir, pkg)
 		if g.NumNodes() < 2 {
+			if c.jsonOutput {
+				jsonResults = append(jsonResults, c.jsonResult(pkg, g, nil, 0))
+			}
 			continue
 		}
 
@@ -516,6 +519,7 @@ func (c *cmdCluster) jsonResult(pkg *mast.Package, g *cluster.Graph, stats []clu
 		Modularity        float64       `json:"modularity"`
 		Gamma             float64       `json:"gamma"`
 		Clusters          []jsonCluster `json:"clusters"`
+		Unclustered       []jsonDecl    `json:"unclustered"`
 	}
 
 	totalEdges := 0
@@ -529,24 +533,38 @@ func (c *cmdCluster) jsonResult(pkg *mast.Package, g *cluster.Graph, stats []clu
 		TotalDependencies: totalEdges / 2,
 		Modularity:        modularity,
 		Gamma:             c.gamma,
+		// non-nil slices emit [] rather than null
+		Clusters:    []jsonCluster{},
+		Unclustered: []jsonDecl{},
 	}
 
-	for i, st := range stats {
-		jc := jsonCluster{
-			ID:       i + 1,
-			Cohesion: st.Cohesion,
+	decls := func(nodes []int) []jsonDecl {
+		var ds []jsonDecl
+		for _, e := range sortedEntries(g, nodes) {
+			ds = append(ds, jsonDecl{Name: e.label, Kind: e.kind, File: e.file, Line: e.line})
 		}
-		entries := sortedEntries(g, st.Nodes)
-		for _, e := range entries {
-			jc.Decls = append(jc.Decls, jsonDecl{
-				Name: e.label,
-				Kind: e.kind,
-				File: e.file,
-				Line: e.line,
-			})
-		}
-		result.Clusters = append(result.Clusters, jc)
+		return ds
 	}
+	// Number clusters like the text output: only those with two or more
+	// declarations count, and the rest are unclustered.
+	var singles []int
+	for _, st := range stats {
+		if st.Size < 2 {
+			singles = append(singles, st.Nodes...)
+			continue
+		}
+		result.Clusters = append(result.Clusters, jsonCluster{
+			ID:       len(result.Clusters) + 1,
+			Cohesion: st.Cohesion,
+			Decls:    decls(st.Nodes),
+		})
+	}
+	if stats == nil { // too small to cluster
+		for i := range g.Nodes {
+			singles = append(singles, i)
+		}
+	}
+	result.Unclustered = append(result.Unclustered, decls(singles)...)
 	return result
 }
 
