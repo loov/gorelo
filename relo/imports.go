@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -185,6 +186,10 @@ func addImportEntryAt(is *importSet, ix *mast.Index, filePath string, entry impo
 		}
 		entry.Alias = alias
 	}
+	// A named import also serves a queued blank import of the path.
+	ic.Add = slices.DeleteFunc(ic.Add, func(e importEntry) bool {
+		return e.Path == entry.Path && e.Alias == "_"
+	})
 	// A path imported only as blank or dot also needs a second import.
 	entry.Dup = ic.hasPath(entry.Path)
 	ic.Add = append(ic.Add, entry)

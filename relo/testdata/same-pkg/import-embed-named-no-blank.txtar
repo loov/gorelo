@@ -1,0 +1,37 @@
+# F uses embed.FS, so the target imports embed by name and does not
+# need a blank import as well.
+
+F -> t.go
+
+@warn moved decl "F" has a //go:embed directive
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+import "embed"
+
+//go:embed data.txt
+var F embed.FS
+
+func G() int { return 1 }
+-- input/data.txt --
+hello
+-- golden/a.go --
+package m
+
+func G() int { return 1 }
+-- golden/t.go --
+package m
+
+import (
+	"embed"
+)
+
+//go:embed data.txt
+var F embed.FS
+-- golden/data.txt --
+hello
