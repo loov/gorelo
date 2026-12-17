@@ -224,7 +224,10 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 	}
 
 	tagFileMoves(resolved, cc.fmInfos)
-	resolved = synthesize(ix, resolved, seen, plan)
+	resolved, err := synthesize(ix, resolved, seen, plan)
+	if err != nil {
+		return nil, err
+	}
 
 	// Include synthesized methods when propagating each group's final name.
 	for _, rr := range resolved {
@@ -250,7 +253,7 @@ type definition struct {
 }
 
 // synthesize adds methods for moved types and generates warnings.
-func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*resolvedRelo, plan *Plan) []*resolvedRelo {
+func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*resolvedRelo, plan *Plan) ([]*resolvedRelo, error) {
 	movedTypes := make(map[string]*mast.Group)
 	movedNames := make(map[string]bool)
 	movedPkgs := make(map[string]bool)
@@ -360,6 +363,10 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 						runes[0] = unicode.ToUpper(runes[0])
 						targetName = string(runes)
 						rename = targetName
+						if !token.IsExported(targetName) {
+							return nil, fmt.Errorf("cannot export method %q, which moves to another package with its type, because its name has no upper-case form; rename it with a rule",
+								recvType+"."+grp.Name)
+						}
 					}
 				}
 
@@ -422,7 +429,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 		}
 	}
 
-	return resolved
+	return resolved, nil
 }
 
 // isInterfaceMethod reports whether def declares a method in an

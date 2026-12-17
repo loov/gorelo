@@ -1,0 +1,19 @@
+# Error: a method moving with its type to another package needs to be
+# exported for its caller, but its name has no upper-case form.
+
+T -> dst/t.go
+
+@error cannot export method "T._m"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package mypkg
+
+type T struct{}
+
+func (T) _m() int { return 1 }
+
+func Use(t T) int { return t._m() }
