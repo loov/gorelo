@@ -82,6 +82,7 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 	seen := make(map[definition]*resolvedRelo)
 	var resolved []*resolvedRelo
 	renames := make(map[*mast.Group]string)
+	sameModule := make(map[[2]string]bool)
 
 	for _, r := range relos {
 		if r.Ident == nil {
@@ -191,8 +192,14 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 		}
 		initResolvedDirs(rr)
 		if r.MoveTo != "" && rr.File != nil {
-			if err := checkSameModule(rr.File.Path, rr.TargetFile); err != nil {
-				return nil, err
+			// Every relo of a move between two directories asks the
+			// same question, and the answer walks the file system.
+			dirs := [2]string{rr.SourceDir, rr.TargetDir}
+			if !sameModule[dirs] {
+				if err := checkSameModule(rr.File.Path, rr.TargetFile); err != nil {
+					return nil, err
+				}
+				sameModule[dirs] = true
 			}
 			// The directory's own package owns its non-test files, so
 			// isCrossPackageMove would miss this package change.
