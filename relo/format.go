@@ -14,11 +14,12 @@ import (
 // to check for existing imports, collects warnings for alias
 // mismatches, and inserts all new import lines with a single text
 // edit. Entries should be pre-sorted by path for deterministic output.
-func addImports(src string, entries []importEntry) (string, Warnings) {
+// It returns an error when src does not parse.
+func addImports(src string, entries []importEntry) (string, Warnings, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "", src, parser.ImportsOnly|parser.ParseComments)
 	if err != nil {
-		return src, nil
+		return src, nil, err
 	}
 
 	existing := make(map[string]string)
@@ -64,7 +65,7 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 	}
 
 	if len(newLines) == 0 {
-		return src, warnings
+		return src, warnings, nil
 	}
 
 	// Only syntax positions distinguish imports from examples in comments
@@ -82,7 +83,7 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 			if src[at-1] != '\n' {
 				add = "\n" + add
 			}
-			return src[:at] + add + src[at:], warnings
+			return src[:at] + add + src[at:], warnings, nil
 		}
 		if single == nil && importPath(gd.Specs[0].(*ast.ImportSpec)) != "C" {
 			single = gd
@@ -96,7 +97,7 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 		}
 		i, j := tf.Offset(single.Pos()), tf.Offset(end)
 		old := strings.TrimSpace(src[i+len("import") : j])
-		return src[:i] + "import (\n\t" + old + "\n" + add + ")" + src[j:], warnings
+		return src[:i] + "import (\n\t" + old + "\n" + add + ")" + src[j:], warnings, nil
 	}
 	at := tf.Offset(file.Name.End())
 	// An import comment belongs to the package clause.
@@ -109,7 +110,7 @@ func addImports(src string, entries []importEntry) (string, Warnings) {
 		}
 		break
 	}
-	return src[:at] + "\n\nimport (\n" + add + ")" + src[at:], warnings
+	return src[:at] + "\n\nimport (\n" + add + ")" + src[at:], warnings, nil
 }
 
 // importPruning tells removeUnusedImportsText which imports it may

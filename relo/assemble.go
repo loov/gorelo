@@ -41,8 +41,7 @@ func assemble(cc *compileCtx) error {
 		return fmt.Errorf("applying edits: %w", err)
 	}
 
-	a.postProcess(outputs, existedBefore)
-	return nil
+	return a.postProcess(outputs, existedBefore)
 }
 
 func collectFileMoveSourcePaths(infos []*fileMoveInfo) map[string]bool {
@@ -68,7 +67,7 @@ func collectFileMoveTargetPaths(infos []*fileMoveInfo) map[string]bool {
 // unused get pruned in the same run. Entries are pre-deduped and
 // alias-resolved at addition time (see addImportEntry); addImports
 // handles the actual insertion.
-func (a *assembler) applyImportsPass() {
+func (a *assembler) applyImportsPass() error {
 	for _, filePath := range sortedKeys(a.imports.byFile) {
 		ic := a.imports.byFile[filePath]
 		if ic == nil || len(ic.Add) == 0 {
@@ -83,11 +82,15 @@ func (a *assembler) applyImportsPass() {
 		sort.Slice(sorted, func(i, j int) bool {
 			return sorted[i].Path < sorted[j].Path
 		})
-		content, warnings := addImports(fe.Content, sorted)
+		content, warnings, err := addImports(fe.Content, sorted)
+		if err != nil {
+			return fmt.Errorf("adding imports to %s: %w", filePath, err)
+		}
 		a.plan.Warnings.Add(warnings...)
 		fe.Content = content
 		a.out[filePath] = fe
 	}
+	return nil
 }
 
 // gatherInputs collects the byte contents for every file that
@@ -145,7 +148,7 @@ func (a *assembler) gatherInputs() (inputs map[string][]byte, existedBefore map[
 // and blank-line runs, marks emptied source files for deletion, adds
 // queued imports, removes unused imports, and materializes plan.Edits
 // in path-sorted order.
-func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[string]bool) {
+func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[string]bool) error {
 	stubs := a.generateAllStubs()
 
 	sortedPaths := make([]string, 0, len(outputs))
@@ -169,7 +172,9 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 		a.out[path] = FileEdit{Path: path, Content: text, IsNew: !existedBefore[path]}
 	}
 
-	a.applyImportsPass()
+	if err := a.applyImportsPass(); err != nil {
+		return err
+	}
 
 	for path, fe := range a.out {
 		if fe.IsDelete {
@@ -183,6 +188,7 @@ func (a *assembler) postProcess(outputs map[string][]byte, existedBefore map[str
 	for _, path := range sortedKeys(a.out) {
 		a.plan.Edits = append(a.plan.Edits, a.out[path])
 	}
+	return nil
 }
 
 // gofmt formats the output for path when its original content (the

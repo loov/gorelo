@@ -22,7 +22,7 @@ import (
 
 func Foo() { fmt.Println() }
 `
-	got, _ := addImports(src, []importEntry{{Path: "strings"}})
+	got, _, _ := addImports(src, []importEntry{{Path: "strings"}})
 	if !strings.Contains(got, `"strings"`) {
 		t.Errorf("expected import to be added, got:\n%s", got)
 	}
@@ -41,7 +41,7 @@ import "fmt"
 
 func Foo() { fmt.Println() }
 `
-	got, _ := addImports(src, []importEntry{{Path: "strings"}})
+	got, _, _ := addImports(src, []importEntry{{Path: "strings"}})
 	if !strings.Contains(got, `"strings"`) {
 		t.Errorf("expected strings import to be added, got:\n%s", got)
 	}
@@ -58,7 +58,7 @@ func TestEnsureImport_NoExistingImport(t *testing.T) {
 
 func Foo() {}
 `
-	got, _ := addImports(src, []importEntry{{Path: "fmt"}})
+	got, _, _ := addImports(src, []importEntry{{Path: "fmt"}})
 	if !strings.Contains(got, `"fmt"`) {
 		t.Errorf("expected fmt import to be added, got:\n%s", got)
 	}
@@ -78,7 +78,7 @@ import (
 
 func Foo() { fmt.Println() }
 `
-	got, _ := addImports(src, []importEntry{{Path: "math/rand", Alias: "mathrand"}})
+	got, _, _ := addImports(src, []importEntry{{Path: "math/rand", Alias: "mathrand"}})
 	if !strings.Contains(got, `mathrand "math/rand"`) {
 		t.Errorf("expected aliased import, got:\n%s", got)
 	}
@@ -95,7 +95,7 @@ import (
 
 func Foo() { fmt.Println() }
 `
-	got, _ := addImports(src, []importEntry{{Path: "fmt"}})
+	got, _, _ := addImports(src, []importEntry{{Path: "fmt"}})
 	// Should not duplicate.
 	count := strings.Count(got, `"fmt"`)
 	if count != 1 {
@@ -114,12 +114,21 @@ import (
 
 func Foo() { foo.X() }
 `
-	_, warnings := addImports(src, []importEntry{{Path: "example.com/bar", Alias: "baz"}})
+	_, warnings, _ := addImports(src, []importEntry{{Path: "example.com/bar", Alias: "baz"}})
 	if len(warnings) == 0 {
 		t.Fatal("expected alias mismatch warning")
 	}
 	if !strings.Contains(warnings[0].Message, "alias") {
 		t.Errorf("warning should mention alias, got: %s", warnings[0].Message)
+	}
+}
+
+func TestAddImports_ParseError(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := addImports("package p\n\nimport (\n", []importEntry{{Path: "fmt"}})
+	if err == nil {
+		t.Fatal("expected an error for source that does not parse")
 	}
 }
 
