@@ -2,6 +2,7 @@ package mast_test
 
 import (
 	"go/ast"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 func writeModule(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
+	files = maps.Clone(files)
 	if _, ok := files["go.mod"]; !ok {
 		files["go.mod"] = "module m\n\ngo 1.27\n"
 	}
