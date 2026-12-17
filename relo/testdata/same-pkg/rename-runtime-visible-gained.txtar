@@ -1,0 +1,39 @@
+# Renames and attaches that give a method the name of a standard
+# interface method warn, and so does a field whose tag has no json key.
+
+T.Str=String
+Close=T.Close
+Cfg#Name=Title
+
+@warn renaming method "Str" to "String": the type may start satisfying fmt.Stringer
+@warn attaching "Close" as method "Close": the type may start satisfying io.Closer
+@warn renaming field "Name" to "Title" changes its name in reflection-based encodings
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+type T struct{}
+
+func (T) Str() string { return "t" }
+
+func Close(t T) error { return nil }
+
+type Cfg struct {
+	Name string `yaml:"name"`
+}
+-- golden/a.go --
+package pkg
+
+type T struct{}
+
+func (T) String() string { return "t" }
+
+func (t T) Close() error { return nil }
+
+type Cfg struct {
+	Title string `yaml:"name"`
+}

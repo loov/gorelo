@@ -117,3 +117,35 @@ func TestTypeHasEmbeddedUses(t *testing.T) {
 		})
 	}
 }
+
+// TestRuntimeVisibleRenameWarnsOncePerGroup checks that build variants
+// of one method, renamed together, produce a single warning.
+func TestRuntimeVisibleRenameWarnsOncePerGroup(t *testing.T) {
+	t.Parallel()
+
+	ix := loadTestIndex(t, map[string]string{
+		"t.go":       "package p\n\ntype T struct{}\n",
+		"t_linux.go": "package p\n\nfunc (T) Close() error { return nil }\n",
+		"t_other.go": "//go:build !linux\n\npackage p\n\nfunc (T) Close() error { return nil }\n",
+	})
+	var relos []Relo
+	for _, pkg := range ix.Pkgs {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Syntax.Decls {
+				if fd, ok := decl.(*ast.FuncDecl); ok {
+					relos = append(relos, Relo{Ident: fd.Name, Rename: "Shut"})
+				}
+			}
+		}
+	}
+	if len(relos) != 2 {
+		t.Fatalf("expected 2 method variants, got %d", len(relos))
+	}
+	plan, err := Compile(ix, relos, nil, &Options{NoVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Warnings) != 1 {
+		t.Fatalf("expected 1 warning, got %v", plan.Warnings)
+	}
+}

@@ -1,11 +1,14 @@
 package relo
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 
 	ed "github.com/loov/gorelo/edit"
 	"github.com/loov/gorelo/mast"
@@ -27,18 +30,20 @@ func computeRenames(cc *compileCtx) {
 		}
 	}
 
+	warnRuntimeVisibleRenames(cc)
 	if len(renamedGroups) == 0 {
 		return
 	}
-	warnRuntimeVisibleRenames(cc)
 
 	// Warn about type renames that may affect embedded field names,
 	// and propagate the rename to the embedded field groups so that
 	// composite literal keys and selectors are also updated.
+	warned := make(map[*mast.Group]bool)
 	for _, rr := range resolved {
-		if rr.Group.Kind != mast.ObjectTypeName || rr.TargetName == rr.Group.Name {
+		if rr.Group.Kind != mast.ObjectTypeName || rr.TargetName == rr.Group.Name || warned[rr.Group] {
 			continue
 		}
+		warned[rr.Group] = true
 		if typeHasEmbeddedUses(rr.Group) {
 			plan.Warnings.AddAtf(rr, ix,
 				"renaming type %q to %q will also change embedded field names, which may affect serialization and reflection",
@@ -91,33 +96,76 @@ var wellKnownMethods = map[string]string{
 	"Lock": "sync.Locker", "Unlock": "sync.Locker",
 }
 
-// warnRuntimeVisibleRenames warns about renames that compile but can
-// change behavior through reflection or dynamic interface checks:
-// methods named after a standard interface method, and exported struct
-// fields without a tag, whose name encoders such as encoding/json use.
+// warnRuntimeVisibleRenames warns about renames, detaches and attaches
+// that compile but can change behavior through reflection or dynamic
+// interface checks: a method that gains or loses the name of a standard
+// interface method, and a renamed exported struct field without a json
+// tag, whose name encoders such as encoding/json use. Build variants
+// share a group and warn once.
 func warnRuntimeVisibleRenames(cc *compileCtx) {
+	seen := make(map[*mast.Group]bool)
 	for _, rr := range cc.resolved {
-		if rr.TargetName == rr.Group.Name || rr.File == nil || rr.DefIdent == nil {
+		if rr.File == nil || rr.DefIdent == nil || seen[rr.Group] {
 			continue
 		}
-		switch rr.targetKind() {
-		case mast.ObjectMethod:
-			if iface, ok := wellKnownMethods[rr.Group.Name]; ok {
-				cc.plan.Warnings.AddAtf(rr, cc.ix,
-					"renaming method %q to %q: the type may stop satisfying %s, which is often checked at run time",
-					rr.Group.Name, rr.TargetName, iface)
+		oldName, newName := rr.Group.Name, rr.TargetName
+		wasMethod := rr.Group.Kind == mast.ObjectMethod
+		isMethod := rr.targetKind() == mast.ObjectMethod
+		if oldName == newName && wasMethod == isMethod {
+			continue
+		}
+		seen[rr.Group] = true
+		switch {
+		case wasMethod || isMethod:
+			lost, gained := "", ""
+			if wasMethod {
+				lost = wellKnownMethods[oldName]
 			}
-		case mast.ObjectField:
-			if !token.IsExported(rr.Group.Name) {
+			if isMethod {
+				gained = wellKnownMethods[newName]
+			}
+			if lost == gained {
 				continue
 			}
-			if f := enclosingField(rr.File.Syntax, rr.DefIdent.Ident); f != nil && f.Tag == nil {
+			what := fmt.Sprintf("renaming method %q to %q", oldName, newName)
+			switch {
+			case !isMethod:
+				what = fmt.Sprintf("detaching method %q", oldName)
+			case !wasMethod:
+				what = fmt.Sprintf("attaching %q as method %q", oldName, newName)
+			}
+			if lost != "" {
+				cc.plan.Warnings.AddAtf(rr, cc.ix,
+					"%s: the type may stop satisfying %s, which is often checked at run time", what, lost)
+			}
+			if gained != "" {
+				cc.plan.Warnings.AddAtf(rr, cc.ix,
+					"%s: the type may start satisfying %s, which is often checked at run time", what, gained)
+			}
+		case rr.Group.Kind == mast.ObjectField:
+			if !token.IsExported(oldName) {
+				continue
+			}
+			if f := enclosingField(rr.File.Syntax, rr.DefIdent.Ident); f != nil && !hasJSONTag(f) {
 				cc.plan.Warnings.AddAtf(rr, cc.ix,
 					"renaming field %q to %q changes its name in reflection-based encodings such as encoding/json; add a tag to keep the old name",
-					rr.Group.Name, rr.TargetName)
+					oldName, newName)
 			}
 		}
 	}
+}
+
+// hasJSONTag reports whether f has a json key in its struct tag.
+func hasJSONTag(f *ast.Field) bool {
+	if f.Tag == nil {
+		return false
+	}
+	tag, err := strconv.Unquote(f.Tag.Value)
+	if err != nil {
+		return false
+	}
+	_, ok := reflect.StructTag(tag).Lookup("json")
+	return ok
 }
 
 // enclosingField returns the struct field that declares name, or nil.

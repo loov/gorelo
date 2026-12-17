@@ -4,6 +4,8 @@
 
 Pair#Len=!
 
+@warn detaching method "Len": the type may stop satisfying sort.Interface
+
 -- input/go.mod --
 module example.com/pkg
 

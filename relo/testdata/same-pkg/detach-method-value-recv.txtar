@@ -2,6 +2,8 @@
 
 Server#String=!
 
+@warn detaching method "String": the type may stop satisfying fmt.Stringer
+
 -- input/go.mod --
 module example.com/pkg
 
