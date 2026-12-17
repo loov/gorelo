@@ -1,0 +1,18 @@
+# Error: two rules rename the same local to different names.
+
+F.w=a
+F.w=b
+
+@error conflicting renames of local "w"
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func F() int {
+	w := 1
+	return w
+}

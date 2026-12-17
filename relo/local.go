@@ -27,6 +27,7 @@ func isLocalGroup(grp *mast.Group) bool {
 // get no stubs and cannot collide with package-scope names, so they take
 // a path of their own.
 func splitLocalRelos(ix *mast.Index, relos []Relo) (rest, locals []Relo, err error) {
+	renamed := make(map[*mast.Group]string)
 	for _, r := range relos {
 		grp := ix.Group(r.Ident)
 		if grp == nil || !isLocalGroup(grp) {
@@ -39,9 +40,14 @@ func splitLocalRelos(ix *mast.Index, relos []Relo) (rest, locals []Relo, err err
 		if grp.Kind != mast.ObjectVar {
 			return nil, nil, fmt.Errorf("renaming local %v %q is not supported", grp.Kind, grp.Name)
 		}
-		if r.Rename != "" && r.Rename != grp.Name {
-			locals = append(locals, r)
+		if r.Rename == "" || r.Rename == grp.Name || renamed[grp] == r.Rename {
+			continue
 		}
+		if prev := renamed[grp]; prev != "" {
+			return nil, nil, fmt.Errorf("conflicting renames of local %q: %q and %q", grp.Name, prev, r.Rename)
+		}
+		renamed[grp] = r.Rename
+		locals = append(locals, r)
 	}
 	return rest, locals, nil
 }

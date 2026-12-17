@@ -1,0 +1,23 @@
+# Two identical rules for a local rename it once.
+
+F.w=a
+F.w=a
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+func F() int {
+	w := 1
+	return w
+}
+-- golden/a.go --
+package pkg
+
+func F() int {
+	a := 1
+	return a
+}
