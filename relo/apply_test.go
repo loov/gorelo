@@ -337,6 +337,19 @@ func TestCompileUnreadableTarget(t *testing.T) {
 	}
 }
 
+// writeFiles creates each file in files with content "package old\n".
+func writeFiles(t *testing.T, files ...string) {
+	t.Helper()
+	for _, p := range files {
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("package old\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // checkContent fails unless path holds want.
 func checkContent(t *testing.T, path, want string) {
 	t.Helper()
@@ -347,6 +360,84 @@ func checkContent(t *testing.T, path, want string) {
 	if string(data) != want {
 		t.Errorf("%s = %q, want %q", filepath.Base(path), data, want)
 	}
+}
+
+func TestApplyPlan_SameFileThroughSymlink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	real := filepath.Join(dir, "y", "b.go")
+	writeFiles(t, real)
+	if err := os.Mkdir(filepath.Join(dir, "x"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "y", "b.go"), filepath.Join(dir, "x", "a.go")); err != nil {
+		t.Skip("symlinks not supported:", err)
+	}
+	plan := &Plan{Edits: []FileEdit{
+		{Path: filepath.Join(dir, "x", "a.go"), Content: "package one\n"},
+		{Path: real, Content: "package two\n"},
+	}}
+	err := applyPlan(plan)
+	if err == nil || !strings.Contains(err.Error(), "more than once") {
+		t.Fatalf("got %v, want duplicate file error", err)
+	}
+	checkContent(t, real, "package old\n")
+}
+
+func TestApplyPlan_RollbackAfterPartialInstall(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	modified := filepath.Join(dir, "a.go")
+	real := filepath.Join(dir, "real.go")
+	link := filepath.Join(dir, "link.go")
+	late := filepath.Join(dir, "z.go")
+	writeFiles(t, modified, real)
+	if err := os.Symlink("real.go", link); err != nil {
+		t.Skip("symlinks not supported:", err)
+	}
+
+	plan := &Plan{Edits: []FileEdit{
+		{Path: modified, Content: "package new\n"},
+		{Path: link, Content: "package new\n"},
+		{Path: filepath.Join(dir, "sub", "c.go"), IsNew: true, Content: "package p\n"},
+		{Path: late, IsNew: true, Content: "package p\n"},
+	}}
+	// Create the last file after the plan was made.
+	if err := os.WriteFile(late, []byte("package late\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyPlan(plan); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("got %v, want existing file error", err)
+	}
+
+	checkContent(t, modified, "package old\n")
+	checkContent(t, real, "package old\n")
+	checkContent(t, late, "package late\n")
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("link.go is no longer a symlink: %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 4 {
+		t.Errorf("rollback left files behind: %v", entries)
+	}
+}
+
+func TestApplyPlan_FailedRestoreKeepsBackup(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	backup := filepath.Join(dir, ".a.go.orig")
+	writeFiles(t, backup)
+	s := &applyStep{name: "a.go", path: filepath.Join(dir, "gone", "a.go"), backup: backup}
+	err := undo([]*applyStep{s})
+	if err == nil || !strings.Contains(err.Error(), backup) {
+		t.Fatalf("got %v, want an error naming %s", err, backup)
+	}
+	if s.backup != backup {
+		t.Errorf("backup cleared after failed restore")
+	}
+	checkContent(t, backup, "package old\n")
 }
 
 func TestApplyPlan_PreservesMode(t *testing.T) {

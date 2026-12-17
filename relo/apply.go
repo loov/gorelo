@@ -18,7 +18,6 @@ type applyStep struct {
 	tmp    string // staged content, renamed to path
 	backup string // original file, moved aside
 	create bool
-	done   bool // path has been replaced or deleted
 }
 
 // String quotes the plan's path, and the resolved path when it differs.
@@ -36,8 +35,8 @@ func (s *applyStep) String() string {
 // files are then installed, and deletions run last so a moved
 // declaration is never removed from its source before the target exists.
 // Replaced and deleted files are kept as backups until every step has
-// succeeded; when a step fails, the backups are restored and the files
-// and directories the plan created are removed again.
+// succeeded; when a step fails, the steps taken so far are undone in
+// reverse order and the directories the plan created are removed again.
 //
 // A read-only file is refused. A written path that is a symlink is
 // followed: the link stays and its target receives the new content. A
@@ -47,33 +46,18 @@ func (s *applyStep) String() string {
 // emptied by deletions are left in place.
 func applyPlan(plan *Plan) (err error) {
 	var steps []*applyStep
-	var dirs []string // directories created, parents first
+	var done []*applyStep // steps that changed the tree, in order
+	var dirs []string     // directories created, parents first
 
 	defer func() {
 		if err != nil {
-			for i := len(steps) - 1; i >= 0; i-- {
-				s := steps[i]
-				if !s.done {
-					continue
-				}
-				var rerr error
-				if s.backup != "" {
-					rerr = os.Rename(s.backup, s.path)
-				} else {
-					rerr = os.Remove(s.path)
-				}
-				if rerr != nil {
-					err = errors.Join(err, fmt.Errorf("restoring %v: %w", s, rerr))
-				} else {
-					s.backup = ""
-				}
-			}
+			err = errors.Join(err, undo(done))
 		}
 		for _, s := range steps {
 			if s.tmp != "" {
 				os.Remove(s.tmp)
 			}
-			if s.backup != "" && (err == nil || !s.done) {
+			if s.backup != "" && err == nil {
 				os.Remove(s.backup)
 			}
 		}
@@ -91,16 +75,25 @@ func applyPlan(plan *Plan) (err error) {
 			return err
 		}
 		f.Close()
+		if err := os.Rename(s.path, f.Name()); err != nil {
+			os.Remove(f.Name())
+			return err
+		}
 		s.backup = f.Name()
-		return os.Rename(s.path, s.backup)
+		return nil
 	}
 
 	var deletes []*applyStep
+	seen := make(map[string]bool)
 	for _, fe := range plan.Edits {
 		s := &applyStep{name: fe.Path, path: fe.Path, create: fe.IsNew}
 		if real, err := filepath.EvalSymlinks(fe.Path); err == nil && !fe.IsDelete && !fe.IsNew {
 			s.path = real
 		}
+		if seen[s.path] {
+			return fmt.Errorf("writing %v: file is edited more than once", s)
+		}
+		seen[s.path] = true
 		fi, statErr := os.Stat(s.path)
 		if statErr == nil && fi.IsDir() {
 			return fmt.Errorf("writing %v: is a directory", s)
@@ -166,32 +159,52 @@ func applyPlan(plan *Plan) (err error) {
 			if err := os.Link(s.tmp, s.path); err != nil {
 				return fmt.Errorf("creating %v: %w", s, err)
 			}
-			s.done = true
+			done = append(done, s)
 			continue
 		}
 		if _, err := os.Lstat(s.path); err == nil {
 			if err := backup(s); err != nil {
 				return fmt.Errorf("writing %v: %w", s, err)
 			}
+			done = append(done, s)
 		}
 		if err := os.Rename(s.tmp, s.path); err != nil {
-			if s.backup != "" {
-				os.Rename(s.backup, s.path)
-				s.backup = ""
-			}
 			return fmt.Errorf("writing %v: %w", s, err)
 		}
 		s.tmp = ""
-		s.done = true
+		if s.backup == "" {
+			done = append(done, s)
+		}
 	}
 
 	for _, s := range deletes {
 		if err := backup(s); err != nil {
 			return fmt.Errorf("deleting %v: %w", s, err)
 		}
-		s.done = true
+		done = append(done, s)
 	}
 	return nil
+}
+
+// undo reverts the steps in done, last first. A backup that cannot be
+// restored is kept, and the error names it.
+func undo(done []*applyStep) error {
+	var errs []error
+	for i := len(done) - 1; i >= 0; i-- {
+		s := done[i]
+		if s.backup == "" {
+			if err := os.Remove(s.path); err != nil {
+				errs = append(errs, fmt.Errorf("removing %v: %w", s, err))
+			}
+			continue
+		}
+		if err := os.Rename(s.backup, s.path); err != nil {
+			errs = append(errs, fmt.Errorf("restoring %v: %w; original kept at %q", s, err, s.backup))
+			continue
+		}
+		s.backup = ""
+	}
+	return errors.Join(errs...)
 }
 
 // createTemp is os.CreateTemp with a chosen permission, which the umask
