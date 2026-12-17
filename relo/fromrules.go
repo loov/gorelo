@@ -193,23 +193,12 @@ func realPath(p string) string {
 	return p
 }
 
-// ResolveItem resolves item's source like ResolveSource and returns the
-// item to look up. rules.ParseItem ends a package path at the first "."
-// after the last "/", so "gopkg.in/yaml.v3.Node" parses as package
-// "gopkg.in/yaml" with name "v3" and field "Node". ResolveItem tries that
-// split and then moves it right one "." at a time, and picks the split
-// whose package exists and defines the named declaration. When more than
-// one split does, it returns an error naming two of them; a "#" in the
-// item fixes the split. When no split defines the declaration, the first
-// split whose package exists is returned, so the caller's lookup reports
-// the missing name. Without any matching package the item is returned
-// unchanged.
-//
-// ResolveItem also returns an error when the item names more than one
-// declaration, field or method, such as a bare name defined in two
-// packages, so that no caller silently picks the first.
+// ResolveItem resolves item like ResolveItemSource and also returns an
+// error when the item names more than one declaration, field or method,
+// such as a bare name defined in two packages, so that no caller silently
+// picks the first.
 func ResolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, string, error) {
-	item, source, err := resolveItem(ix, item, dir)
+	item, source, err := ResolveItemSource(ix, item, dir)
 	if err != nil {
 		return item, source, err
 	}
@@ -272,7 +261,21 @@ func packageSpec(file *mast.File, dir string) string {
 	return "./" + filepath.ToSlash(rel)
 }
 
-func resolveItem(ix *mast.Index, item rules.Item, dir string) (rules.Item, string, error) {
+// ResolveItemSource resolves item's source like ResolveSource and
+// returns the item to look up. rules.ParseItem ends a package path at the
+// first "." after the last "/", so "gopkg.in/yaml.v3.Node" parses as
+// package "gopkg.in/yaml" with name "v3" and field "Node".
+// ResolveItemSource tries that split and then moves it right one "." at a
+// time, and picks the split whose package exists and defines the named
+// declaration. When more than one split does, it returns an error naming
+// two of them; a "#" in the item fixes the split. When no split defines
+// the declaration, the first split whose package exists is returned, so
+// the caller's lookup reports the missing name. Without any matching
+// package the item is returned unchanged.
+//
+// Unlike ResolveItem it accepts an item that matches several
+// declarations, for callers that work on the whole set.
+func ResolveItemSource(ix *mast.Index, item rules.Item, dir string) (rules.Item, string, error) {
 	if item.SourceExact || !strings.Contains(item.Source, "/") || strings.HasSuffix(item.Source, ".go") {
 		return item, ResolveSource(ix, item.Source, dir), nil
 	}
