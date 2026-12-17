@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"go/ast"
 	"go/token"
 	"strings"
 	"testing"
@@ -13,26 +14,18 @@ func generateAliases(rrs []*resolvedRelo, targetPath string, fset *token.FileSet
 	return cc.generateAliases(rrs, targetPath)
 }
 
-// makeRR builds a resolvedRelo from parsed source, locating the given ident name.
-func makeRR(t *testing.T, src, identName string, kind mast.ObjectKind) *resolvedRelo {
+// makeRR builds a resolvedRelo for the declaration of identName in file.
+func makeRR(t *testing.T, file *ast.File, identName string, kind mast.ObjectKind) *resolvedRelo {
 	t.Helper()
-	file, fset := parseSource(t, src)
 	ident := findIdentByName(file, identName)
 	if ident == nil {
 		t.Fatalf("ident %q not found in source", identName)
 	}
-	_ = fset
+	f := &mast.File{Syntax: file}
 	return &resolvedRelo{
-		Group: &mast.Group{
-			Name: identName,
-			Kind: kind,
-		},
-		DefIdent: &mast.Ident{
-			Ident: ident,
-			Kind:  mast.IdentDef,
-			File:  &mast.File{Syntax: file},
-		},
-		File:       &mast.File{Syntax: file},
+		Group:      &mast.Group{Name: identName, Kind: kind},
+		DefIdent:   &mast.Ident{Ident: ident, Kind: mast.IdentDef, File: f},
+		File:       f,
 		TargetName: identName,
 	}
 }
@@ -45,10 +38,7 @@ func TestGenerateFuncAlias_Generic(t *testing.T) {
 func Map[T any](s []T) []T { return nil }
 `
 	file, fset := parseSource(t, src)
-	rr := makeRR(t, src, "Map", mast.ObjectFunc)
-	// Override File.Syntax to use the same parsed file
-	rr.File.Syntax = file
-	rr.DefIdent.Ident = findIdentByName(file, "Map")
+	rr := makeRR(t, file, "Map", mast.ObjectFunc)
 
 	ar := generateAliases([]*resolvedRelo{rr}, "newpkg", fset)
 	if len(ar.Stubs) != 1 {
@@ -74,9 +64,7 @@ func TestGenerateFuncAlias_GenericMultiParam(t *testing.T) {
 func Zip[K comparable, V any](keys []K, vals []V) map[K]V { return nil }
 `
 	file, fset := parseSource(t, src)
-	rr := makeRR(t, src, "Zip", mast.ObjectFunc)
-	rr.File.Syntax = file
-	rr.DefIdent.Ident = findIdentByName(file, "Zip")
+	rr := makeRR(t, file, "Zip", mast.ObjectFunc)
 
 	ar := generateAliases([]*resolvedRelo{rr}, "pkg", fset)
 	stub := ar.Stubs[0]
@@ -97,9 +85,7 @@ func TestGenerateFuncAlias_NonGeneric(t *testing.T) {
 func Add(a, b int) int { return a + b }
 `
 	file, fset := parseSource(t, src)
-	rr := makeRR(t, src, "Add", mast.ObjectFunc)
-	rr.File.Syntax = file
-	rr.DefIdent.Ident = findIdentByName(file, "Add")
+	rr := makeRR(t, file, "Add", mast.ObjectFunc)
 
 	ar := generateAliases([]*resolvedRelo{rr}, "math", fset)
 	stub := ar.Stubs[0]
@@ -121,21 +107,7 @@ func TestGenerateVarAlias_NoStub(t *testing.T) {
 var ErrFoo = "foo"
 `
 	file, fset := parseSource(t, src)
-	_ = file
-
-	rr := &resolvedRelo{
-		Group: &mast.Group{
-			Name: "ErrFoo",
-			Kind: mast.ObjectVar,
-		},
-		DefIdent: &mast.Ident{
-			Ident: findIdentByName(file, "ErrFoo"),
-			Kind:  mast.IdentDef,
-			File:  &mast.File{Syntax: file},
-		},
-		File:       &mast.File{Syntax: file},
-		TargetName: "ErrFoo",
-	}
+	rr := makeRR(t, file, "ErrFoo", mast.ObjectVar)
 
 	// A var stub would copy the value and split state between the
 	// old and new var, so none is generated.
@@ -157,9 +129,7 @@ func TestGenerateFuncAlias_ParamShadowsTargetPkg(t *testing.T) {
 func Send(newpkg string) error { return nil }
 `
 	file, fset := parseSource(t, src)
-	rr := makeRR(t, src, "Send", mast.ObjectFunc)
-	rr.File.Syntax = file
-	rr.DefIdent.Ident = findIdentByName(file, "Send")
+	rr := makeRR(t, file, "Send", mast.ObjectFunc)
 
 	ar := generateAliases([]*resolvedRelo{rr}, "newpkg", fset)
 	stub := ar.Stubs[0]
@@ -197,9 +167,7 @@ func TestGenerateFuncAlias_NoShadow(t *testing.T) {
 func Send(msg string) error { return nil }
 `
 	file, fset := parseSource(t, src)
-	rr := makeRR(t, src, "Send", mast.ObjectFunc)
-	rr.File.Syntax = file
-	rr.DefIdent.Ident = findIdentByName(file, "Send")
+	rr := makeRR(t, file, "Send", mast.ObjectFunc)
 
 	ar := generateAliases([]*resolvedRelo{rr}, "newpkg", fset)
 

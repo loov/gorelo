@@ -102,8 +102,6 @@ func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) al
 			// are rewritten to the new location instead.
 			result.Warnings.Addf("no stub for var %q: Go cannot alias a var, so its uses now refer to %s.%s",
 				rr.Group.Name, pkgQualifier, rr.TargetName)
-		case mast.ObjectMethod:
-			// Methods follow receiver type alias; no separate stub.
 		}
 	}
 
@@ -164,13 +162,7 @@ func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 			}
 			if ts.TypeParams != nil && len(ts.TypeParams.List) > 0 {
 				paramsDef := formatTypeParams(ts.TypeParams, fset)
-				var names []string
-				for _, field := range ts.TypeParams.List {
-					for _, name := range field.Names {
-						names = append(names, name.Name)
-					}
-				}
-				paramsUse := strings.Join(names, ", ")
+				paramsUse := strings.Join(fieldNames(ts.TypeParams), ", ")
 				return fmt.Sprintf("//go:fix inline\ntype %s[%s] = %s.%s[%s]",
 					rr.Group.Name, paramsDef, targetPkgName, rr.TargetName, paramsUse)
 			}
@@ -181,16 +173,13 @@ func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 }
 
 func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet, params []string) string {
-	fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
-	if !ok {
-		return fmt.Sprintf("// TODO: alias for %s", rr.Group.Name)
-	}
+	// A func is always declared by a FuncDecl.
+	fd := rr.enclosingDecl().(*ast.FuncDecl)
 
 	var buf bytes.Buffer
 	buf.WriteString("//go:fix inline\nfunc ")
 	buf.WriteString(rr.Group.Name)
 
-	// B2: Handle type parameters for generic functions.
 	if fd.Type.TypeParams != nil && len(fd.Type.TypeParams.List) > 0 {
 		buf.WriteString("[")
 		buf.WriteString(formatTypeParams(fd.Type.TypeParams, fset))
@@ -222,10 +211,9 @@ func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 	buf.WriteString(".")
 	buf.WriteString(rr.TargetName)
 
-	// B2: Include type arguments in the forwarding call.
 	if fd.Type.TypeParams != nil && len(fd.Type.TypeParams.List) > 0 {
 		buf.WriteString("[")
-		buf.WriteString(typeParamNames(fd.Type.TypeParams))
+		buf.WriteString(strings.Join(fieldNames(fd.Type.TypeParams), ", "))
 		buf.WriteString("]")
 	}
 
@@ -242,15 +230,19 @@ func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 	return buf.String()
 }
 
-// typeParamNames extracts just the names (no constraints) from a type parameter list.
-func typeParamNames(fl *ast.FieldList) string {
+// fieldNames returns the declared names of fl in order, or nil for a
+// nil list.
+func fieldNames(fl *ast.FieldList) []string {
+	if fl == nil {
+		return nil
+	}
 	var names []string
 	for _, field := range fl.List {
 		for _, name := range field.Names {
 			names = append(names, name.Name)
 		}
 	}
-	return strings.Join(names, ", ")
+	return names
 }
 
 func formatTypeParams(fl *ast.FieldList, fset *token.FileSet) string {
@@ -286,10 +278,12 @@ func formatFieldList(fl *ast.FieldList, fset *token.FileSet, params []string) st
 	return strings.Join(parts, ", ")
 }
 
+// nodeString prints a node of a parsed file. Such a node always
+// prints, so an error means a bug in the caller.
 func nodeString(node ast.Node, fset *token.FileSet) string {
 	var buf bytes.Buffer
 	if err := format.Node(&buf, fset, node); err != nil {
-		return "<error>"
+		panic(fmt.Sprintf("printing %T: %v", node, err))
 	}
 	return buf.String()
 }

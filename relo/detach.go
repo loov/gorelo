@@ -535,14 +535,7 @@ func attachRecvTypeParams(rr *resolvedRelo, fd *ast.FuncDecl, firstField *ast.Fi
 	if len(args) == 0 {
 		return nil, nil
 	}
-	var names []string
-	if fd.Type.TypeParams != nil {
-		for _, f := range fd.Type.TypeParams.List {
-			for _, n := range f.Names {
-				names = append(names, n.Name)
-			}
-		}
-	}
+	names := fieldNames(fd.Type.TypeParams)
 	var positions []int
 	for _, a := range args {
 		id, ok := a.(*ast.Ident)
