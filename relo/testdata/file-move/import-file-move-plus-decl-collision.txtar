@@ -1,0 +1,33 @@
+# a.go moves to q/a.go and Gen joins it. a.go imports math/rand and Gen
+# uses crypto/rand, so the moved file needs both under different names.
+
+a.go -> q/a.go
+Gen -> q/a.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+import "math/rand"
+
+func Roll() int { return rand.Intn(6) }
+-- input/b.go --
+package m
+
+import "crypto/rand"
+
+func Gen(b []byte) { rand.Read(b) }
+-- golden/q/a.go --
+package q
+
+import (
+	cryptorand "crypto/rand"
+	"math/rand"
+)
+
+func Roll() int { return rand.Intn(6) }
+
+func Gen(b []byte) { cryptorand.Read(b) }

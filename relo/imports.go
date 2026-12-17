@@ -59,6 +59,8 @@ type importSet struct {
 // source directory.
 func warnNontransferableImports(cc *compileCtx) error {
 	ix, resolved, plan := cc.ix, cc.resolved, cc.plan
+	// This is the first step of the import phase that adds imports.
+	loadFileMoveImports(cc)
 	for _, rr := range resolved {
 		if rr.File == nil {
 			continue
@@ -261,9 +263,27 @@ func loadExistingImports(ic *importChange, ix *mast.Index, filePath string) {
 			reservePackageScopeNames(ic.reserved, f.Syntax)
 		}
 	}
-	if file == nil {
-		return
+	if file != nil {
+		addFileImports(ic, ix, file)
 	}
+}
+
+// loadFileMoveImports loads the imports of each file-move source into
+// its target. The target is a new path, so loadExistingImports finds
+// nothing there, yet after the move it holds the source's imports and
+// an import added to it must not collide with them. It must run before
+// any import is added.
+func loadFileMoveImports(cc *compileCtx) {
+	for _, info := range cc.fmInfos {
+		ic := cc.imports.ensureFile(info.move.To)
+		loadExistingImports(ic, cc.ix, info.move.To)
+		addFileImports(ic, cc.ix, info.srcFile)
+	}
+}
+
+// addFileImports records the imports of file in ic.Existing and
+// reserves the names the file uses.
+func addFileImports(ic *importChange, ix *mast.Index, file *mast.File) {
 	reserveNamesInRange(ic.reserved, ix, file.Syntax, file.Syntax.Pos(), file.Syntax.End())
 	// Existing entries are only consulted, never written back, so an
 	// unaliased one records its real name as Alias.
