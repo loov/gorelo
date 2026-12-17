@@ -115,7 +115,7 @@ func parseLine(line string) (dest string, items []Item, err error) {
 	}
 	if arrow < 0 {
 		// No arrow: rename-only items (e.g. "Foo=Bar" or "T#Field=NewField").
-		if !strings.ContainsAny(line, "=#") {
+		if !strings.ContainsAny(line, "=#.") {
 			return "", nil, fmt.Errorf("expected '->' or '<-'")
 		}
 		items, err = parseItems(fields)
@@ -204,6 +204,9 @@ func validateNames(item Item, tok string) error {
 			if !token.IsIdentifier(seg) {
 				return fmt.Errorf("invalid field path %q in %q", item.Field, tok)
 			}
+			if seg == "_" {
+				return fmt.Errorf("field path %q in %q cannot contain the blank identifier", item.Field, tok)
+			}
 		}
 	}
 	return nil
@@ -239,13 +242,17 @@ func ParseItem(tok string) (Item, error) {
 
 	rest := tok
 	// Extract source prefix. Only a ":" before any "=" or "#" ends a
-	// source; "Foo=a:b" is a rename to an invalid name.
+	// source; "Foo=a:b" is a rename to an invalid name. The last ":"
+	// ends it, so that "C:/x/a.go:Name" keeps its drive letter.
 	lhs := tok
 	if i := strings.IndexAny(tok, "=#"); i >= 0 {
 		lhs = tok[:i]
 	}
-	if i := strings.Index(lhs, ":"); i >= 0 {
-		// Explicit file source: "path:Name".
+	if i := strings.LastIndex(lhs, ":"); i >= 0 {
+		// Explicit file or directory source: "path:Name".
+		if i == 0 {
+			return Item{}, fmt.Errorf("missing source before ':' in %q", tok)
+		}
 		item.Source = tok[:i]
 		rest = tok[i+1:]
 	} else {
@@ -271,6 +278,11 @@ func ParseItem(tok string) (Item, error) {
 			dotOff := strings.Index(last, ".")
 			if explicitField {
 				dotOff = strings.LastIndex(last, ".")
+			}
+			// "./.Name" names the package in the current directory,
+			// but "pkg/.Name" has an empty last path element.
+			if dir := path.Base(head[:lastSlash+1]); dotOff == 0 && dir != "." && dir != ".." {
+				return Item{}, fmt.Errorf("missing package name before '.' in %q", tok)
 			}
 			if dotOff >= 0 {
 				dot := lastSlash + 1 + dotOff
@@ -399,7 +411,7 @@ func validateDest(dest string) error {
 		return nil
 	}
 	rest := dest
-	if len(rest) >= 2 && rest[1] == ':' {
+	if len(rest) >= 2 && rest[1] == ':' && 'a' <= rest[0]|0x20 && rest[0]|0x20 <= 'z' {
 		rest = rest[2:] // Windows drive letter
 	}
 	base := path.Base(strings.ReplaceAll(rest, `\`, "/"))
@@ -448,7 +460,7 @@ func parseDirective(trimmed string) (Directive, bool) {
 			}
 			return Directive{
 				Key:   key,
-				Value: rest[eqIdx+1:],
+				Value: strings.TrimSpace(rest[eqIdx+1:]),
 			}, true
 		}
 	}
@@ -460,6 +472,10 @@ func parseDirective(trimmed string) (Directive, bool) {
 	}
 	key = strings.TrimSpace(key)
 	value = strings.TrimSpace(value)
+	// "@key =value" and "@key = value" mean "@key=value".
+	if v, ok := strings.CutPrefix(value, "="); ok {
+		value = strings.TrimSpace(v)
+	}
 	if key == "" {
 		return Directive{}, false
 	}

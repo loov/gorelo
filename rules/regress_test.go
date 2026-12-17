@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -130,5 +131,68 @@ func TestParseFileMoveWithContinuation(t *testing.T) {
 	t.Parallel()
 	if got, err := Parse("test", []byte("a.go <- b.go\n\tX")); err == nil {
 		t.Fatalf("expected error, got %+v", got)
+	}
+}
+
+func TestParseSourceAndDirectiveEdges(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		input string
+		want  *File
+	}{
+		{"C:/x/a.go:Name -> y.go", &File{Rules: []Rule{{
+			Dest:  "y.go",
+			Items: []Item{{Source: "C:/x/a.go", Name: "Name"}},
+		}}}},
+		{"y.go <- ./yaml.v3:Node", &File{Rules: []Rule{{
+			Dest:  "y.go",
+			Items: []Item{{Source: "./yaml.v3", Name: "Node"}},
+		}}}},
+		{"y.go <- ./.Node ../.Kind", &File{Rules: []Rule{{
+			Dest:  "y.go",
+			Items: []Item{{Source: "./", Name: "Node"}, {Source: "../", Name: "Kind"}},
+		}}}},
+		{"@fmt= gofmt -s", &File{Directives: []Directive{{Key: "fmt", Value: "gofmt -s"}}}},
+		{"@fmt =x", &File{Directives: []Directive{{Key: "fmt", Value: "x"}}}},
+		{"@fmt = gofmt -s", &File{Directives: []Directive{{Key: "fmt", Value: "gofmt -s"}}}},
+	}
+	for _, tt := range tests {
+		got, err := Parse("test", []byte(tt.input))
+		if err != nil {
+			t.Errorf("Parse(%q): %v", tt.input, err)
+			continue
+		}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("Parse(%q) mismatch (-want +got):\n%s", tt.input, diff)
+		}
+	}
+}
+
+func TestParseRejectsMalformedSources(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{
+		"server.go <- :Name", // empty file source
+		"pkg/.T -> x.go",     // empty last package element
+		"pkg/.T#f=g",         // empty last package element with '#'
+		"T.A._=B -> x.go",    // blank field path segment
+		"T._.b=B -> x.go",    // blank field path segment
+		"1:x.go <- X",        // not a drive letter
+	} {
+		if got, err := Parse("test", []byte(input)); err == nil {
+			t.Errorf("Parse(%q): expected error, got %+v", input, got)
+		}
+	}
+}
+
+func TestParseNoArrowMessage(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{"T.f", "T#f"} {
+		_, err := Parse("test", []byte(input))
+		if err == nil || !strings.Contains(err.Error(), "does nothing without '->'") {
+			t.Errorf("Parse(%q): want a \"does nothing\" error, got %v", input, err)
+		}
 	}
 }

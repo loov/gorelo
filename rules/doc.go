@@ -35,8 +35,10 @@
 //	    Server
 //	    ServerOption
 //
-// The arrow must be separated from the items and the destination by
-// whitespace, and a rule has at most one arrow and one destination.
+// A rule starts in the first column; an indented line continues the
+// rule above it. The arrow must be separated from the items and the
+// destination by whitespace, and a rule has at most one arrow and one
+// destination.
 //
 // In multiline notation, each indented line may contain one or more
 // whitespace-separated items. The block ends at the next blank line,
@@ -118,6 +120,14 @@
 //	Server.Start=!startServer           # detach and rename to startServer
 //	Server.Start=! -> util.go           # detach and move
 //
+// # Moving whole files
+//
+// An item that is a path ending in .go moves the whole file. It must be
+// the only item of its rule and cannot appear on a continuation line:
+//
+//	old.go -> new.go
+//	src/greet.go -> dst/greet.go
+//
 // # Source specifiers
 //
 // By default an item is resolved in the current package. A source
@@ -128,6 +138,9 @@
 //	server/core_linux.go <-
 //	    server_linux.go:File
 //	    ./util/file_linux.go:File
+//
+// The path before : may also be a package directory. Everything before
+// the last : is the path, so ./yaml.v3:Node names Node in ./yaml.v3.
 //
 // A file source picks which build-tag copy of a declaration moves. A
 // rename applies to every copy, because files without a build tag
@@ -143,6 +156,8 @@
 //	    ./util.Server.Listen=Address
 //	    github.com/loov/gorelo.Server
 //
+// ./.Server names Server in the package in the current directory.
+//
 // A package whose last path element contains a dot, such as
 // gopkg.in/yaml.v3, still works: each dot is tried as the end of the
 // package path, and the split whose package defines the named
@@ -152,8 +167,8 @@
 // method with # in that case; the last dot before the # then ends the
 // package path:
 //
-//	./yaml.v3.Node#Kind=Tag
-//	./yaml.v3#Node.Kind=Tag
+//	./yaml.v3.Node#Kind=Tag    # field Kind of type Node in ./yaml.v3
+//	./yaml.v3#Node.Kind=Tag    # field Node.Kind of type v3 in ./yaml
 //
 // Source specifiers can be combined with renames and field renames:
 //
@@ -183,12 +198,14 @@
 //
 // The full grammar for a single item token is:
 //
-//	item     = [source] name [sep fieldpath] ["=" rhs]
-//	source   = path ":"                      # file source
+//	item     = filepath                      # whole-file move (a path ending in .go)
+//	         | [source] name [sep fieldpath] ["=" rhs]
+//	source   = path ":"                      # file or package directory source
 //	         | pkg "."                       # package source (any path with "/")
 //	name     = identifier
 //	sep      = "#" | "."
 //	rhs      = identifier                    # plain rename
+//	         | "-"                           # remove
 //	         | "!" [identifier]              # detach (requires a field on the left)
 //	         | identifier sep identifier     # attach (requires no field on the left)
 //	fieldpath = identifier {"." identifier}
