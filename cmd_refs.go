@@ -75,8 +75,10 @@ func (c *cmdRefs) Execute(ctx context.Context) error {
 }
 
 type refsResult struct {
-	Name    string      `json:"name"`
-	Kind    string      `json:"kind"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// DefFile and DefLine repeat Defs[0]; they predate Defs and stay
+	// for JSON compatibility.
 	DefFile string      `json:"def_file"`
 	DefLine int         `json:"def_line"`
 	Defs    []sourceLoc `json:"defs"` // one per build-tag variant

@@ -280,15 +280,12 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 			if len(decls) == 0 {
 				continue
 			}
-			f := lsFile{
-				File:    rel,
-				Package: pkg.Name,
-				Decls:   decls,
-			}
-			if file.BuildTag != "" {
-				f.BuildTag = file.BuildTag
-			}
-			files = append(files, f)
+			files = append(files, lsFile{
+				File:     rel,
+				Package:  pkg.Name,
+				BuildTag: file.BuildTag,
+				Decls:    decls,
+			})
 		}
 	}
 	return files
