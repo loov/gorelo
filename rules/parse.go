@@ -74,9 +74,6 @@ func Parse(filename string, data []byte) (*File, error) {
 		if err := validateDest(dest); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", filename, lineno, err)
 		}
-		if err := validateFileMove(items, dest); err != nil {
-			return nil, fmt.Errorf("%s:%d: %w", filename, lineno, err)
-		}
 		file.Rules = append(file.Rules, Rule{Dest: dest, Items: items})
 		ruleLines = append(ruleLines, lineno)
 		current = nil
@@ -89,6 +86,9 @@ func Parse(filename string, data []byte) (*File, error) {
 	for i, r := range file.Rules {
 		if len(r.Items) == 0 {
 			return nil, fmt.Errorf("%s:%d: no items to move to %q; indent them below the rule", filename, ruleLines[i], r.Dest)
+		}
+		if err := validateFileMove(r.Items); err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", filename, ruleLines[i], err)
 		}
 	}
 	return file, nil
@@ -409,9 +409,8 @@ func validateDest(dest string) error {
 	return nil
 }
 
-// validateFileMove enforces that file-move items appear alone and with a
-// .go destination.
-func validateFileMove(items []Item, dest string) error {
+// validateFileMove enforces that file-move items appear alone.
+func validateFileMove(items []Item) error {
 	hasFileMove := false
 	for _, it := range items {
 		if it.IsFileMove {
@@ -424,9 +423,6 @@ func validateFileMove(items []Item, dest string) error {
 	}
 	if len(items) != 1 {
 		return fmt.Errorf("file-move rule must have exactly one source file")
-	}
-	if !strings.HasSuffix(dest, ".go") {
-		return fmt.Errorf("file-move destination %q must be a .go path", dest)
 	}
 	return nil
 }

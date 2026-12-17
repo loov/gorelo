@@ -125,3 +125,10 @@ func TestParseRegressionErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestParseFileMoveWithContinuation(t *testing.T) {
+	t.Parallel()
+	if got, err := Parse("test", []byte("a.go <- b.go\n\tX")); err == nil {
+		t.Fatalf("expected error, got %+v", got)
+	}
+}
