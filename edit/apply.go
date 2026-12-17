@@ -3,6 +3,7 @@ package edit
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -80,7 +81,9 @@ func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
 		out[path] = dup
 	}
 
-	for path, prims := range byFile {
+	// Sorted so that the reported conflict does not depend on map order.
+	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+		prims := byFile[path]
 		src := out[path]
 		newSrc, err := p.applyToFile(src, prims)
 		if err != nil {
@@ -114,6 +117,10 @@ func pathOf(prim Primitive) string {
 func validatePrimitive(prim Primitive, files map[string][]byte) error {
 	switch x := prim.(type) {
 	case Insert:
+		if x.Side != SideBefore && x.Side != SideAfter {
+			return fmt.Errorf("edit: Insert at %d in %q has invalid Side (origin %q)",
+				x.Anchor.Offset, x.Anchor.Path, x.Origin())
+		}
 		src := files[x.Anchor.Path]
 		off := x.Anchor.Offset
 		if off == -1 {
@@ -304,11 +311,7 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 	})
 	for _, i := range moves {
 		mv := prims[i].(Move)
-		inserts, err := mergeMoveInserts(pending[i], files)
-		if err != nil {
-			return nil, err
-		}
-		carried := append(edits[i], inserts...)
+		carried := append(edits[i], mergeMoveInserts(pending[i], files)...)
 		for j, prim := range carried {
 			switch x := prim.(type) {
 			case Insert:
@@ -350,8 +353,7 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 			render: mv.Options.GroupRender, order: mv.Options.Order,
 		})
 	}
-	inserts, err := mergeMoveInserts(pending[-1], files)
-	return append(edits[-1], inserts...), err
+	return append(edits[-1], mergeMoveInserts(pending[-1], files)...), nil
 }
 
 // mergeMoveInserts consolidates pending Move-destination Inserts into one
@@ -361,7 +363,7 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 // transition between keywords) emit their content directly. This lets
 // callers append multiple Moves to the same destination — including
 // interleaved const/var/type sections — without an artificial conflict.
-func mergeMoveInserts(pending []pendingInsert, files map[string][]byte) ([]Primitive, error) {
+func mergeMoveInserts(pending []pendingInsert, files map[string][]byte) []Primitive {
 	type anchorKey struct {
 		path   string
 		offset int
@@ -448,7 +450,7 @@ func mergeMoveInserts(pending []pendingInsert, files map[string][]byte) ([]Primi
 			origin: items[0].origin,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // sourceLess orders spans by (Path, Start, End) for stable deterministic
@@ -520,9 +522,6 @@ func (p *Plan) applyToFile(src []byte, prims []Primitive) ([]byte, error) {
 		resolved = append(resolved, prim)
 	}
 
-	if err := checkBounds(resolved, len(src)); err != nil {
-		return nil, err
-	}
 	for _, span := range discarded {
 		resolved = slices.DeleteFunc(resolved, func(prim Primitive) bool {
 			if ins, ok := insertOf(prim).(Insert); ok {
@@ -611,27 +610,6 @@ func primSortKey(prim Primitive) sortKey {
 		return sortKey{offset: x.Span.Start, kind: 1, length: spanArea(x.Span)}
 	}
 	return sortKey{}
-}
-
-func checkBounds(prims []Primitive, fileLen int) error {
-	for _, prim := range prims {
-		switch x := prim.(type) {
-		case Insert:
-			if x.Anchor.Offset < 0 || x.Anchor.Offset > fileLen {
-				return fmt.Errorf("edit: Insert offset %d out of range [0,%d] in %q (origin %q)",
-					x.Anchor.Offset, fileLen, x.Anchor.Path, x.Origin())
-			}
-		case Delete:
-			if err := checkSpanBounds("Delete", x.Span, fileLen, x.Origin()); err != nil {
-				return err
-			}
-		case Replace:
-			if err := checkSpanBounds("Replace", x.Span, fileLen, x.Origin()); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 func checkSpanBounds(kind string, sp Span, fileLen int, origin string) error {

@@ -63,3 +63,10 @@ func TestApply_MoveTakesDestinationLineEndings(t *testing.T) {
 	q.Move(Span{Path: "a.go", Start: 0, End: 10}, Anchor{Path: "c.go", Offset: -1}, MoveOptions{}, "m")
 	checkApply(t, &q, files, map[string]string{"a.go": "", "b.go": "x\r\n", "c.go": "y\nfoo\nbar\n"})
 }
+
+func TestApply_RejectInvalidSide(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Insert(Anchor{"a", 0}, "x", SideInvalid, "i")
+	checkApplyError(t, &p, map[string][]byte{"a": []byte("abc")})
+}

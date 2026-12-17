@@ -142,6 +142,10 @@ func (Replace) primitive()                {}
 // Move relocates the bytes covered by Span to Dest. Any Insert, Delete,
 // or Replace whose coordinates fall inside Span is automatically carried
 // with the moved bytes.
+//
+// The moved bytes take the line endings of the destination file: every
+// "\n" and "\r\n" in them, including inside string literals, is
+// rewritten.
 type Move struct {
 	Span    Span
 	Dest    Anchor
