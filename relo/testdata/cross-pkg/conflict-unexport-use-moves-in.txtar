@@ -1,0 +1,34 @@
+# Unexporting a name is fine when its only outside use moves into the
+# package in the same run.
+
+a/a.go:Foo=foo
+b/b.go:Bar -> a/bar.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func Foo() int { return 1 }
+-- input/b/b.go --
+package b
+
+import "example.com/test/a"
+
+func Bar() int { return a.Foo() }
+
+func Keep() int { return 2 }
+-- golden/a/a.go --
+package a
+
+func foo() int { return 1 }
+-- golden/a/bar.go --
+package a
+
+func Bar() int { return foo() }
+-- golden/b/b.go --
+package b
+
+func Keep() int { return 2 }

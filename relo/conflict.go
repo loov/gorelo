@@ -63,7 +63,7 @@ func compatibleTarget(name string, src *mast.File, target, tag string) error {
 
 // detectConflicts checks for naming and movement conflicts (phase 5).
 func detectConflicts(cc *compileCtx) error {
-	ix, resolved, spans := cc.ix, cc.resolved, cc.spans
+	ix, resolved := cc.ix, cc.resolved
 	plan := cc.plan
 
 	// Check naming conflicts in target packages: every name placed into
@@ -181,21 +181,22 @@ func detectConflicts(cc *compileCtx) error {
 
 	// Warn about cross-package moves referencing unexported symbols or
 	// symbols in package main that stay behind.
-	checkCrossPkgRefs(ix, resolved, spans, cc.targetNames, plan)
+	checkCrossPkgRefs(cc)
 
 	return nil
 }
 
 // checkCrossPkgRefs warns when a declaration being moved cross-package
 // references unexported package-scope symbols or symbols in package main
-// that are not part of the move set.
-func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*resolvedRelo]*span, targetNames map[*mast.Group]string, plan *Plan) {
-	for _, rr := range resolved {
+// that do not end up in the same package as the moved code.
+func checkCrossPkgRefs(cc *compileCtx) {
+	ix := cc.ix
+	for _, rr := range cc.resolved {
 		if !rr.isCrossPackageMove() {
 			continue
 		}
 
-		s := spans[rr]
+		s := cc.spans[rr]
 		if s == nil {
 			continue
 		}
@@ -214,7 +215,7 @@ func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*reso
 				return
 			}
 			grp := ix.Group(ident)
-			if grp == nil || warned[grp] || targetNames[grp] != "" {
+			if grp == nil || warned[grp] {
 				return
 			}
 			// Only check package-scope symbols in the source package.
@@ -234,25 +235,34 @@ func checkCrossPkgRefs(ix *mast.Index, resolved []*resolvedRelo, spans map[*reso
 			if !grp.IsPackageScope() {
 				return
 			}
-			// Skip qualified references (pkg.Name) — those already have imports.
-			for _, id := range grp.Idents {
-				if id.Ident == ident && id.Qualifier != nil {
-					return
-				}
+			name, dir := cmp.Or(cc.targetNames[grp], grp.Name), srcPkgDir(grp)
+			if other := cc.relocationFor(grp, rr.File); other != nil {
+				dir = other.TargetDir
+			}
+			if dir == rr.TargetDir {
+				return
 			}
 
 			warned[grp] = true
 			if srcPkg.Name == "main" {
-				plan.Warnings.AddAtf(rr, ix,
+				cc.plan.Warnings.AddAtf(rr, ix,
 					"moved decl %q references %q which stays in package main (main cannot be imported)",
-					rr.Group.Name, grp.Name)
-			} else if !token.IsExported(grp.Name) {
-				plan.Warnings.AddAtf(rr, ix,
+					rr.Group.Name, name)
+			} else if !token.IsExported(name) {
+				cc.plan.Warnings.AddAtf(rr, ix,
 					"moved decl %q references unexported %q which is not in the move set",
-					rr.Group.Name, grp.Name)
+					rr.Group.Name, name)
 			}
 		})
 	}
+}
+
+// srcPkgDir returns the directory of grp's definition.
+func srcPkgDir(grp *mast.Group) string {
+	if def := grp.DefIdent(); def != nil && def.File != nil {
+		return filepath.Dir(def.File.Path)
+	}
+	return ""
 }
 
 // constraintsMayOverlap returns true if two build constraints could coexist.
@@ -470,13 +480,24 @@ func checkMemberCollisions(cc *compileCtx) error {
 // when the other package has its own member or dot-imported declaration
 // of that name, silently binds to it.
 func checkUnexportingRenames(cc *compileCtx) error {
+	var byDef map[*ast.Ident]*resolvedRelo
 	for _, rr := range cc.resolved {
 		if rr.File == nil || rr.isCrossPackageMove() ||
 			!token.IsExported(rr.Group.Name) || token.IsExported(rr.TargetName) {
 			continue
 		}
+		if byDef == nil {
+			byDef = relosByDefIdent(cc.resolved)
+		}
 		for _, id := range rr.Group.Idents {
-			if id.Kind == mast.IdentUse && id.File != nil && id.File.Pkg != rr.File.Pkg {
+			if id.Kind != mast.IdentUse || id.File == nil {
+				continue
+			}
+			samePkg := id.File.Pkg == rr.File.Pkg
+			if dir, moves := useFinalDir(byDef, id); moves {
+				samePkg = dir == "" || dir == rr.TargetDir
+			}
+			if !samePkg {
 				return fmt.Errorf("cannot rename %q to unexported %q: used outside its package at %v",
 					rr.Group.Name, rr.TargetName, cc.ix.Fset.Position(id.Ident.Pos()))
 			}
@@ -1182,16 +1203,11 @@ func checkPredeclaredCaptures(cc *compileCtx) error {
 		if s == nil || !rr.isCrossPackageMove() {
 			continue
 		}
-		var targetDecls []ast.Decl
-		for _, path := range sortedKeys(ix.FilesByPath) {
-			f := ix.FilesByPath[path]
-			if filepath.Dir(path) == rr.TargetDir && !strings.HasSuffix(f.Syntax.Name.Name, "_test") {
-				targetDecls = append(targetDecls, f.Syntax.Decls...)
-			}
-		}
-		if len(targetDecls) == 0 {
+		pkgName := cc.targetPkgName(rr)
+		if pkgName == "" {
 			continue
 		}
+		targetDecls := cc.finalPackageDecls(rr.TargetDir, pkgName)
 		tf := ix.Fset.File(rr.File.Syntax.Pos())
 		checked := make(map[string]bool)
 		for _, name := range universeNamesIn(ix, rr.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End)) {
@@ -1199,11 +1215,9 @@ func checkPredeclaredCaptures(cc *compileCtx) error {
 				continue
 			}
 			checked[name] = true
-			for _, decl := range targetDecls {
-				if nameConflicts(decl, name) {
-					return fmt.Errorf("moved decl %q uses the predeclared %q, which %q declares at %v",
-						rr.Group.Name, name, filepath.Base(rr.TargetDir), ix.Fset.Position(decl.Pos()))
-				}
+			if fds := targetDecls[name]; len(fds) > 0 {
+				return fmt.Errorf("moved decl %q uses the predeclared %q, which %q declares at %v",
+					rr.Group.Name, name, filepath.Base(rr.TargetDir), ix.Fset.Position(fds[0].decl.Pos()))
 			}
 		}
 	}

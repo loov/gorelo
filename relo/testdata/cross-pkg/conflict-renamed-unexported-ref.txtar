@@ -1,0 +1,35 @@
+# A renamed unexported helper that stays behind is still out of reach of
+# the moved code.
+
+src/a.go:Foo -> dst/foo.go
+helper=helper2
+
+@warn moved decl "Foo" references unexported "helper2" which is not in the move set
+@vet name helper2 not exported by package src
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/src/a.go --
+package src
+
+func helper() int { return 1 }
+
+func Foo() int { return helper() }
+
+func Bar() int { return helper() }
+-- golden/dst/foo.go --
+package dst
+
+import (
+	"example.com/test/src"
+)
+
+func Foo() int { return src.helper2() }
+-- golden/src/a.go --
+package src
+
+func helper2() int { return 1 }
+
+func Bar() int { return helper2() }
