@@ -669,6 +669,9 @@ func (p *Plan) checkPair(a, b Primitive) error {
 		if ia.Text == ib.Text {
 			return nil
 		}
+		if ia.move || ib.move {
+			return &ConflictError{A: a, B: b, Reason: "Insert at a Move destination has the Move's Side; use the other Side to order it around the moved text"}
+		}
 		return &ConflictError{A: a, B: b, Reason: "two Inserts at the same anchor and Side but different Text"}
 	}
 

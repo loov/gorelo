@@ -1,6 +1,9 @@
 package edit
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestApply_NestedSpansSameStart(t *testing.T) {
 	t.Parallel()
@@ -87,4 +90,23 @@ func TestApply_DiscardDropsEqualSpanEdits(t *testing.T) {
 	p.Delete(Span{"a", 1, 3}, "delete")
 	p.Discard(Span{"a", 1, 2}, "inner discard")
 	checkApply(t, &p, map[string][]byte{"a": []byte("abcd")}, map[string]string{"a": "ad"})
+}
+
+func TestApply_MoveDestinationCollidesWithInsert(t *testing.T) {
+	t.Parallel()
+	files := map[string][]byte{"a": []byte("abcd")}
+
+	var p Plan
+	p.Move(Span{"a", 3, 4}, Anchor{"a", 0}, MoveOptions{}, "move")
+	p.Insert(Anchor{"a", 0}, "!", SideBefore, "insert")
+	checkApplyConflict(t, &p, files)
+	_, err := p.Apply(files)
+	if !strings.Contains(err.Error(), "Move destination") {
+		t.Errorf("want a Move-specific reason, got %v", err)
+	}
+
+	var q Plan
+	q.Move(Span{"a", 3, 4}, Anchor{"a", 0}, MoveOptions{}, "move")
+	q.Insert(Anchor{"a", 0}, "!", SideAfter, "insert")
+	checkApply(t, &q, files, map[string]string{"a": "d!abc"})
 }

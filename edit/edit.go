@@ -144,6 +144,11 @@ func (Replace) primitive()                {}
 // or Replace whose coordinates fall inside Span is automatically carried
 // with the moved bytes.
 //
+// At Dest the moved bytes are inserted like an Insert with SideBefore,
+// or SideAfter when Dest.Offset is -1. An Insert with that Side and
+// different Text at the same anchor conflicts with the Move; give it
+// the other Side to place it before or after the moved bytes.
+//
 // The moved bytes take the line endings of the destination file: every
 // "\n" and "\r\n" in them, including inside string literals, is
 // rewritten.
