@@ -258,13 +258,17 @@ func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typePar
 	for recvEnd < len(src) && src[recvEnd] == ' ' {
 		recvEnd++
 	}
-	suffix := ""
-	if len(fd.Type.Params.List) > 0 {
+	prefix, suffix := "", ""
+	if params := fd.Type.Params.List; len(params) > 0 {
 		suffix = ", "
+		// Parameters are either all named or all unnamed.
+		if len(fd.Recv.List[0].Names) == 0 && len(params[0].Names) > 0 {
+			prefix = "_ "
+		}
 	}
 	tf := fset.File(fd.Pos())
 	moveReceiver(edits, tf, fd.Recv.List[0], ed.Span{Path: path, Start: recvOpen, End: recvEnd},
-		tf.Offset(fd.Type.Params.Opening)+1, "", suffix, "detach-receiver")
+		tf.Offset(fd.Type.Params.Opening)+1, prefix, suffix, "detach-receiver")
 }
 
 // The receiver argument spells out what the selector did implicitly:

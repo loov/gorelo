@@ -1,0 +1,32 @@
+# Detach a method with an unnamed receiver and named parameters. Go
+# does not allow mixing named and unnamed parameters, so the receiver
+# becomes a blank parameter.
+
+Server#Start=!
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/server.go --
+package mypkg
+
+type Server struct{}
+
+func (*Server) Start(x int) {}
+
+func main() {
+	s := &Server{}
+	s.Start(1)
+}
+-- golden/server.go --
+package mypkg
+
+type Server struct{}
+
+func Start(_ *Server, x int) {}
+
+func main() {
+	s := &Server{}
+	Start(s, 1)
+}
