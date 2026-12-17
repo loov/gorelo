@@ -325,13 +325,6 @@ func reordersInit(cc *compileCtx, rr *resolvedRelo) bool {
 	return false
 }
 
-// hasDirective reports whether decl carries a comment with the given
-// directive. It checks every spec of a declaration group; use
-// declDirective to check only the spec that moves.
-func hasDirective(decl ast.Decl, _ *ast.File, _ *token.FileSet, directive string) bool {
-	return declDirective(decl, nil, directive)
-}
-
 // declDirective reports whether the part of decl that defines def
 // carries a comment with the given directive: the doc of a function, or
 // the doc of the spec holding def together with the doc of the group

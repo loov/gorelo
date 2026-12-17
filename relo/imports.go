@@ -72,7 +72,7 @@ func warnNontransferableImports(cc *compileCtx) error {
 		if rr.File == nil || !rr.isCrossFileMove() || isRemoval(rr) {
 			continue
 		}
-		if rr.enclosingDecl() != nil && hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:embed") && rr.isCrossPackageMove() {
+		if rr.enclosingDecl() != nil && declDirective(rr.Decl, rr.DefIdent.Ident, "go:embed") && rr.isCrossPackageMove() {
 			return fmt.Errorf("cannot move %q to another directory: its //go:embed patterns are relative to %q",
 				rr.Group.Name, rr.SourceDir)
 		}
@@ -86,10 +86,10 @@ func warnNontransferableImports(cc *compileCtx) error {
 			pairs = append(pairs, key)
 		}
 		if rr.enclosingDecl() != nil {
-			if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:embed") {
+			if declDirective(rr.Decl, rr.DefIdent.Ident, "go:embed") {
 				needs[key]["embed"] = true
 			}
-			if hasDirective(rr.Decl, rr.File.Syntax, ix.Fset, "go:linkname") {
+			if declDirective(rr.Decl, rr.DefIdent.Ident, "go:linkname") {
 				needs[key]["unsafe"] = true
 			}
 		}

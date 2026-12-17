@@ -213,18 +213,16 @@ func Foo() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, fset := parseSource(t, tt.src)
+			file, _ := parseSource(t, tt.src)
 			decl := firstNonImportDecl(t, file)
-			got := hasDirective(decl, file, fset, tt.directive)
-			if tt.ident != "" {
-				var def *ast.Ident
-				for _, id := range topLevelDefIdents(decl) {
-					if id.Name == tt.ident {
-						def = id
-					}
+			var def *ast.Ident
+			for _, id := range topLevelDefIdents(decl) {
+				if tt.ident == "" || id.Name == tt.ident {
+					def = id
+					break
 				}
-				got = declDirective(decl, def, tt.directive)
 			}
+			got := declDirective(decl, def, tt.directive)
 			if got != tt.want {
 				t.Errorf("declDirective(%q) = %v, want %v", tt.directive, got, tt.want)
 			}

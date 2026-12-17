@@ -1,0 +1,39 @@
+# A //go:embed directive on one spec of a var group does not stop a
+# sibling spec without one from moving to another directory.
+
+Count -> sub/count.go
+
+@warn moved decl "Count" has blank import "embed" for side effects which cannot be automatically transferred
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/source.go --
+package mypkg
+
+import _ "embed"
+
+var (
+	//go:embed data.txt
+	Content string
+
+	Count int
+)
+-- input/data.txt --
+hello
+-- golden/source.go --
+package mypkg
+
+import _ "embed"
+
+var (
+	//go:embed data.txt
+	Content string
+)
+-- golden/data.txt --
+hello
+-- golden/sub/count.go --
+package sub
+
+var Count int

@@ -21,7 +21,7 @@ import (
 // whose name matches `check*`, `detect*`, or `validate*` but whose
 // parameter list does not include a []*resolvedRelo (or map keyed by
 // *resolvedRelo). Helper predicates (e.g. constraintsMayOverlap,
-// declDirective, hasDirective) are exempt because their names do not
+// declDirective) are exempt because their names do not
 // match the validator prefixes.
 func TestPostResolutionValidatorsTakeResolved(t *testing.T) {
 	t.Parallel()
