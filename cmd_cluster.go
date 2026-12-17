@@ -102,9 +102,12 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 			// declares the same name, so qualify them with the package.
 			qualifier := ""
 			if len(ix.Pkgs) > 1 {
-				qualifier = "./" + relPath(absDir, packageDir(pkg)) + "."
-				if qualifier == "./.." {
-					qualifier = "./." // the package in the current directory
+				rel := relPath(absDir, packageDir(pkg))
+				qualifier = "./" + rel + "."
+				// "." and ".." need a "/" before the name's "." so
+				// rules do not read "./..." or "./...Store".
+				if rel == "." || strings.HasSuffix(rel, "..") {
+					qualifier = rel + "/."
 				}
 			}
 			if err := c.writeRules(w, qualifier, g, stats); err != nil {

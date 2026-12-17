@@ -10,6 +10,16 @@ stdout 'move +type +Store +a\.go -> store\.go'
 stdout 'move +type +Store +p/a\.go -> p/store\.go'
 stdout 'move +method +Stop +p/more\.go -> p/server\.go'
 
+# From a subdirectory the parent package is spelled "../.".
+cd p
+exec gorelo cluster --rules ..
+stdout '^    \.\./\.Store$'
+stdout '^    \./\.Store$'
+cp stdout split.rules
+exec gorelo check split.rules
+stdout 'move +type +Store +\.\./a\.go -> \.\./store\.go'
+stdout 'move +type +Store +a\.go -> store\.go'
+
 -- go.mod --
 module example.com/m
 
