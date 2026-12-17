@@ -138,7 +138,7 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 		}
 
 		// Validate rename target is a valid Go identifier.
-		if r.Rename != "" && !token.IsIdentifier(r.Rename) {
+		if r.Rename != "" && (!token.IsIdentifier(r.Rename) || r.Rename == "_") {
 			return nil, fmt.Errorf("rename target %q is not a valid Go identifier", r.Rename)
 		}
 

@@ -322,6 +322,7 @@ func TestResolve_InvalidRenameTarget(t *testing.T) {
 	}{
 		{"starts with digit", "123bad"},
 		{"keyword", "func"},
+		{"blank", "_"},
 	}
 
 	for _, tt := range tests {
@@ -357,7 +358,6 @@ func TestResolve_ValidRenameTarget(t *testing.T) {
 	}{
 		{"valid", "Y"},
 		{"empty", ""}, // empty means no rename
-		{"underscore", "_"},
 	}
 
 	for _, tt := range tests {
