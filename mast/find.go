@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -356,9 +357,15 @@ func valueSpecHasName(s *ast.ValueSpec, target string) bool {
 // receivers and local declarations named local in function fn, or in
 // method fn of type recv when recv is not empty. Each build-tag copy of
 // the function contributes its own ident. It returns an error when one
-// function declares local more than once, in different scopes.
+// function declares local more than once, in different scopes, or when
+// several distinct functions match and declare local.
 func (ix *Index) FindLocalDefs(recv, fn, local, source string) ([]*ast.Ident, error) {
+	name := fn
+	if recv != "" {
+		name = recv + "." + fn
+	}
 	var defs []*ast.Ident
+	var funcs []*ast.Ident // name idents of the distinct matching functions
 	for _, pkg := range ix.Pkgs {
 		pkgMatch := source == "" || pkg.Path == source
 		for _, file := range pkg.Files {
@@ -388,7 +395,18 @@ func (ix *Index) FindLocalDefs(recv, fn, local, source string) ([]*ast.Ident, er
 				})
 				if len(found) > 1 {
 					return nil, fmt.Errorf("%s declares %q more than once, at %v and %v",
-						fn, local, ix.Fset.Position(found[0].Pos()), ix.Fset.Position(found[1].Pos()))
+						name, local, ix.Fset.Position(found[0].Pos()), ix.Fset.Position(found[1].Pos()))
+				}
+				if len(found) == 0 {
+					continue
+				}
+				// Build-tag copies of one function share its group.
+				if !slices.ContainsFunc(funcs, func(f *ast.Ident) bool { return ix.Group(f) == ix.Group(fd.Name) }) {
+					funcs = append(funcs, fd.Name)
+				}
+				if len(funcs) > 1 {
+					return nil, fmt.Errorf("%q in %s is ambiguous: functions at %v and %v declare it",
+						local, name, ix.Fset.Position(funcs[0].Pos()), ix.Fset.Position(funcs[1].Pos()))
 				}
 				defs = append(defs, found...)
 			}

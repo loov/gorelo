@@ -1,0 +1,40 @@
+# A local named through a function that several packages declare is
+# ambiguous instead of renamed in every one of them.
+! exec gorelo check 'F.w=v'
+stderr '"w" in F is ambiguous'
+
+! exec gorelo check 'init.x=y'
+stderr '"x" in init is ambiguous'
+
+# A source picks one function.
+exec gorelo check './a.F.w=v'
+stdout 'rename.*w -> v'
+
+# Build-tag copies of one function are one function.
+exec gorelo check './c.F.w=v'
+stdout 'rename.*w -> v'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a/a.go --
+package a
+
+func F() { w := 1; _ = w }
+
+func init() { x := 1; _ = x }
+
+func init() { x := 2; _ = x }
+-- b/b.go --
+package b
+
+func F() { w := 1; _ = w }
+-- c/c_linux.go --
+package c
+
+func F() { w := 1; _ = w }
+-- c/c_windows.go --
+package c
+
+func F() { w := 2; _ = w }
