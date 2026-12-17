@@ -292,8 +292,10 @@ func classifySpanIntoMove(sp Span, mv Move) (spanRel, error) {
 	return relDisjoint, nil
 }
 
-// Lower inner moves first so their destination edits travel with the
-// enclosing move when both ends are inside it. Index -1 denotes the file.
+// lowerMoves turns each Move into a Delete of its source and an Insert
+// at its destination. A Move carries the edits inside its source,
+// including the destinations of other Moves, so it is lowered after
+// every Move it carries. Index -1 denotes the file.
 func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, error) {
 	prims := p.prims
 	edits := make(map[int][]Primitive)
@@ -306,10 +308,35 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 		}
 		edits[parent[i]] = append(edits[parent[i]], prim)
 	}
-	slices.SortFunc(moves, func(a, b int) int {
-		return spanArea(prims[a].(Move).Span) - spanArea(prims[b].(Move).Span)
-	})
+
+	owner := make(map[int]int, len(moves))
+	waiting := make(map[int]int, len(moves))
 	for _, i := range moves {
+		owner[i] = destOwner(prims, parent, moves, i, files)
+		for _, o := range [2]int{parent[i], owner[i]} {
+			if o >= 0 {
+				waiting[o]++
+			}
+		}
+	}
+	var ready []int
+	for _, i := range moves {
+		if waiting[i] == 0 {
+			ready = append(ready, i)
+		}
+	}
+	for len(ready) > 0 {
+		i := ready[0]
+		ready = ready[1:]
+		for _, o := range [2]int{parent[i], owner[i]} {
+			if o >= 0 {
+				waiting[o]--
+				if waiting[o] == 0 {
+					ready = append(ready, o)
+				}
+			}
+		}
+
 		mv := prims[i].(Move)
 		carried := append(edits[i], mergeMoveInserts(pending[i], files)...)
 		for j, prim := range carried {
@@ -337,15 +364,7 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 		if dest.Offset == -1 {
 			dest.Offset = len(files[dest.Path])
 		}
-		owner := parent[i]
-		for owner >= 0 {
-			span := prims[owner].(Move).Span
-			if dest.Path == span.Path && span.Start <= dest.Offset && dest.Offset < span.End {
-				break
-			}
-			owner = parent[owner]
-		}
-		pending[owner] = append(pending[owner], pendingInsert{
+		pending[owner[i]] = append(pending[owner[i]], pendingInsert{
 			dest: dest, eof: mv.Dest.Offset == -1,
 			keyword: mv.Options.GroupKeyword,
 			content: out,
@@ -353,7 +372,49 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 			render: mv.Options.GroupRender, order: mv.Options.Order,
 		})
 	}
+	// A Move left waiting carries a destination of a Move that it is
+	// itself carried by.
+	for _, i := range moves {
+		if waiting[i] > 0 && owner[i] >= 0 && waiting[owner[i]] > 0 {
+			return nil, &ConflictError{A: prims[i], B: prims[owner[i]], Reason: "Moves carry each other's destinations"}
+		}
+	}
 	return append(edits[-1], mergeMoveInserts(pending[-1], files)...), nil
+}
+
+// destOwner returns the innermost Move, other than i, whose source
+// contains the destination of Move i, or -1. A destination at the start
+// of a Move belongs to it only when that Move also carries the source
+// of i; otherwise it stays in front, like an Insert with SideBefore.
+func destOwner(prims []Primitive, parent, moves []int, i int, files map[string][]byte) int {
+	dest := prims[i].(Move).Dest
+	if dest.Offset == -1 {
+		dest.Offset = len(files[dest.Path])
+	}
+	best := -1
+	for _, j := range moves {
+		span := prims[j].(Move).Span
+		if j == i || dest.Path != span.Path || dest.Offset < span.Start || dest.Offset >= span.End {
+			continue
+		}
+		if dest.Offset == span.Start && !isAncestor(parent, j, i) {
+			continue
+		}
+		if best < 0 || spanArea(span) < spanArea(prims[best].(Move).Span) {
+			best = j
+		}
+	}
+	return best
+}
+
+// isAncestor reports whether Move j contains primitive i.
+func isAncestor(parent []int, j, i int) bool {
+	for k := parent[i]; k >= 0; k = parent[k] {
+		if k == j {
+			return true
+		}
+	}
+	return false
 }
 
 // mergeMoveInserts consolidates pending Move-destination Inserts into one

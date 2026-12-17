@@ -110,3 +110,33 @@ func TestApply_MoveDestinationCollidesWithInsert(t *testing.T) {
 	q.Insert(Anchor{"a", 0}, "!", SideAfter, "insert")
 	checkApply(t, &q, files, map[string]string{"a": "d!abc"})
 }
+
+func TestApply_MoveIntoOtherMovedSpan(t *testing.T) {
+	t.Parallel()
+	files := map[string][]byte{"a": []byte("0abcd5xyz9")}
+
+	var p Plan
+	p.Move(Span{"a", 1, 5}, Anchor{"b", 0}, MoveOptions{}, "A")
+	p.Move(Span{"a", 6, 9}, Anchor{"a", 3}, MoveOptions{}, "B")
+	checkApply(t, &p, files, map[string]string{"a": "059", "b": "abxyzcd"})
+
+	// The larger Move lands inside the smaller one.
+	var q Plan
+	q.Move(Span{"a", 1, 3}, Anchor{"b", 0}, MoveOptions{}, "A")
+	q.Move(Span{"a", 5, 10}, Anchor{"a", 2}, MoveOptions{}, "B")
+	checkApply(t, &q, files, map[string]string{"a": "0cd", "b": "a5xyz9b"})
+
+	// A destination at the start of an unrelated Move stays behind.
+	var r Plan
+	r.Move(Span{"a", 1, 5}, Anchor{"b", 0}, MoveOptions{}, "A")
+	r.Move(Span{"a", 6, 9}, Anchor{"a", 1}, MoveOptions{}, "B")
+	checkApply(t, &r, files, map[string]string{"a": "0xyz59", "b": "abcd"})
+}
+
+func TestApply_MovesIntoEachOther(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Move(Span{"a", 1, 5}, Anchor{"a", 7}, MoveOptions{}, "A")
+	p.Move(Span{"a", 6, 9}, Anchor{"a", 3}, MoveOptions{}, "B")
+	checkApplyConflict(t, &p, map[string][]byte{"a": []byte("0abcd5xyz9")})
+}
