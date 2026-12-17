@@ -12,7 +12,7 @@ import (
 
 // Relo describes a single relocation or rename instruction.
 type Relo struct {
-	Ident    *ast.Ident // must be tracked by Index.Group() with Kind == Def
+	Ident    *ast.Ident // must be tracked by Index.Group(); a use stands for its group's first definition
 	MoveTo   string     // target file path, relative to the working directory unless absolute; empty = same file (rename only)
 	Rename   string     // new name; empty = keep original
 	Detach   bool       // convert method to standalone function
@@ -327,10 +327,7 @@ func (cc *compileCtx) cachedImportPath(dir string) string {
 
 // cachedPkgForDir returns the non-test package in dir, or nil. Cached.
 func (cc *compileCtx) cachedPkgForDir(dir string) *mast.Package {
-	if pkg, ok := cc.pkgByDir[dir]; ok {
-		return pkg
-	}
-	return nil
+	return cc.pkgByDir[dir]
 }
 
 // cachedPackageLocalName returns the package local name for dir, using
