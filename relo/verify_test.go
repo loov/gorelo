@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/packages"
+
 	"github.com/loov/gorelo/mast"
 )
 
@@ -225,5 +227,19 @@ func TestVerifyCountsNewIgnoredFile(t *testing.T) {
 	}
 	if hasGoFiles(dir, overlay, map[string]bool{path: true}) {
 		t.Error("hasGoFiles counted a deleted file")
+	}
+}
+
+func TestVerifySeparatesLoadErrors(t *testing.T) {
+	t.Parallel()
+	typeErrs, loadErrs := splitErrors("/m", buildConfig{}, []packages.Error{
+		{Pos: "/m/a.go:3:1", Msg: "undefined: x"},
+		{Msg: "loading compiled Go files from cache: cache entry not found"},
+	})
+	if len(typeErrs) != 1 || typeErrs[0] != "a.go:3:1: undefined: x" {
+		t.Errorf("type errors = %q", typeErrs)
+	}
+	if len(loadErrs) != 1 || !strings.Contains(loadErrs[0], "cache entry not found") {
+		t.Errorf("load errors = %q", loadErrs)
 	}
 }

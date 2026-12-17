@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"errors"
 	"fmt"
 	"go/build"
 	"go/build/constraint"
@@ -22,9 +23,10 @@ import (
 // Verify type-checks the packages the plan edits, and the packages
 // that import them, with the plan's contents in place. It returns an
 // error listing every type error that the unedited tree does not have,
-// so a module with errors of its own can still be refactored. Besides
-// the host's, it checks enough platform and tag configurations to
-// build every file of every checked package.
+// so a module with errors of its own can still be refactored. Errors
+// from loading the packages, which carry no position, are listed
+// apart. Besides the host's, it checks enough platform and tag
+// configurations to build every file of every checked package.
 func Verify(ix *mast.Index, plan *Plan) error {
 	if len(plan.Edits) == 0 {
 		return nil
@@ -102,6 +104,7 @@ func Verify(ix *mast.Index, plan *Plan) error {
 		return err
 	}
 	reports := make([][]string, len(configs))
+	loadReports := make([][]string, len(configs))
 	var g errgroup.Group
 	// Each load type-checks every checked package; a few at a time
 	// keeps memory bounded on large trees.
@@ -116,24 +119,39 @@ func Verify(ix *mast.Index, plan *Plan) error {
 			if err != nil {
 				return err
 			}
-			for _, e := range newErrors(before, after, edited) {
-				pos := e.Pos
-				if rel, err := filepath.Rel(moduleDir, pos); err == nil && !strings.HasPrefix(rel, "..") {
-					pos = rel
-				}
-				reports[i] = append(reports[i], pos+": "+e.Msg+c.label())
-			}
+			reports[i], loadReports[i] = splitErrors(moduleDir, c, newErrors(before, after, edited))
 			return nil
 		})
 	}
 	if err := g.Wait(); err != nil {
 		return err
 	}
-	report := slices.Concat(reports...)
-	if len(report) == 0 {
-		return nil
+	var errs []error
+	if report := slices.Concat(reports...); len(report) > 0 {
+		errs = append(errs, fmt.Errorf("plan introduces type errors:\n\t%s", strings.Join(report, "\n\t")))
 	}
-	return fmt.Errorf("plan introduces type errors:\n\t%s", strings.Join(report, "\n\t"))
+	if report := slices.Concat(loadReports...); len(report) > 0 {
+		errs = append(errs, fmt.Errorf("verifying plan: loading packages failed:\n\t%s", strings.Join(report, "\n\t")))
+	}
+	return errors.Join(errs...)
+}
+
+// splitErrors formats errs for a report. Errors without a position
+// come from loading the packages, such as a missing build cache entry,
+// rather than from the edited code, and are returned separately.
+func splitErrors(moduleDir string, c buildConfig, errs []packages.Error) (typeErrs, loadErrs []string) {
+	for _, e := range errs {
+		if e.Pos == "" {
+			loadErrs = append(loadErrs, e.Msg+c.label())
+			continue
+		}
+		pos := e.Pos
+		if rel, err := filepath.Rel(moduleDir, pos); err == nil && !strings.HasPrefix(rel, "..") {
+			pos = rel
+		}
+		typeErrs = append(typeErrs, pos+": "+e.Msg+c.label())
+	}
+	return typeErrs, loadErrs
 }
 
 // newErrors returns the errors in after that before does not have.
