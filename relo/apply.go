@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,6 +19,7 @@ type applyStep struct {
 	tmp    string // staged content, renamed to path
 	backup string // original file, moved aside
 	create bool
+	orig   []byte // content the plan was computed from, nil if unknown
 }
 
 // String quotes the plan's path, and the resolved path when it differs.
@@ -38,9 +40,10 @@ func (s *applyStep) String() string {
 // succeeded; when a step fails, the steps taken so far are undone in
 // reverse order and the directories the plan created are removed again.
 //
-// A read-only file is refused. A written path that is a symlink is
-// followed: the link stays and its target receives the new content. A
-// deleted symlink is removed itself. Replaced files keep
+// A file whose content no longer matches what the plan was computed
+// from is refused, as is a read-only one. A written path that is a
+// symlink is followed: the link stays and its target receives the new
+// content. A deleted symlink is removed itself. Replaced files keep
 // their permission bits but not their owner, extended attributes or
 // other hard links; new files get 0666 minus the umask. Directories
 // emptied by deletions are left in place.
@@ -68,8 +71,17 @@ func applyPlan(plan *Plan) (err error) {
 		}
 	}()
 
-	// backup moves s.path aside so that it can be restored.
+	// backup checks s.path and moves it aside so that it can be restored.
 	backup := func(s *applyStep) error {
+		if s.orig != nil {
+			cur, err := os.ReadFile(s.path)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(cur, s.orig) {
+				return errors.New("file changed on disk since it was loaded")
+			}
+		}
 		f, err := createTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.orig", 0600)
 		if err != nil {
 			return err
@@ -86,7 +98,7 @@ func applyPlan(plan *Plan) (err error) {
 	var deletes []*applyStep
 	seen := make(map[string]bool)
 	for _, fe := range plan.Edits {
-		s := &applyStep{name: fe.Path, path: fe.Path, create: fe.IsNew}
+		s := &applyStep{name: fe.Path, path: fe.Path, create: fe.IsNew, orig: fe.orig}
 		if real, err := filepath.EvalSymlinks(fe.Path); err == nil && !fe.IsDelete && !fe.IsNew {
 			s.path = real
 		}
@@ -161,7 +173,7 @@ func applyPlan(plan *Plan) (err error) {
 			done = append(done, s)
 			continue
 		}
-		if _, err := os.Lstat(s.path); err == nil {
+		if _, err := os.Lstat(s.path); err == nil || s.orig != nil {
 			if err := backup(s); err != nil {
 				return fmt.Errorf("writing %v: %w", s, err)
 			}

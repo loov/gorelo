@@ -362,6 +362,32 @@ func checkContent(t *testing.T, path, want string) {
 	}
 }
 
+func TestApplyPlan_ChangedOnDisk(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	first, changed := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+	writeFiles(t, first, changed)
+	if err := os.WriteFile(changed, []byte("package saved\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, del := range []bool{false, true} {
+		plan := &Plan{Edits: []FileEdit{
+			{Path: first, Content: "package new\n", orig: []byte("package old\n")},
+			{Path: changed, Content: "package new\n", IsDelete: del, orig: []byte("package old\n")},
+		}}
+		err := applyPlan(plan)
+		if err == nil || !strings.Contains(err.Error(), "changed on disk") {
+			t.Fatalf("delete=%v: got %v, want changed on disk error", del, err)
+		}
+		checkContent(t, first, "package old\n")
+		checkContent(t, changed, "package saved\n")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Errorf("files left behind: %v", entries)
+	}
+}
+
 func TestApplyPlan_SameFileThroughSymlink(t *testing.T) {
 	t.Parallel()
 

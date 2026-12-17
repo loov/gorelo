@@ -41,6 +41,8 @@ type FileEdit struct {
 	IsNew    bool
 	IsDelete bool
 	Content  string
+
+	orig []byte // content the edit was computed from; Apply refuses a file that differs
 }
 
 // Options controls optional behaviors of Compile.
