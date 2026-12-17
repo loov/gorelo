@@ -49,6 +49,9 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 
 			case item.MethodOf != "":
 				// @attach Server: Start — find function Start.
+				if item.Field != "" {
+					return nil, nil, fmt.Errorf("cannot attach %s.%s: only a function can become a method", item.Name, item.Field)
+				}
 				id := ix.FindDef(item.Name, source)
 				if id == nil {
 					src := ""
