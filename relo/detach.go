@@ -92,7 +92,8 @@ func detachMethod(cc *compileCtx, rr *resolvedRelo, callSites bool) error {
 }
 
 // Move the original field or expression so renames and import edits travel
-// with it. Only discard the surrounding punctuation and whitespace.
+// with it. Only discard the surrounding punctuation and whitespace. The
+// group keyword includes prefix and suffix, which the renderer captures.
 func moveReceiver(edits *ed.Plan, tf *token.File, node ast.Node, remove ed.Span, dest int, prefix, suffix, origin string) {
 	span := ed.Span{Path: remove.Path, Start: tf.Offset(node.Pos()), End: tf.Offset(node.End())}
 	if remove.Start < span.Start {
@@ -102,7 +103,7 @@ func moveReceiver(edits *ed.Plan, tf *token.File, node ast.Node, remove ed.Span,
 		edits.Delete(ed.Span{Path: span.Path, Start: span.End, End: remove.End}, origin)
 	}
 	edits.Move(span, ed.Anchor{Path: span.Path, Offset: dest}, ed.MoveOptions{
-		GroupKeyword: origin,
+		GroupKeyword: origin + "\x00" + prefix + "\x00" + suffix,
 		GroupRender: func(items [][]byte) []byte {
 			var result []byte
 			for _, item := range items {
