@@ -1,0 +1,32 @@
+# Error: a declaration in an external test package (package sub_test)
+# cannot move into a non-test file of the same directory, which belongs
+# to package sub.
+
+sub/a_test.go:Helper -> sub/b.go
+
+@error cannot move "Helper" from package sub_test into non-test file
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/sub/sub.go --
+package sub
+
+func F() int { return 1 }
+-- input/sub/a_test.go --
+package sub_test
+
+import (
+	"testing"
+
+	"example.com/pkg/sub"
+)
+
+func Helper() int { return sub.F() }
+
+func TestF(t *testing.T) {
+	if Helper() != 1 {
+		t.Fatal()
+	}
+}

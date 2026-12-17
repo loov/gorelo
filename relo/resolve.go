@@ -194,6 +194,11 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 			if err := checkSameModule(rr.File.Path, rr.TargetFile); err != nil {
 				return nil, err
 			}
+			// The directory's own package owns its non-test files, so
+			// isCrossPackageMove would miss this package change.
+			if name := rr.File.Syntax.Name.Name; rr.SourceDir == rr.TargetDir && !isTestFile(rr.TargetFile) && !isRemoval(rr) && cc.otherPackage(name, rr.SourceDir) {
+				return nil, fmt.Errorf("cannot move %q from package %s into non-test file %q", grp.Name, name, rr.TargetFile)
+			}
 		}
 
 		// Warn about init/main rename semantics.

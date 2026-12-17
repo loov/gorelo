@@ -1,0 +1,46 @@
+# Remove an unused declaration from an external test package.
+
+sub/a_test.go:Helper=-
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/sub/sub.go --
+package sub
+
+func F() int { return 1 }
+-- input/sub/a_test.go --
+package sub_test
+
+import (
+	"testing"
+
+	"example.com/pkg/sub"
+)
+
+func Helper() int { return 2 }
+
+func TestF(t *testing.T) {
+	if sub.F() != 1 {
+		t.Fatal()
+	}
+}
+-- golden/sub/a_test.go --
+package sub_test
+
+import (
+	"testing"
+
+	"example.com/pkg/sub"
+)
+
+func TestF(t *testing.T) {
+	if sub.F() != 1 {
+		t.Fatal()
+	}
+}
+-- golden/sub/sub.go --
+package sub
+
+func F() int { return 1 }
