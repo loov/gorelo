@@ -1,0 +1,30 @@
+# The package declares its own iota, so B's value does not depend on its
+# position in the block and B can move alone.
+
+B -> t.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/s.go --
+package m
+
+const iota = 7
+
+const (
+	A = 1
+	B = iota
+)
+-- golden/s.go --
+package m
+
+const iota = 7
+
+const (
+	A = 1
+)
+-- golden/t.go --
+package m
+
+const B = iota

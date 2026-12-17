@@ -113,7 +113,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 				s.Start, s.End = specByteRange(ix.Fset, spec, rr.File)
 
 				if d.Tok == token.CONST && !checkedBlocks[d] {
-					if err := checkConstBlock(d, rr.File, resolved); err != nil {
+					if err := checkConstBlock(ix, d, rr.File, resolved); err != nil {
 						return nil, err
 					}
 					checkedBlocks[d] = true
@@ -355,7 +355,7 @@ func specComments(spec ast.Spec) (doc, comment *ast.CommentGroup) {
 // block. The check simulates the blocks that remain after the move (one
 // per destination, specs in source order) and requires every spec to keep
 // the same value provider, and every iota-dependent spec to keep its index.
-func checkConstBlock(gd *ast.GenDecl, file *mast.File, resolved []*resolvedRelo) error {
+func checkConstBlock(ix *mast.Index, gd *ast.GenDecl, file *mast.File, resolved []*resolvedRelo) error {
 	specs := make([]*ast.ValueSpec, 0, len(gd.Specs))
 	for _, spec := range gd.Specs {
 		if vs, ok := spec.(*ast.ValueSpec); ok {
@@ -402,7 +402,7 @@ func checkConstBlock(gd *ast.GenDecl, file *mast.File, resolved []*resolvedRelo)
 				continue
 			}
 			name := specs[i].Names[0].Name
-			if k != i && exprListUsesIota(specs[orig].Values) {
+			if k != i && exprListUsesIota(ix, specs[orig].Values) {
 				return fmt.Errorf("const %q depends on iota; moving part of its const block would change its value",
 					name)
 			}
@@ -415,12 +415,13 @@ func checkConstBlock(gd *ast.GenDecl, file *mast.File, resolved []*resolvedRelo)
 	return nil
 }
 
-// exprListUsesIota reports whether any expression references iota.
-func exprListUsesIota(exprs []ast.Expr) bool {
+// exprListUsesIota reports whether any expression references the
+// builtin iota. A package-level declaration named iota shadows it.
+func exprListUsesIota(ix *mast.Index, exprs []ast.Expr) bool {
 	found := false
 	for _, expr := range exprs {
 		ast.Inspect(expr, func(n ast.Node) bool {
-			if ident, ok := n.(*ast.Ident); ok && ident.Name == "iota" {
+			if ident, ok := n.(*ast.Ident); ok && ident.Name == "iota" && ix.Group(ident) == nil {
 				found = true
 				return false
 			}

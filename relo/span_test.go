@@ -132,7 +132,7 @@ func TestExprListUsesIota(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := exprListUsesIota([]ast.Expr{expr})
+			got := exprListUsesIota(&mast.Index{}, []ast.Expr{expr})
 			if got != tt.want {
 				t.Errorf("exprListUsesIota(%q) = %v, want %v", tt.src, got, tt.want)
 			}
