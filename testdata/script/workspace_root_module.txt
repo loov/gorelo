@@ -1,0 +1,29 @@
+# A workspace whose root directory is itself a module.
+exec gorelo refs Helper
+stdout 'sub/b\.go:'
+
+-- go.work --
+go 1.21
+
+use (
+	.
+	./sub
+)
+-- go.mod --
+module example.com/root
+
+go 1.21
+-- a.go --
+package root
+
+func Helper() {}
+-- sub/go.mod --
+module example.com/sub
+
+go 1.21
+-- sub/b.go --
+package sub
+
+import "example.com/root"
+
+func Use() { root.Helper() }

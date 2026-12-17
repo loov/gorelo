@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -119,7 +120,8 @@ func loadRoot(dir string) (string, []string, error) {
 		if err != nil {
 			return "", nil, fmt.Errorf("resolving workspace module %s: %w", modDir, err)
 		}
-		patterns = append(patterns, "./"+filepath.ToSlash(rel)+"/...")
+		// path.Join turns a root module's "." into "./..." rather than "././...".
+		patterns = append(patterns, "./"+path.Join(filepath.ToSlash(rel), "..."))
 	}
 	return root, patterns, nil
 }
