@@ -1,0 +1,21 @@
+# A bare type name expands to the type's methods only in the packages
+# where it names a type; elsewhere it still matches a func of that name.
+exec gorelo grep body Config
+stdout '2 declarations'
+stdout 'method  Config.Load'
+stdout 'func    Config'
+
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- p/p.go --
+package p
+
+type Config struct{}
+
+func (Config) Load() { println("body") }
+-- q/q.go --
+package q
+
+func Config() { println("body") }

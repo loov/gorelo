@@ -262,6 +262,9 @@ type grepSpec struct {
 	source string // resolved source: package path, file suffix, or glob
 	name   string // glob over the declaration's own name ("*" = any)
 	field  string // glob over the method name; non-empty restricts to methods
+	// typePkgs holds the packages where a literal name with no field
+	// names a type; there it selects the type's methods.
+	typePkgs map[*mast.Package]bool
 }
 
 type grepSpecs []grepSpec
@@ -297,10 +300,10 @@ func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, er
 		// DWIM: a bare, literal name that resolves to a type means "this
 		// type's methods", so "./pkg.DB" behaves like "./pkg.DB#*". Without
 		// this, the name would only match a function literally named DB,
-		// which a type never is, silently yielding nothing.
-		if spec.field == "" && !hasGlob(spec.name) &&
-			declIsType(ix, spec.source, spec.name, absDir) {
-			spec.field = "*"
+		// which a type never is, silently yielding nothing. It is decided
+		// per package, since another package may have a func of the name.
+		if spec.field == "" && !hasGlob(spec.name) {
+			spec.typePkgs = typePackages(ix, spec.source, spec.name, absDir)
 		}
 		for _, pat := range []string{spec.source, spec.name, spec.field} {
 			if err := validateGlob(pat); err != nil {
@@ -312,10 +315,11 @@ func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, er
 	return specs, nil
 }
 
-// declIsType reports whether name is declared as a type in any file matching
-// source. It mirrors matchSource's scoping so the lookup sees exactly the
-// files a spec would search.
-func declIsType(ix *mast.Index, source, name string, absDir string) bool {
+// typePackages returns the packages that declare name as a type in a
+// file matching source. It mirrors matchSource's scoping so the lookup
+// sees exactly the files a spec would search.
+func typePackages(ix *mast.Index, source, name string, absDir string) map[*mast.Package]bool {
+	pkgs := make(map[*mast.Package]bool)
 	for _, pkg := range ix.Pkgs {
 		for _, file := range pkg.Files {
 			if !matchSource(file, pkg, source, absDir) {
@@ -328,13 +332,13 @@ func declIsType(ix *mast.Index, source, name string, absDir string) bool {
 				}
 				for _, spec := range gd.Specs {
 					if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.Name == name {
-						return true
+						pkgs[pkg] = true
 					}
 				}
 			}
 		}
 	}
-	return false
+	return pkgs
 }
 
 // matchFile reports whether any spec could match a declaration in file. It is
@@ -367,12 +371,16 @@ func (s grepSpec) matchDecl(fd *ast.FuncDecl, file *mast.File, pkg *mast.Package
 	if !matchSource(file, pkg, s.source, absDir) {
 		return false
 	}
-	if s.field != "" {
+	field := s.field
+	if s.typePkgs[pkg] {
+		field = "*"
+	}
+	if field != "" {
 		if fd.Recv == nil {
 			return false
 		}
 		return matchName(mast.ReceiverTypeName(fd.Recv), s.name) &&
-			matchName(fd.Name.Name, s.field)
+			matchName(fd.Name.Name, field)
 	}
 	return matchName(fd.Name.Name, s.name)
 }
