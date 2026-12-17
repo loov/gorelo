@@ -140,3 +140,20 @@ func TestApply_MovesIntoEachOther(t *testing.T) {
 	p.Move(Span{"a", 6, 9}, Anchor{"a", 3}, MoveOptions{}, "B")
 	checkApplyConflict(t, &p, map[string][]byte{"a": []byte("0abcd5xyz9")})
 }
+
+func TestApply_WholeFileMoveCarriesEOF(t *testing.T) {
+	t.Parallel()
+	files := map[string][]byte{"a": []byte("abc"), "c": []byte("XY")}
+
+	var p Plan
+	p.Move(Span{"a", 0, 3}, Anchor{"b", -1}, MoveOptions{}, "file")
+	p.Move(Span{"c", 0, 1}, Anchor{"a", -1}, MoveOptions{}, "decl")
+	p.Insert(Anchor{"a", 3}, "!", SideBefore, "eof")
+	checkApply(t, &p, files, map[string]string{"a": "", "b": "abc!X", "c": "Y"})
+
+	// A Move that does not cover the whole file leaves its end behind.
+	var q Plan
+	q.Move(Span{"a", 1, 3}, Anchor{"b", -1}, MoveOptions{}, "tail")
+	q.Insert(Anchor{"a", 3}, "!", SideBefore, "eof")
+	checkApply(t, &q, files, map[string]string{"a": "a!", "b": "bc"})
+}

@@ -144,6 +144,9 @@ func (Replace) primitive()                {}
 // or Replace whose coordinates fall inside Span is automatically carried
 // with the moved bytes, and so is the destination of another Move. Two
 // Moves whose destinations fall inside each other's Span conflict.
+// An anchor at Span.End stays behind, unless Span covers the whole file:
+// then the anchor at the end of the file moves too, so that text
+// appended to a moved file lands in its new location.
 //
 // At Dest the moved bytes are inserted like an Insert with SideBefore,
 // or SideAfter when Dest.Offset is -1. An Insert with that Side and

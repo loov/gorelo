@@ -59,7 +59,7 @@ func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
 		}
 	}
 
-	parent, err := classifyContainment(p.prims)
+	parent, err := classifyContainment(p.prims, files)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func validatePrimitive(prim Primitive, files map[string][]byte) error {
 // classifyContainment returns, for each primitive, the index of the
 // innermost Move that contains it, or -1 if none does. Two Moves that
 // overlap without nesting are reported as ConflictError.
-func classifyContainment(prims []Primitive) ([]int, error) {
+func classifyContainment(prims []Primitive, files map[string][]byte) ([]int, error) {
 	parent := make([]int, len(prims))
 	for i := range parent {
 		parent[i] = -1
@@ -195,7 +195,7 @@ func classifyContainment(prims []Primitive) ([]int, error) {
 		}
 		for _, j := range moveIdx {
 			mv := prims[j].(Move)
-			rel, err := relateToMove(prim, mv)
+			rel, err := relateToMove(prim, mv, len(files[mv.Span.Path]))
 			if err != nil {
 				return nil, &ConflictError{A: prim, B: prims[j], Reason: err.Error()}
 			}
@@ -256,16 +256,29 @@ func spanRelation(a, b Span) spanRel {
 	return relOverlapping
 }
 
+// movesWholeFile reports whether mv moves its entire source file. Such a
+// Move also carries anchors at the end of the file, so that text
+// appended to the file follows it.
+func movesWholeFile(mv Move, fileLen int) bool {
+	return mv.Span.Start == 0 && mv.Span.End == fileLen
+}
+
 // relateToMove classifies a non-Move primitive's relationship to a Move.
 // Returns relContained if the primitive is carried; relDisjoint otherwise.
 // Partial overlap returns an error message describing the conflict.
-func relateToMove(prim Primitive, mv Move) (spanRel, error) {
+func relateToMove(prim Primitive, mv Move, fileLen int) (spanRel, error) {
 	switch x := prim.(type) {
 	case Insert:
 		if x.Anchor.Path != mv.Span.Path {
 			return relDisjoint, nil
 		}
 		off := x.Anchor.Offset
+		if off == -1 {
+			off = fileLen
+		}
+		if off == fileLen && movesWholeFile(mv, fileLen) {
+			return relContained, nil
+		}
 		if off < mv.Span.Start || off >= mv.Span.End || (off == mv.Span.Start && x.Side != SideAfter) {
 			return relDisjoint, nil
 		}
@@ -386,6 +399,8 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 // contains the destination of Move i, or -1. A destination at the start
 // of a Move belongs to it only when that Move also carries the source
 // of i; otherwise it stays in front, like an Insert with SideBefore.
+// A destination at the end belongs to it only when it moves the whole
+// file.
 func destOwner(prims []Primitive, parent, moves []int, i int, files map[string][]byte) int {
 	dest := prims[i].(Move).Dest
 	if dest.Offset == -1 {
@@ -394,10 +409,11 @@ func destOwner(prims []Primitive, parent, moves []int, i int, files map[string][
 	best := -1
 	for _, j := range moves {
 		span := prims[j].(Move).Span
-		if j == i || dest.Path != span.Path || dest.Offset < span.Start || dest.Offset >= span.End {
+		if j == i || dest.Path != span.Path || dest.Offset < span.Start || dest.Offset > span.End {
 			continue
 		}
-		if dest.Offset == span.Start && !isAncestor(parent, j, i) {
+		atEOF := dest.Offset == span.End && movesWholeFile(prims[j].(Move), len(files[dest.Path]))
+		if !atEOF && (dest.Offset == span.End || dest.Offset == span.Start && !isAncestor(parent, j, i)) {
 			continue
 		}
 		if best < 0 || spanArea(span) < spanArea(prims[best].(Move).Span) {
