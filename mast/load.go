@@ -83,11 +83,27 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	// Step 2-5: For each target package, discover all files, parse, partition, type-check.
 	loadedDirs := map[string]bool{}
 	for _, pkg := range initial {
+		reported := false
+		for _, e := range pkg.Errors {
+			// mast parses every file itself and reports syntax errors
+			// then, suppresses type errors (see the package doc), and
+			// loads the files the host build excludes.
+			if e.Kind == packages.ParseError || e.Kind == packages.TypeError ||
+				strings.Contains(e.Msg, "build constraints exclude all Go files") {
+				continue
+			}
+			ix.Errors = append(ix.Errors, e)
+			reported = true
+		}
 		if pkg.PkgPath == "" {
 			continue
 		}
 
-		if d := packageDir(pkg); d != "" {
+		d := packageDir(pkg)
+		if d == "" && reported {
+			continue
+		}
+		if d != "" {
 			loadedDirs[d] = true
 		}
 		pkgs, errs := loadPackage(ix, pkg, pkgsCfg, depPkgs)

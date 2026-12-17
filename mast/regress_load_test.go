@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loov/gorelo/mast"
@@ -228,5 +229,23 @@ func TestLoadEmptyDir(t *testing.T) {
 	}
 	if !hasPkg(ix, "m") || !hasPkg(ix, "m/p") {
 		t.Errorf("Pkgs = %v, want m and m/p", ix.Pkgs)
+	}
+}
+
+// TestLoadPackageErrors verifies that errors packages.Load reports for an
+// initial package reach Index.Errors, apart from the build constraint
+// exclusion mast works around.
+func TestLoadPackageErrors(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"a.go":         "package m\n",
+		"p/p_plan9.go": "package p\n",
+	})
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./nope", "./p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ix.Errors) != 1 || !strings.Contains(ix.Errors[0].Error(), "directory not found") {
+		t.Errorf("Errors = %v, want one directory not found error", ix.Errors)
 	}
 }
