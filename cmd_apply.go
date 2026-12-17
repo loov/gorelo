@@ -29,11 +29,15 @@ type cmdApply struct {
 }
 
 func (c *cmdApply) Setup(params clingy.Parameters) {
-	c.verbose = params.Flag("verbose", "print each file edit to stderr", false,
-		clingy.Short('v'), clingy.Transform(strconv.ParseBool), clingy.Boolean).(bool)
+	verboseOpts := []clingy.Option{clingy.Short('v'), clingy.Transform(strconv.ParseBool), clingy.Boolean}
+	if c.dryRun {
+		// check always prints the plan; -v stays accepted for old scripts.
+		verboseOpts = append(verboseOpts, clingy.Hidden)
+	}
+	c.verbose = params.Flag("verbose", "print each file edit to stderr", false, verboseOpts...).(bool)
 	c.noVerify = params.Flag("no-verify", "skip type-checking the edited packages before writing", false,
 		clingy.Transform(strconv.ParseBool), clingy.Boolean).(bool)
-	c.cpuprofile = params.Flag("cpuprofile", "write CPU profile to file", "").(string)
+	c.cpuprofile = params.Flag("cpuprofile", "write CPU profile to file", "", clingy.Advanced).(string)
 	c.args = params.Arg("rule-or-file", "rule string or path to a .rules file",
 		clingy.Repeated, clingy.Optional).([]string)
 }
