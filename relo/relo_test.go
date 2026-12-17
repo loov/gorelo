@@ -58,7 +58,10 @@ func TestGolden(t *testing.T) {
 //	Name=NewName -> target.go  # move and rename
 //	Type#Field=NewField        # field rename
 //
-// Lines starting with "warn:" declare expected warnings.
+// "@warn text" declares an expected warning. text must be a substring
+// of the warning formatted as "file:line: message", with file relative
+// to the module root, so it can pin the location or match the message
+// alone. "@error text" expects Compile or rule resolution to fail.
 // Lines starting with # are comments.
 //
 // The archive files are split by prefix:
@@ -183,7 +186,10 @@ func runGoldenTest(t *testing.T, txtarPath string) {
 	}
 	var actualWarnings []string
 	for _, w := range plan.Warnings {
-		actualWarnings = append(actualWarnings, w.Message)
+		if rel, err := filepath.Rel(pkgDir, w.File); w.File != "" && err == nil {
+			w.File = filepath.ToSlash(rel)
+		}
+		actualWarnings = append(actualWarnings, w.String())
 	}
 	// Each expected warning must be a substring of some actual warning.
 	for _, exp := range expectedWarnings {
@@ -336,11 +342,7 @@ func lineDiff(want, got string) string {
 	b.WriteString("--- want\n+++ got\n")
 
 	// Simple line-by-line comparison showing context around changes.
-	max := len(wantLines)
-	if len(gotLines) > max {
-		max = len(gotLines)
-	}
-	for i := 0; i < max; i++ {
+	for i := range max(len(wantLines), len(gotLines)) {
 		var wl, gl string
 		haveW := i < len(wantLines)
 		haveG := i < len(gotLines)

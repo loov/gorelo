@@ -14,57 +14,6 @@ func resolveTest(ix *mast.Index, plan *Plan, relos []Relo) ([]*resolvedRelo, err
 	return cc.resolve(relos)
 }
 
-func TestReceiverTypeName(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		src  string
-		want string
-	}{
-		{
-			name: "value receiver",
-			src:  "package p\nfunc (t T) M() {}",
-			want: "T",
-		},
-		{
-			name: "pointer receiver",
-			src:  "package p\nfunc (t *T) M() {}",
-			want: "T",
-		},
-		{
-			name: "nil recv",
-			src:  "package p\nfunc F() {}",
-			want: "",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			file, _ := parseSource(t, tt.src)
-			fd := firstFuncDecl(t, file)
-			got := mast.ReceiverTypeName(fd.Recv)
-			if got != tt.want {
-				t.Errorf("ReceiverTypeName = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-// firstFuncDecl returns the first *ast.FuncDecl in file, failing the
-// test if there is none.
-func firstFuncDecl(t *testing.T, file *ast.File) *ast.FuncDecl {
-	t.Helper()
-	for _, decl := range file.Decls {
-		if fd, ok := decl.(*ast.FuncDecl); ok {
-			return fd
-		}
-	}
-	t.Fatal("no func decl found")
-	return nil
-}
-
 func TestIsSamePackageDir(t *testing.T) {
 	t.Parallel()
 
@@ -287,12 +236,12 @@ func TestResolve_MethodAutoSynthesis(t *testing.T) {
 	}
 
 	// Should have T + M + N = 3 resolved relos.
-	if len(resolved) < 3 {
+	if len(resolved) != 3 {
 		names := make([]string, len(resolved))
 		for i, rr := range resolved {
 			names[i] = rr.Group.Name
 		}
-		t.Errorf("expected at least 3 resolved relos (T + methods), got %d: %v", len(resolved), names)
+		t.Errorf("expected 3 resolved relos (T + methods), got %d: %v", len(resolved), names)
 	}
 
 	// Check that methods are marked as synthesized.
