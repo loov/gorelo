@@ -208,21 +208,27 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 			}
 		}
 
-		// Warn about init/main rename semantics.
-		if r.Rename != "" && rr.targetKind() == mast.ObjectFunc {
-			if grp.Name == "init" && r.Rename != "init" {
-				plan.Warnings.Addf("renaming init function loses automatic execution semantics")
+		// Warn when a rename, detach or attach turns a declaration into
+		// or out of a func init, or func main of a main package.
+		verb := "renaming"
+		if r.Detach {
+			verb = "detaching"
+		} else if r.MethodOf != "" {
+			verb = "attaching"
+		}
+		wasFunc, isFunc := grp.Kind == mast.ObjectFunc, rr.targetKind() == mast.ObjectFunc
+		if wasFunc && grp.Name == "init" && !(isFunc && rr.TargetName == "init") {
+			plan.Warnings.Addf("%s init function loses automatic execution semantics", verb)
+		}
+		if !(wasFunc && grp.Name == "init") && isFunc && rr.TargetName == "init" {
+			plan.Warnings.Addf("%s %q to init gains automatic execution semantics", verb, grp.Name)
+		}
+		if defIdent.File != nil && defIdent.File.Pkg != nil && defIdent.File.Pkg.Name == "main" {
+			if wasFunc && grp.Name == "main" && !(isFunc && rr.TargetName == "main") {
+				plan.Warnings.Addf("%s main function in main package loses entry-point semantics", verb)
 			}
-			if grp.Name != "init" && r.Rename == "init" {
-				plan.Warnings.Addf("renaming %q to init gains automatic execution semantics", grp.Name)
-			}
-			if defIdent.File != nil && defIdent.File.Pkg != nil && defIdent.File.Pkg.Name == "main" {
-				if grp.Name == "main" && r.Rename != "main" {
-					plan.Warnings.Addf("renaming main function in main package loses entry-point semantics")
-				}
-				if grp.Name != "main" && r.Rename == "main" {
-					plan.Warnings.Addf("renaming %q to main in main package gains entry-point semantics", grp.Name)
-				}
+			if !(wasFunc && grp.Name == "main") && isFunc && rr.TargetName == "main" {
+				plan.Warnings.Addf("%s %q to main in main package gains entry-point semantics", verb, grp.Name)
 			}
 		}
 

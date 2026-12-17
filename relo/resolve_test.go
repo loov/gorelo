@@ -748,3 +748,38 @@ func TestCompileRejectsUnknownImportPath(t *testing.T) {
 		t.Errorf("Compile error = %v, want one about the import path", err)
 	}
 }
+
+// Detach and attach change whether a declaration is func init or main
+// just as a rename does.
+func TestResolve_DetachAttachInitMainWarnings(t *testing.T) {
+	t.Parallel()
+
+	ix := loadTestIndex(t, map[string]string{
+		"main.go": "package main\n\ntype T struct{}\n\nfunc (T) init() {}\n\nfunc main() {}\n",
+	})
+	method := findDefIdentInIndex(ix, "init")
+	mainFn := findDefIdentInIndex(ix, "main")
+	if method == nil || mainFn == nil {
+		t.Fatal("declarations not found")
+	}
+	tests := []struct {
+		name string
+		relo Relo
+		want string
+	}{
+		{"detach init method", Relo{Ident: method, Detach: true}, "detaching \"init\" to init gains automatic execution"},
+		{"attach main", Relo{Ident: mainFn, MethodOf: "T", Rename: "Run"}, "attaching main function in main package loses entry-point"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			plan := &Plan{}
+			if _, err := resolveTest(ix, plan, []Relo{tt.relo}); err != nil {
+				t.Fatal(err)
+			}
+			if !hasWarning(plan, tt.want) {
+				t.Errorf("expected warning %q, got: %v", tt.want, plan.Warnings)
+			}
+		})
+	}
+}
