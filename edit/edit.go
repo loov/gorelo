@@ -67,6 +67,11 @@ type MoveOptions struct {
 	// wrapping (e.g., Go's `keyword (\n…)\n` with tab-indented items
 	// and an inline single-item form). When nil, the built-in fallback
 	// emits `keyword (\n…)\n` with no per-line indentation.
+	//
+	// The first non-nil GroupRender in a run formats the whole run and
+	// the others are ignored. Functions cannot be compared, so Apply
+	// cannot tell two renderers apart: GroupKeyword must determine the
+	// renderer, including any values a closure captures.
 	GroupRender GroupRenderer
 
 	// Order controls the position of this Move's content relative to
