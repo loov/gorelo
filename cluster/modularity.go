@@ -1,11 +1,14 @@
 package cluster
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 )
 
-// Modularity computes the Newman-Girvan modularity Q for the given partition.
+// Modularity computes the generalized (Reichardt-Bornholdt) modularity Q
+// for the given partition. gamma=1 gives Newman-Girvan modularity.
+// communities[u] is the community of node u and must have NumNodes() entries.
 //
 // Uses the per-community form:
 //
@@ -14,6 +17,7 @@ import (
 // where m = total edge weight, L_C = internal edge weight of community C
 // (including self-loops), and d_C = sum of degrees of nodes in C.
 func Modularity(g *Graph, communities []int, gamma float64) float64 {
+	checkPartition(g, communities)
 	if g.TotalWeight == 0 {
 		return 0
 	}
@@ -64,8 +68,9 @@ type CommunityStat struct {
 }
 
 // CommunityStats computes per-community statistics for a partition,
-// sorted by community ID.
+// sorted by community ID. communities must have NumNodes() entries.
 func CommunityStats(g *Graph, communities []int) []CommunityStat {
+	checkPartition(g, communities)
 	members := map[int][]int{}
 	for node, comm := range communities {
 		members[comm] = append(members[comm], node)
@@ -104,4 +109,10 @@ func CommunityStats(g *Graph, communities []int) []CommunityStat {
 	}
 
 	return stats
+}
+
+func checkPartition(g *Graph, communities []int) {
+	if len(communities) != g.NumNodes() {
+		panic(fmt.Sprintf("cluster: partition has %d entries for %d nodes", len(communities), g.NumNodes()))
+	}
 }

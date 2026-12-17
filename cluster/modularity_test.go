@@ -126,3 +126,21 @@ func TestCommunityStats(t *testing.T) {
 		}
 	}
 }
+
+func TestModularity_PartitionLengthMismatch(t *testing.T) {
+	g := NewGraph(3)
+	g.AddEdge(0, 1, 1)
+	for name, fn := range map[string]func(){
+		"Modularity":     func() { Modularity(g, []int{0, 0}, 1) },
+		"CommunityStats": func() { CommunityStats(g, []int{0, 0}) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: no panic for short partition", name)
+				}
+			}()
+			fn()
+		}()
+	}
+}
