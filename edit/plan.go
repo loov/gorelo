@@ -68,8 +68,11 @@ func (p *Plan) Delete(span Span, origin string) {
 	})
 }
 
-// Discard deletes a span and intentionally drops edits inside it.
-// Use Delete when an inner edit would indicate a conflict.
+// Discard deletes a span and intentionally drops edits inside it,
+// including Delete and Replace edits on exactly the same span. A Move
+// destination inside the span is still a conflict, since dropping it
+// would lose the moved text. Use Delete when an inner edit would
+// indicate a conflict.
 func (p *Plan) Discard(span Span, origin string) {
 	p.prims = append(p.prims, Delete{
 		Span: span, discard: true,

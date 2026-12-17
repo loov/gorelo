@@ -70,3 +70,21 @@ func TestApply_RejectInvalidSide(t *testing.T) {
 	p.Insert(Anchor{"a", 0}, "x", SideInvalid, "i")
 	checkApplyError(t, &p, map[string][]byte{"a": []byte("abc")})
 }
+
+func TestApply_DiscardRejectsMoveDestination(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Move(Span{"a", 0, 2}, Anchor{"b", 3}, MoveOptions{}, "move")
+	p.Discard(Span{"b", 1, 5}, "discard")
+	checkApplyConflict(t, &p, map[string][]byte{"a": []byte("XY"), "b": []byte("abcdefg")})
+}
+
+func TestApply_DiscardDropsEqualSpanEdits(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Discard(Span{"a", 1, 3}, "discard")
+	p.Replace(Span{"a", 1, 3}, "X", "rename")
+	p.Delete(Span{"a", 1, 3}, "delete")
+	p.Discard(Span{"a", 1, 2}, "inner discard")
+	checkApply(t, &p, map[string][]byte{"a": []byte("abcd")}, map[string]string{"a": "ad"})
+}

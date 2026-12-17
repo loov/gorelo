@@ -102,6 +102,7 @@ type Insert struct {
 	Anchor Anchor
 	Text   string
 	Side   Side
+	move   bool // destination of a Move
 
 	origin  string
 	callers callers

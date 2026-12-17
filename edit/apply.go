@@ -349,7 +349,7 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 			dest: dest, eof: mv.Dest.Offset == -1,
 			keyword: mv.Options.GroupKeyword,
 			content: out,
-			origin:  mv.origin, sourceSpan: mv.Span,
+			origin:  mv.origin, callers: mv.callers, sourceSpan: mv.Span,
 			render: mv.Options.GroupRender, order: mv.Options.Order,
 		})
 	}
@@ -447,7 +447,8 @@ func mergeMoveInserts(pending []pendingInsert, files map[string][]byte) []Primit
 			Anchor: Anchor{Path: ak.path, Offset: ak.offset},
 			Text:   convertLineEndings(string(content), eol),
 			Side:   side,
-			origin: items[0].origin,
+			move:   true,
+			origin: items[0].origin, callers: items[0].callers,
 		})
 	}
 	return out
@@ -501,6 +502,7 @@ type pendingInsert struct {
 	keyword    string
 	content    []byte
 	origin     string
+	callers    callers
 	sourceSpan Span
 	render     GroupRenderer
 	order      int
@@ -509,7 +511,7 @@ type pendingInsert struct {
 // applyToFile applies a batch of Insert/Delete/Replace primitives targeting
 // a single file.
 func (p *Plan) applyToFile(src []byte, prims []Primitive) ([]byte, error) {
-	var discarded []Span
+	var discarded []Delete
 	resolved := make([]Primitive, 0, len(prims))
 	for _, prim := range prims {
 		if ins, ok := prim.(Insert); ok && ins.Anchor.Offset == -1 {
@@ -517,19 +519,32 @@ func (p *Plan) applyToFile(src []byte, prims []Primitive) ([]byte, error) {
 			prim = ins
 		}
 		if d, ok := prim.(Delete); ok && d.discard {
-			discarded = append(discarded, d.Span)
+			discarded = append(discarded, d)
 		}
 		resolved = append(resolved, prim)
 	}
 
-	for _, span := range discarded {
+	var lost error
+	for _, d := range discarded {
+		span := d.Span
 		resolved = slices.DeleteFunc(resolved, func(prim Primitive) bool {
 			if ins, ok := insertOf(prim).(Insert); ok {
 				off := ins.Anchor.Offset
-				return off < span.End && (off > span.Start || off == span.Start && ins.Side == SideAfter)
+				inside := off < span.End && (off > span.Start || off == span.Start && ins.Side == SideAfter)
+				if inside && ins.move && lost == nil {
+					lost = &ConflictError{A: d, B: ins, Reason: "Discard range contains a Move destination"}
+				}
+				return inside
 			}
-			return spanRelation(*spanOf(prim), span) == relContained
+			if x, ok := prim.(Delete); ok && x.discard && x.Span == span {
+				return false
+			}
+			rel := spanRelation(*spanOf(prim), span)
+			return rel == relContained || rel == relEqual
 		})
+	}
+	if lost != nil {
+		return nil, lost
 	}
 	if err := p.checkConflicts(resolved); err != nil {
 		return nil, err
