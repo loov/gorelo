@@ -8,6 +8,14 @@ exec gorelo coverage -for DB --by-method '*.go:Run'
 stdout '^    A\.Run '
 stdout '^    B\.Run '
 
+# An entry may name one method, or a glob of them, on a type.
+exec gorelo coverage -for DB 'B.Run'
+stdout '^  B\.Run '
+! stdout 'A\.Run'
+exec gorelo coverage -for DB '*.R*'
+stdout '^  A\.Run '
+stdout '^  B\.Run '
+
 -- go.mod --
 module example.com/m
 

@@ -5,8 +5,11 @@ stdout 'A\.Close'
 stdout 'B\.Close'
 
 exec gorelo coverage -for ./p.DB TestGet
-stdout 'TestGet.*Get'
 stdout '2 of 2 entries'
+
+# Entries that share a label are told apart by their package.
+stdout '^  example\.com/m/p\.TestGet +p/p_test\.go:\d+ +Get$'
+stdout '^  example\.com/m/q\.TestGet +q/q_test\.go:\d+ +Get$'
 
 -- go.mod --
 module example.com/m

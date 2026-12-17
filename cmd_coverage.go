@@ -42,7 +42,7 @@ func (c *cmdCoverage) Setup(params clingy.Parameters) {
 		clingy.Transform(strconv.ParseBool), clingy.Boolean).(bool)
 	c.forType = params.Flag("for", "target type whose methods to measure (e.g. ./pkg.DB)", "").(string)
 	c.args = params.Arg("entry",
-		"entry-point specifier (e.g. Test*, *_test.go:Test*, ./pkg.Func); '*' and '?' globs supported",
+		"entry-point specifier (e.g. Test*, *_test.go:Test*, ./pkg.Func, Type.Method); '*' and '?' globs supported",
 		clingy.Repeated).([]string)
 }
 
@@ -80,6 +80,7 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 	type entryHit struct {
 		grp     *mast.Group
 		label   string // Type.Method for methods
+		loc     coverageLoc
 		methods []*mast.Group
 	}
 	cg := newCallGraph(ix)
@@ -91,14 +92,30 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 			ms = append(ms, m)
 		}
 		sort.Slice(ms, func(i, j int) bool { return ms[i].Name < ms[j].Name })
-		hits = append(hits, entryHit{grp: e, label: cg.label(e), methods: ms})
+		hits = append(hits, entryHit{grp: e, label: cg.label(e), loc: groupLoc(ix, absDir, e), methods: ms})
+	}
+
+	// Entries from several packages can share a label.
+	labels := make(map[string]int)
+	for _, h := range hits {
+		labels[h.label]++
+	}
+	for i := range hits {
+		if labels[hits[i].label] > 1 {
+			hits[i].label = hits[i].grp.Pkg + "." + hits[i].label
+		}
+		hits[i].loc.Name = hits[i].label
 	}
 
 	sort.Slice(hits, func(i, j int) bool {
-		if len(hits[i].methods) != len(hits[j].methods) {
-			return len(hits[i].methods) < len(hits[j].methods)
+		a, b := hits[i], hits[j]
+		if len(a.methods) != len(b.methods) {
+			return len(a.methods) < len(b.methods)
 		}
-		return hits[i].label < hits[j].label
+		if a.label != b.label {
+			return a.label < b.label
+		}
+		return a.loc.File < b.loc.File || a.loc.File == b.loc.File && a.loc.Line < b.loc.Line
 	})
 
 	result := coverageResult{
@@ -112,10 +129,8 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 
 	methodHits := make(map[*mast.Group][]coverageLoc, len(methods))
 	for _, h := range hits {
-		loc := groupLoc(ix, absDir, h.grp)
-		loc.Name = h.label
 		for _, m := range h.methods {
-			methodHits[m] = append(methodHits[m], loc)
+			methodHits[m] = append(methodHits[m], h.loc)
 		}
 	}
 
@@ -129,8 +144,9 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 			pos := physicalLocation(ix, absDir, def.Ident)
 			entry.File, entry.Line = pos.File, pos.Line
 		}
+		// hits is sorted, so ties keep a fixed order.
 		entry.Entries = append(entry.Entries, methodHits[m]...)
-		sort.Slice(entry.Entries, func(i, j int) bool { return entry.Entries[i].Name < entry.Entries[j].Name })
+		sort.SliceStable(entry.Entries, func(i, j int) bool { return entry.Entries[i].Name < entry.Entries[j].Name })
 		result.Methods = append(result.Methods, entry)
 	}
 
@@ -139,9 +155,8 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 			Name:    h.label,
 			Methods: make([]string, 0, len(h.methods)),
 		}
-		loc := groupLoc(ix, absDir, h.grp)
-		entry.File = loc.File
-		entry.Line = loc.Line
+		entry.File = h.loc.File
+		entry.Line = h.loc.Line
 		for _, m := range h.methods {
 			entry.Methods = append(entry.Methods, m.Name)
 		}
@@ -359,8 +374,9 @@ func resolveTargetMethods(ix *mast.Index, absDir, arg string) (*mast.Group, []*m
 }
 
 // collectEntries enumerates package-scope FuncDecls (functions and methods)
-// whose name and source match each user-supplied specifier. Both name and
-// source parts may contain '*' and '?' globs.
+// whose name and source match each user-supplied specifier, or, for
+// Type.Method, the methods of Type with that name. The source, name and
+// method parts may contain '*' and '?' globs.
 func collectEntries(ix *mast.Index, absDir string, args []string) ([]*mast.Group, error) {
 	seen := make(map[*mast.Group]bool)
 	var entries []*mast.Group
@@ -369,17 +385,13 @@ func collectEntries(ix *mast.Index, absDir string, args []string) ([]*mast.Group
 		if err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", arg, err)
 		}
-		if item.Field != "" {
-			return nil, fmt.Errorf("entry specifier must not include a field (got %q)", arg)
-		}
 		if item.Name == "" {
 			return nil, fmt.Errorf("entry specifier %q missing name", arg)
 		}
-		if err := validateGlob(item.Name); err != nil {
-			return nil, fmt.Errorf("parsing %q: %w", arg, err)
-		}
-		if err := validateGlob(item.Source); err != nil {
-			return nil, fmt.Errorf("parsing %q: %w", arg, err)
+		for _, pat := range []string{item.Name, item.Field, item.Source} {
+			if err := validateGlob(pat); err != nil {
+				return nil, fmt.Errorf("parsing %q: %w", arg, err)
+			}
 		}
 
 		// Pre-resolve a non-glob source so "./pkg" turns into a package path.
@@ -402,7 +414,12 @@ func collectEntries(ix *mast.Index, absDir string, args []string) ([]*mast.Group
 					if !ok {
 						continue
 					}
-					if !matchName(fd.Name.Name, item.Name) {
+					if item.Field != "" { // Type.Method
+						if fd.Recv == nil || !matchName(mast.ReceiverTypeName(fd.Recv), item.Name) ||
+							!matchName(fd.Name.Name, item.Field) {
+							continue
+						}
+					} else if !matchName(fd.Name.Name, item.Name) {
 						continue
 					}
 					g := ix.Group(fd.Name)
