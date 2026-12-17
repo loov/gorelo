@@ -259,8 +259,12 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 
 	// Build per-group action lookup.
 	for grp, name := range targetNames {
+		def := grp.DefIdent()
+		if def == nil || def.File == nil {
+			continue
+		}
 		kind := grp.Kind
-		dir := filepath.Dir(grp.DefIdent().File.Path)
+		dir := filepath.Dir(def.File.Path)
 		if r := cc.relocationFor(grp, rr.File); r != nil {
 			kind, dir = r.targetKind(), r.TargetDir
 		}
