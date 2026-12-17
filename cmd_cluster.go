@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"io"
 	"math"
 	"path"
 	"path/filepath"
@@ -75,11 +76,15 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 
 		// Largest first; communities are disjoint, so the smallest node ID
 		// breaks ties and makes the order total.
+		minNode := make(map[int]int, len(stats))
+		for _, st := range stats {
+			minNode[st.ID] = slices.Min(st.Nodes)
+		}
 		sort.Slice(stats, func(i, j int) bool {
 			if stats[i].Size != stats[j].Size {
 				return stats[i].Size > stats[j].Size
 			}
-			return slices.Min(stats[i].Nodes) < slices.Min(stats[j].Nodes)
+			return minNode[stats[i].ID] < minNode[stats[j].ID]
 		})
 
 		// Check if there's a meaningful split (at least 2 clusters with 2+ nodes).
@@ -116,9 +121,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 					qualifier = rel + "/."
 				}
 			}
-			if err := c.writeRules(w, qualifier, g, stats); err != nil {
-				return err
-			}
+			c.writeRules(w, qualifier, g, stats)
 			continue
 		}
 
@@ -145,7 +148,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 	return nil
 }
 
-func (c *cmdCluster) writeText(w interface{ Write([]byte) (int, error) }, ix *mast.Index, pkg *mast.Package, g *cluster.Graph, nodeGroups map[int]*mast.Group, stats []cluster.CommunityStat, modularity float64, absDir string) {
+func (c *cmdCluster) writeText(w io.Writer, ix *mast.Index, pkg *mast.Package, g *cluster.Graph, nodeGroups map[int]*mast.Group, stats []cluster.CommunityStat, modularity float64, absDir string) {
 	totalEdges := 0
 	for _, adj := range g.Adj {
 		totalEdges += len(adj)
@@ -321,7 +324,10 @@ func collectMethods(ix *mast.Index, typeGrp *mast.Group, absDir string) []method
 			}
 		}
 	}
-	sort.Slice(methods, func(i, j int) bool {
+	sort.SliceStable(methods, func(i, j int) bool {
+		if methods[i].file != methods[j].file {
+			return methods[i].file < methods[j].file
+		}
 		return methods[i].line < methods[j].line
 	})
 	return methods
@@ -495,8 +501,7 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 }
 
 func isTestFile(path string) bool {
-	base := filepath.Base(path)
-	return len(base) > len("_test.go") && base[len(base)-len("_test.go"):] == "_test.go"
+	return strings.HasSuffix(filepath.Base(path), "_test.go")
 }
 
 // jsonResult describes the clusters of one package for --json output.
@@ -570,7 +575,7 @@ func (c *cmdCluster) jsonResult(pkg *mast.Package, g *cluster.Graph, stats []clu
 
 // writeRules emits gorelo move rule syntax, prefixing each name with
 // qualifier.
-func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat) error {
+func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat) {
 	clusterNum := 0
 	used := make(map[string]bool)
 	for _, st := range stats {
@@ -607,5 +612,4 @@ func (c *cmdCluster) writeRules(w interface{ Write([]byte) (int, error) }, quali
 		}
 		fmt.Fprintln(w)
 	}
-	return nil
 }
