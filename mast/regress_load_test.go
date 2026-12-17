@@ -265,3 +265,19 @@ func TestDiscoveredPackageGoVersion(t *testing.T) {
 		}
 	}
 }
+
+// TestEmptyGoFileSkipped verifies that a .go file without a package
+// clause does not become a foreign package.
+func TestEmptyGoFileSkipped(t *testing.T) {
+	t.Parallel()
+	ix, err := mast.Load(&mast.Config{Dir: writeModule(t, map[string]string{
+		"a.go":     "package m\n",
+		"empty.go": "",
+	})}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ix.Foreign) != 0 {
+		t.Errorf("Foreign = %d packages, want none", len(ix.Foreign))
+	}
+}

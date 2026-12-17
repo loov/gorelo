@@ -199,7 +199,9 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 		f, parseErr := parser.ParseFile(ix.Fset, path, src, parser.ParseComments)
 		if parseErr != nil {
 			errs = append(errs, parseErr)
-			if f == nil {
+			// Without a package clause (an empty file) there is
+			// nothing to load.
+			if f == nil || f.Name.Name == "" {
 				continue
 			}
 		}
