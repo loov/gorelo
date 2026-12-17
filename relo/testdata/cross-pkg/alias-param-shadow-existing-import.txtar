@@ -1,0 +1,44 @@
+# A parameter shadows the target package name, but the source file
+# already imports the target under another name. The stub uses that
+# import instead of adding a second one.
+
+@stubs
+process=Process -> dst/process.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/dst/dst.go --
+package dst
+
+func Other() {}
+-- input/src/source.go --
+package src
+
+import d "example.com/test/dst"
+
+func process(dst string) string {
+	return dst + "_processed"
+}
+
+func Use() { d.Other() }
+-- golden/src/source.go --
+package src
+
+import d "example.com/test/dst"
+
+func Use() { d.Other() }
+
+//go:fix inline
+func process(dst string) string { return d.Process(dst) }
+-- golden/dst/process.go --
+package dst
+
+func Process(dst string) string {
+	return dst + "_processed"
+}
+-- golden/dst/dst.go --
+package dst
+
+func Other() {}

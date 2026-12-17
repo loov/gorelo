@@ -68,12 +68,18 @@ func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) al
 		if rr.Group.Kind == mast.ObjectVar {
 			continue
 		}
+		// Reuse an import of the target under a name no parameter
+		// shadows before adding one under an alias.
 		entry := importEntry{Path: targetPath}
-		if shadowed[pkgQualifier] {
+		ic := cc.imports.ensureFile(rr.File.Path)
+		loadExistingImports(ic, cc.ix, rr.File.Path)
+		_, reuse := ic.localNameOf(targetPath, shadowed)
+		forced := shadowed[pkgQualifier] && !reuse
+		if forced {
 			entry.Alias = "_" + pkgQualifier
 		}
 		name := addImportEntryAt(cc.imports, cc.ix, rr.File.Path, entry, shadowed)
-		if shadowed[pkgQualifier] {
+		if forced {
 			result.Warnings.Addf("parameter name %q shadows target package; using import alias %q in stubs",
 				pkgQualifier, name)
 		}
