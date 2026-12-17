@@ -2,11 +2,13 @@ package relo
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/format"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -77,10 +79,9 @@ func (a *assembler) applyImportsPass() error {
 		if !ok || fe.IsDelete {
 			continue
 		}
-		sorted := make([]importEntry, len(ic.Add))
-		copy(sorted, ic.Add)
-		sort.Slice(sorted, func(i, j int) bool {
-			return sorted[i].Path < sorted[j].Path
+		sorted := slices.Clone(ic.Add)
+		slices.SortStableFunc(sorted, func(x, y importEntry) int {
+			return cmp.Or(strings.Compare(x.Path, y.Path), strings.Compare(x.Alias, y.Alias))
 		})
 		content, warnings, err := addImports(fe.Content, sorted)
 		if err != nil {
