@@ -159,14 +159,14 @@ func detectConflicts(cc *compileCtx) error {
 
 	// Warn about order-sensitive initializers and file directives.
 	for _, rr := range resolved {
-		if rr.File == nil || rr.enclosingDecl() == nil {
+		if rr.File == nil || rr.enclosingDecl() == nil || !rr.isCrossFileMove() || isRemoval(rr) {
 			continue
 		}
 		if rr.Group.Kind == mast.ObjectFunc && rr.Group.Name == "init" && rr.TargetName == "init" &&
-			rr.isCrossFileMove() && !rr.isCrossPackageMove() && !isRemoval(rr) && reordersInit(cc, rr) {
+			!rr.isCrossPackageMove() && reordersInit(cc, rr) {
 			plan.Warnings.AddAtf(rr, ix, "moving init may change the execution order of init functions")
 		}
-		if rr.Group.Kind == mast.ObjectVar && rr.isCrossFileMove() && !isRemoval(rr) && initializerCalls(rr) {
+		if rr.Group.Kind == mast.ObjectVar && initializerCalls(rr) {
 			plan.Warnings.AddAtf(rr, ix, "moving var %q may change the initialization order of calls or receives", rr.Group.Name)
 		}
 		if declDirective(rr.Decl, rr.DefIdent.Ident, "go:embed") {

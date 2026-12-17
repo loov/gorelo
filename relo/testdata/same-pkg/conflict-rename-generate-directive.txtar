@@ -1,0 +1,19 @@
+# Renaming in place keeps a //go:generate directive where it was, so
+# there is nothing to warn about.
+
+Foo=Bar
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/a.go --
+package pkg
+
+//go:generate echo hello
+func Foo() {}
+-- golden/a.go --
+package pkg
+
+//go:generate echo hello
+func Bar() {}
