@@ -214,3 +214,19 @@ func TestLoadExcludedDirPattern(t *testing.T) {
 		t.Errorf("Foreign = %d packages, want none", len(ix.Foreign))
 	}
 }
+
+// TestLoadEmptyDir verifies that an empty Config.Dir loads from the
+// working directory, constraint-excluded directories included.
+func TestLoadEmptyDir(t *testing.T) {
+	t.Chdir(writeModule(t, map[string]string{
+		"a.go":         "package m\n",
+		"p/p_plan9.go": "package p\n",
+	}))
+	ix, err := mast.Load(&mast.Config{}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPkg(ix, "m") || !hasPkg(ix, "m/p") {
+		t.Errorf("Pkgs = %v, want m and m/p", ix.Pkgs)
+	}
+}
