@@ -5,7 +5,9 @@ src/a.go:Foo -> dst/foo.go
 helper=helper2
 
 @warn moved decl "Foo" references unexported "helper2" which is not in the move set
-@vet name helper2 not exported by package src
+# Go 1.27 reports "name helper2 not exported by package src", Go 1.28
+# reports "undefined: src.helper2".
+@vet helper2
 
 -- input/go.mod --
 module example.com/test
