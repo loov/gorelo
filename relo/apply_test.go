@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -468,6 +469,9 @@ func TestApplyPlan_FailedRestoreKeepsBackup(t *testing.T) {
 
 func TestApplyPlan_PreservesMode(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no permission bits beyond read-only")
+	}
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.go")
