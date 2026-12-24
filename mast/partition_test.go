@@ -27,15 +27,15 @@ func parseFiles(t *testing.T, files ...string) []parsedFile {
 	return out
 }
 
-func TestPartitionRepeatedInit(t *testing.T) {
+func TestPartitionDisjointFiles(t *testing.T) {
 	t.Parallel()
 	sets := partitionFiles(parseFiles(t,
 		"a.go", "package p\n\nvar x int\n",
 		"a_linux.go", "package p\n\nfunc init() { x = 1 }\n\nvar _ = x\n",
 		"a_windows.go", "package p\n\nfunc init() { x = 2 }\n\nvar _ = x\n",
 	))
-	if len(sets) != 1 {
-		t.Errorf("got %d sets, want 1: init and _ do not conflict", len(sets))
+	if len(sets) != 3 {
+		t.Errorf("got %d sets, want Linux, Windows and other", len(sets))
 	}
 }
 

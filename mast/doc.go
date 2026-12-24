@@ -69,13 +69,10 @@
 // directives and filename conventions (_linux.go, _amd64.go, etc.).
 //
 // Files are partitioned into sets that can be type-checked together.
-// When there are no conflicts all files are type-checked in a single
-// pass. When constraint groups define the same top-level name (e.g. the
-// same function in both _linux.go and _windows.go), mast enumerates
+// For constrained files mast enumerates
 // every GOOS/GOARCH pair and every combination of the other tags the
 // constraints mention, and type-checks each distinct set of files a
-// configuration selects, as the go tool would build it. A set contained
-// in a larger one is checked only as part of the larger one. With more
+// configuration selects, as the go tool would build it. With more
 // than six other tags, each constraint group is instead
 // checked in its own pass together with the unconstrained files.
 //
@@ -119,13 +116,7 @@
 // selections from the type-checker are retained; diagnostics are
 // discarded.
 //
-// Build-constraint partitioning uses syntactic conflict detection:
-// constrained files are type-checked together when no two constraint
-// groups define the same top-level function, type, variable, or
-// constant name (init and _ aside). Methods are not compared, so two
-// groups declaring the same method on a shared type are checked
-// together, and the duplicate is a type error that is silently
-// swallowed. Above six other tags the per-group passes do not see the
+// Above six other tags the per-group passes do not see the
 // files of other groups that a real build would combine with them;
 // cross-partition linking (below) covers only package-level names.
 //

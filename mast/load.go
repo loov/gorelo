@@ -820,10 +820,9 @@ func filenameConstraint(name string) constraint.Expr {
 
 // partitionFiles groups files into sets that can be type-checked together.
 //
-// When tag groups declare the same name, the files cannot all be checked
-// at once. Each set is then the files one concrete build configuration
-// selects, as the go tool would build them, so every file is checked
-// with each file it compiles with.
+// Even disjoint declarations can change how a file resolves identifiers,
+// for example when one variant declares a package function named min.
+// Check each distinct selection of files separately.
 func partitionFiles(files []parsedFile) []fileSet {
 	var unconstrained []parsedFile
 	tagGroups := map[string][]parsedFile{}
@@ -845,15 +844,6 @@ func partitionFiles(files []parsedFile) []fileSet {
 			return []fileSet{{files: unconstrained}}
 		}
 		return nil
-	}
-
-	if !hasConflictingDefinitions(tagGroups, tagOrder) {
-		all := make([]parsedFile, 0, len(files))
-		all = append(all, unconstrained...)
-		for _, tag := range tagOrder {
-			all = append(all, tagGroups[tag]...)
-		}
-		return []fileSet{{files: all}}
 	}
 
 	exprs := make([]constraint.Expr, len(tagOrder))
@@ -926,26 +916,11 @@ func partitionFiles(files []parsedFile) []fileSet {
 		}
 	}
 
-	// A selection inside another one adds nothing: the larger set checks
-	// the same files with more of their neighbours, so it takes over the
-	// smaller one's configurations. The largest container is never
-	// inside another selection itself.
-	var kept []*selection
-	for _, s := range selections {
-		var container *selection
-		for _, o := range selections {
-			if len(o.tags) > len(s.tags) && isSubset(s.tags, o.tags) && (container == nil || len(o.tags) > len(container.tags)) {
-				container = o
-			}
-		}
-		if container != nil {
-			container.cfgs = append(container.cfgs, s.cfgs...)
-		} else {
-			kept = append(kept, s)
-		}
-	}
 	var sets []fileSet
-	for _, s := range kept {
+	for _, s := range selections {
+		if len(s.tags) == 0 && len(unconstrained) == 0 {
+			continue
+		}
 		set := withTags(s.tags)
 		set.cfgs = s.cfgs
 		sets = append(sets, set)
@@ -981,8 +956,8 @@ func toolchainTags(exprs []constraint.Expr) []string {
 }
 
 // fileSet is a set of files type-checked together, and the build
-// configurations it stands for: those selecting exactly these files or a
-// subset of them. Nil cfgs means all configurations, and an empty
+// configurations it stands for: those selecting exactly these files.
+// Nil cfgs means all configurations, and an empty
 // non-nil slice none.
 type fileSet struct {
 	files []parsedFile
@@ -1013,65 +988,6 @@ func (c *buildConfig) matches(o *buildConfig) bool {
 		}
 	}
 	return true
-}
-
-// isSubset reports whether every element of a is in b; b is sorted.
-func isSubset(a, b []int) bool {
-	for _, x := range a {
-		if _, ok := slices.BinarySearch(b, x); !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// hasConflictingDefinitions checks if different tag groups define the same
-// top-level names, other than init and _, which may repeat.
-func hasConflictingDefinitions(tagGroups map[string][]parsedFile, tagOrder []string) bool {
-	type nameSet = map[string]bool
-	groupNames := map[string]nameSet{}
-
-	for _, tag := range tagOrder {
-		names := nameSet{}
-		for _, f := range tagGroups[tag] {
-			for _, decl := range f.syntax.Decls {
-				switch d := decl.(type) {
-				case *ast.FuncDecl:
-					// init may be declared any number of times.
-					if d.Recv == nil && d.Name.Name != "init" {
-						names[d.Name.Name] = true
-					}
-				case *ast.GenDecl:
-					for _, spec := range d.Specs {
-						switch s := spec.(type) {
-						case *ast.TypeSpec:
-							names[s.Name.Name] = true
-						case *ast.ValueSpec:
-							for _, n := range s.Names {
-								names[n.Name] = true
-							}
-						}
-					}
-				}
-			}
-		}
-		groupNames[tag] = names
-	}
-
-	for _, names := range groupNames {
-		delete(names, "_")
-	}
-	for i := range tagOrder {
-		for j := i + 1; j < len(tagOrder); j++ {
-			a, b := groupNames[tagOrder[i]], groupNames[tagOrder[j]]
-			for name := range a {
-				if b[name] {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // walkRoot is a directory a pattern names, and whether the pattern

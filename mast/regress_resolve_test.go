@@ -187,3 +187,14 @@ func TestAliasReceiverMethodAcrossVariants(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinInDisjointFile(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"x_plan9.go":   "package m\nfunc min(a, b int) int { return a }\n",
+		"x_windows.go": "package m\nvar V = min(1, 2)\n",
+	})
+	if g := ix.Group(identsIn(t, ix, "x_windows.go", "min")[0]); g != nil {
+		t.Errorf("builtin min use joined group %s", g.Name)
+	}
+}
