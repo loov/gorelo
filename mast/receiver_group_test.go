@@ -63,3 +63,12 @@ func TestTestOnlyShadow(t *testing.T) {
 		t.Fatal("missing production builtin")
 	}
 }
+
+func TestMultiValueCall(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{"x.go": "package m\nfunc pair()(int,int){return 1,2}\nfunc sum(a,b int)int{return a+b}\nvar _=sum(pair())\n"})
+	expr := ix.Pkgs[0].Files[0].Syntax.Decls[2].(*ast.GenDecl).Specs[0].(*ast.ValueSpec).Values[0].(*ast.CallExpr)
+	if ix.MultiValueCall(expr) || !ix.MultiValueCall(expr.Args[0].(*ast.CallExpr)) {
+		t.Fatal("wrong result arity")
+	}
+}

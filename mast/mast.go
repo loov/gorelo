@@ -45,7 +45,8 @@ type Index struct {
 	fields *fieldOwnerCache // shared by all passes during loading
 	// methodSels holds, for the Sel ident of each selector that
 	// selects a method, how the selector reaches it.
-	methodSels map[*ast.Ident]*MethodSel
+	methodSels      map[*ast.Ident]*MethodSel
+	multiValueCalls map[*ast.CallExpr]bool
 }
 
 // MethodSel describes how a selector x.M reaches the method M.
@@ -319,4 +320,11 @@ func (ix *Index) IdentUse(id *ast.Ident) *Ident { return ix.uses[id] }
 // declaration would also change the predeclared reference.
 func (ix *Index) MixedUniverseUse(id *ast.Ident) bool {
 	return ix.universeUses[id] && ix.uses[id] != nil
+}
+
+// MultiValueCall reports whether a call returns multiple values in any
+// checked build. When such a call is the only argument of another call,
+// changing the outer argument list requires preserving tuple expansion.
+func (ix *Index) MultiValueCall(call *ast.CallExpr) bool {
+	return ix.multiValueCalls[call]
 }

@@ -381,6 +381,7 @@ func planPasses(ix *Index, files []parsedFile, fileMap map[*ast.File]*File, pkgP
 // checkPass type-checks one set of files and links its identifiers.
 func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkgPath, pkgName string, imp func(path string) *types.Package) *types.Package {
 	info := &types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
 		Defs:       map[*ast.Ident]types.Object{},
 		Uses:       map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
@@ -401,6 +402,18 @@ func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkg
 
 	_ = types.NewChecker(tcfg, ix.Fset, tpkg, info).Files(astFiles)
 
+	for expr, tv := range info.Types {
+		call, ok := expr.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		if result, ok := tv.Type.(*types.Tuple); ok && result.Len() > 1 {
+			if ix.multiValueCalls == nil {
+				ix.multiValueCalls = make(map[*ast.CallExpr]bool)
+			}
+			ix.multiValueCalls[call] = true
+		}
+	}
 	resolveInfo(ix, info, astFiles, fileMap)
 	return tpkg
 }
