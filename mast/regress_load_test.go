@@ -348,3 +348,17 @@ func TestSyntaxErrorPhysicalLocation(t *testing.T) {
 	}
 	t.Fatalf("no syntax errors in %v", ix.Errors)
 }
+
+func TestIgnoredGeneratorDirectory(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go":         "package m\nfunc F() {}\n",
+		"tools/gen.go": "//go:build ignore\n\npackage main\nimport \"m\"\nfunc main(){m.F()}\n",
+	})
+	if len(ix.Pkgs) != 1 || len(ix.Foreign) != 1 {
+		t.Fatalf("got %d packages and %d foreign files, want one of each", len(ix.Pkgs), len(ix.Foreign))
+	}
+	if groupAt(t, ix, "a.go", "F", 0) != groupAt(t, ix, "gen.go", "F", 0) {
+		t.Error("generator call missing from F group")
+	}
+}

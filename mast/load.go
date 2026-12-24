@@ -129,14 +129,8 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 			continue
 		}
 
-		name := discoverPkgName(dir)
-		if name == "" {
-			continue
-		}
-
 		synth := &packages.Package{
 			PkgPath: path.Join(f.Module.Mod.Path, filepath.ToSlash(rel)),
-			Name:    name,
 			GoFiles: []string{filepath.Join(dir, "_.go")},
 			Module:  &packages.Module{Path: f.Module.Mod.Path, Dir: modDir},
 		}
@@ -344,6 +338,9 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 		ix.Foreign = append(ix.Foreign, fpkg)
 	}
 
+	if pkg.Name == "" {
+		return nil, errs
+	}
 	pkgs := []*Package{mpkg}
 	if extTestPkg != nil {
 		pkgs = append(pkgs, extTestPkg)
