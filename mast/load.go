@@ -312,7 +312,20 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 		}
 	}
 
-	// Plan passes for main package files (including same-package _test.go files).
+	// Keep test-only shadowing visible. Both passes type-check with the
+	// same package identity, but the production-only files have a separate
+	// plan so external tests can still import the package with its helpers.
+	var production []parsedFile
+	for _, f := range mainFiles {
+		if !strings.HasSuffix(f.path, "_test.go") {
+			production = append(production, f)
+		}
+	}
+	if len(production) < len(mainFiles) {
+		planPasses(ix, production, fileMap, pkg.PkgPath, pkg.Name)
+		ix.passes[pkg.PkgPath+"#production"] = ix.passes[pkg.PkgPath]
+		delete(ix.passes, pkg.PkgPath)
+	}
 	planPasses(ix, mainFiles, fileMap, pkg.PkgPath, pkg.Name)
 
 	// Keep the familiar _test display path, but use an unimportable

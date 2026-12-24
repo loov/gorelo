@@ -52,3 +52,14 @@ func BenchmarkIdentUse(b *testing.B) {
 		})
 	}
 }
+
+func TestTestOnlyShadow(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"base.go":        "package m\nvar _=min(1,2)\n",
+		"helper_test.go": "package m\nfunc min(a,b int)int{return a}\n",
+	})
+	if !ix.MixedUniverseUse(identsIn(t, ix, "base.go", "min")[0]) {
+		t.Fatal("missing production builtin")
+	}
+}
