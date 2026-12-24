@@ -59,6 +59,9 @@ func checkUnexportedCrossPkg(cc *compileCtx) error {
 			if id.Kind != mast.IdentUse || id.File == nil {
 				continue
 			}
+			if def := variantDef(rr.Group, id.File); def != nil && def != rr.File {
+				continue
+			}
 			if cc.useInTarget(byDef, id, rr) {
 				continue
 			}

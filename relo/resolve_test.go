@@ -942,3 +942,17 @@ func TestRemoveTypeRenameMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestMovePrivateVariantWithCaller(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a_linux.go":   "package a\nfunc f(){}\nfunc L(){f()}\n",
+		"a/a_windows.go": "package a\nfunc f(){}\nfunc W(){f()}\n",
+	})
+	f := ix.FilesByPath[filepath.Join(dir, "a", "a_linux.go")]
+	target := filepath.Join(dir, "b", "b_linux.go")
+	rs := []Relo{{Ident: findIdentByName(f.Syntax, "f"), MoveTo: target}, {Ident: findIdentByName(f.Syntax, "L"), MoveTo: target}}
+	if _, err := Compile(ix, rs, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
