@@ -66,20 +66,15 @@
 // Write Type.Name to target a field or method of a type, and = to
 // rename it:
 //
-//	server/core.go <-
-//	    ServerOptions.Listen=Address
-//	    Server.handle=Handle
+//	ServerOptions.Listen=Address
+//	Server.handle=Handle
 //
 // For fields nested inside anonymous (embedded) structs, use a dotted
 // path through the anonymous field names:
 //
-//	server/core.go <-
-//	    ServerOptions.Limits.min=Min
+//	ServerOptions.Limits.min=Min
 //
-// A field can also be referenced without renaming:
-//
-//	server/core.go <-
-//	    ServerOptions.Listen
+// Fields move with their containing type. Rename them in place.
 //
 // # Renaming parameters and locals
 //
@@ -130,8 +125,8 @@
 //
 // # Source specifiers
 //
-// By default an item is resolved in the current package. A source
-// specifier overrides this.
+// By default a name matches across all loaded packages. Use ./.Name
+// to select Name in the current directory.
 //
 // Use : to specify a source file path (relative or with ./):
 //
@@ -173,7 +168,7 @@
 // Source specifiers can be combined with renames and field renames:
 //
 //	server.go <- file.go:Server=Core
-//	server.go <- ./util.Server.Listen=Address
+//	./util.Server.Listen=Address
 //	server.go <- github.com/loov/gorelo.Server=Core
 //
 // # Directives
@@ -192,7 +187,7 @@
 //
 // Flag form (no value):
 //
-//	@verbose
+//	@stubs
 //
 // # Item grammar
 //
