@@ -12,7 +12,7 @@ go install golang.org/x/tools/cmd/deadcode@latest
 
 ## Makefile
 
-Run all checks (format, vet, staticcheck, deadcode):
+Run all checks (format, race tests, vet, staticcheck, deadcode):
 
 ```
 make
@@ -22,9 +22,11 @@ Individual targets:
 
 ```
 make fmt           # format code with goimports
+make test          # run all tests with the race detector
+make quickcheck    # deadcode, vet and staticcheck on the host
 make vet           # go vet for all platforms
 make staticcheck   # staticcheck for all platforms
-make deadcode      # report functions no test or program reaches
+make deadcode      # fail if any function is unreachable from tests and programs
 ```
 
 The vet and staticcheck targets run against linux, darwin, and windows
@@ -49,4 +51,4 @@ and context, wrapped at ~72 characters.
 - The summary after the colon starts lowercase and has no trailing period.
 - Use the imperative mood ("add", "fix", "remove", not "added", "fixes").
 - Keep the first line under 72 characters.
-- Do not include AI agent information in commit messages.
+- Omit AI agent information and Co-Authored-By trailers.
