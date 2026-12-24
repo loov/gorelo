@@ -111,11 +111,11 @@ func (c *cmdGrep) Execute(ctx context.Context) error {
 		return enc.Encode(results)
 	}
 
-	noun := "declarations"
+	subject := "declarations contain"
 	if len(results) == 1 {
-		noun = "declaration"
+		subject = "declaration contains"
 	}
-	fmt.Fprintf(w, "%d %s contain %q\n", len(results), noun, c.pattern)
+	fmt.Fprintf(w, "%d %s %q\n", len(results), subject, c.pattern)
 	if len(results) == 0 {
 		return nil
 	}
@@ -276,7 +276,7 @@ func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, er
 		if err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", arg, err)
 		}
-		if item.Rename != "" || item.FieldRename != "" || item.Detach || item.MethodOf != "" {
+		if item.Rename != "" || item.FieldRename != "" || item.Detach || item.Remove || item.MethodOf != "" {
 			return nil, fmt.Errorf("grep specifier %q must not contain '=' or a rename/attach", arg)
 		}
 
@@ -284,13 +284,9 @@ func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, er
 		// is not ambiguous here.
 		source := item.Source
 		if source != "" && !hasGlob(source) {
-			if !hasGlob(item.Name) && !hasGlob(item.Field) {
-				item, source, err = relo.ResolveItemSource(ix, item, absDir)
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				source = relo.ResolveSource(ix, source, absDir)
+			item, source, err = relo.ResolveItemSource(ix, item, absDir)
+			if err != nil {
+				return nil, err
 			}
 		}
 		spec := grepSpec{source: source, name: item.Name, field: item.Field}

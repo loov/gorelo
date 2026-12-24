@@ -1,0 +1,19 @@
+exec gorelo grep 'println' './yaml.v3.*'
+stdout '1 declaration contains "println"$'
+stdout 'Print'
+
+! exec gorelo grep 'println' 'Print=-'
+stderr 'must not contain'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- yaml.v3/a.go --
+package yaml
+
+func Print() { println(42) }
+-- yaml/b.go --
+package yaml
+
+func Other() { println(43) }

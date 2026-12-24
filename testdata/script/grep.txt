@@ -7,7 +7,7 @@ stdout 'work.go:\d+  func    Worker'
 
 # A single match reports a singular noun.
 exec gorelo grep 'recover()'
-stdout '1 declaration contain'
+stdout '1 declaration contains "recover\(\)"$'
 stdout 'method  Server.Stop'
 
 # '*' spans arbitrary text, including across newlines and slashes.

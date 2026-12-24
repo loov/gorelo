@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -313,6 +314,9 @@ func ResolveItemSource(ix *mast.Index, item rules.Item, dir string) (rules.Item,
 // definesItem reports whether the package at source defines the
 // declaration, field or method that it names.
 func definesItem(ix *mast.Index, it rules.Item, source string) bool {
+	if strings.ContainsAny(it.Name+it.Field, "*?") {
+		return matchesFuncGlob(ix, it, source)
+	}
 	if it.Field != "" && it.MethodOf == "" {
 		if ix.FindFieldDef(it.Name, it.Field, source) != nil {
 			return true
@@ -321,6 +325,36 @@ func definesItem(ix *mast.Index, it rules.Item, source string) bool {
 		return len(locals) > 0
 	}
 	return it.Field == "" && ix.FindDef(it.Name, source) != nil
+}
+
+// matchesFuncGlob distinguishes ./yaml.v3.* from the methods of v3
+// in ./yaml. The grep and coverage callers validate glob syntax.
+func matchesFuncGlob(ix *mast.Index, it rules.Item, source string) bool {
+	matches := func(pattern, name string) bool {
+		ok, err := path.Match(pattern, name)
+		return err == nil && ok
+	}
+	for _, pkg := range ix.Pkgs {
+		if pkg.Path != source {
+			continue
+		}
+		for _, file := range pkg.Files {
+			for _, decl := range file.Syntax.Decls {
+				fd, ok := decl.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				if it.Field == "" {
+					if matches(it.Name, fd.Name.Name) {
+						return true
+					}
+				} else if fd.Recv != nil && matches(it.Name, mast.ReceiverTypeName(fd.Recv)) && matches(it.Field, fd.Name.Name) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // describeSplit formats it as "<name> in <package>".
