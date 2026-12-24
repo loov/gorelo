@@ -321,16 +321,15 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 		}
 	}
 	if len(production) < len(mainFiles) {
-		planPasses(ix, production, fileMap, pkg.PkgPath, pkg.Name)
-		ix.passes[pkg.PkgPath+"#production"] = ix.passes[pkg.PkgPath]
-		delete(ix.passes, pkg.PkgPath)
+		ix.passes[pkg.PkgPath+productionSuffix] = planPasses(production, fileMap, pkg.PkgPath, pkg.Name)
 	}
-	planPasses(ix, mainFiles, fileMap, pkg.PkgPath, pkg.Name)
+	ix.passes[pkg.PkgPath] = planPasses(mainFiles, fileMap, pkg.PkgPath, pkg.Name)
 
 	// Keep the familiar _test display path, but use an unimportable
 	// identity for type checking so a real sibling can use that path.
 	if len(extTestFiles) > 0 {
-		planPasses(ix, extTestFiles, fileMap, extTestPkg.Path+externalTestSuffix, extTestName)
+		key := extTestPkg.Path + externalTestSuffix
+		ix.passes[key] = planPasses(extTestFiles, fileMap, key, extTestName)
 	}
 
 	// A file with another package clause is its own program. Check each
@@ -350,7 +349,7 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 			BuildTag: pf.buildTag,
 		}
 		fpkg.Files = []*File{mf}
-		planPasses(ix, []parsedFile{pf}, map[*ast.File]*File{pf.syntax: mf}, fpkg.Path, fpkg.Name)
+		ix.passes[fpkg.Path] = planPasses([]parsedFile{pf}, map[*ast.File]*File{pf.syntax: mf}, fpkg.Path, fpkg.Name)
 		ix.Foreign = append(ix.Foreign, fpkg)
 	}
 
@@ -364,18 +363,22 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	return pkgs, errs
 }
 
+const productionSuffix = "#production"
+
 // planPasses partitions files by build constraints for later type checking.
-func planPasses(ix *Index, files []parsedFile, fileMap map[*ast.File]*File, pkgPath, pkgName string) {
+func planPasses(files []parsedFile, fileMap map[*ast.File]*File, pkgPath, pkgName string) []*typePass {
+	var passes []*typePass
 	for _, set := range partitionFiles(files) {
 		astFiles := make([]*ast.File, len(set.files))
 		for i, pf := range set.files {
 			astFiles[i] = pf.syntax
 		}
-		ix.passes[pkgPath] = append(ix.passes[pkgPath], &typePass{
+		passes = append(passes, &typePass{
 			cfgs: set.cfgs, files: astFiles, fileMap: fileMap,
 			pkgPath: pkgPath, pkgName: pkgName,
 		})
 	}
+	return passes
 }
 
 // checkPass type-checks one set of files and links its identifiers.
@@ -474,46 +477,63 @@ func passFor(passes []*typePass, c *buildConfig) *typePass {
 	return passes[0]
 }
 
+// Two packages can import each other on different platforms. Follow
+// edges between compatible file sets, never the union of their imports.
+func (p *typePass) overlaps(q *typePass) bool {
+	if p.cfgs == nil || q.cfgs == nil {
+		return true
+	}
+	for _, c := range p.cfgs {
+		if q.covers(c) {
+			return true
+		}
+	}
+	return false
+}
+
+type passImport struct {
+	path     string
+	variants []*typePass
+}
+
 // checkPasses checks module dependencies first. A host-platform pass can
 // bind a selector to the wrong promoted method even if it reports no errors.
 // Only link identifiers after choosing the relevant dependency variants.
 func checkPasses(ix *Index, depPkgs map[string]*types.Package) {
 	ix.fields = newFieldOwnerCache(ix)
-	for _, path := range passOrder(ix.passes) {
-		var out []*typePass
-		for _, p := range ix.passes[path] {
-			imported := moduleImports(ix.passes, p)
-			out = append(out, checkVariants(ix, p, imported, depPkgs)...)
+	checked := make(map[*typePass][]*typePass)
+	var visit func(*typePass) []*typePass
+	visit = func(p *typePass) []*typePass {
+		if variants, seen := checked[p]; seen {
+			return variants
 		}
-		ix.passes[path] = out
+		checked[p] = nil // break unresolved cycles, falling back to host types
+		var imports []passImport
+		for _, path := range moduleImports(ix.passes, p) {
+			deps := ix.passes[path]
+			if prod := ix.passes[path+productionSuffix]; len(prod) > 0 && p.pkgPath != path+"_test"+externalTestSuffix {
+				deps = prod
+			}
+			dep := passImport{path: path}
+			for _, q := range deps {
+				if p.overlaps(q) {
+					dep.variants = append(dep.variants, visit(q)...)
+				}
+			}
+			if len(dep.variants) > 0 {
+				imports = append(imports, dep)
+			}
+		}
+		checked[p] = checkVariants(ix, p, imports, depPkgs)
+		return checked[p]
+	}
+	for _, path := range slices.Sorted(maps.Keys(ix.passes)) {
+		for _, p := range ix.passes[path] {
+			visit(p)
+		}
 	}
 	ix.passes = nil
 	ix.fields = nil
-}
-
-// passOrder returns the paths of passes with each package after the
-// module packages it imports. Import cycles through test files are
-// broken arbitrarily.
-func passOrder(passes map[string][]*typePass) []string {
-	var order []string
-	seen := map[string]bool{}
-	var visit func(path string)
-	visit = func(path string) {
-		if seen[path] {
-			return
-		}
-		seen[path] = true
-		for _, p := range passes[path] {
-			for _, imp := range moduleImports(passes, p) {
-				visit(imp)
-			}
-		}
-		order = append(order, path)
-	}
-	for _, path := range slices.Sorted(maps.Keys(passes)) {
-		visit(path)
-	}
-	return order
 }
 
 // importConfigs fills in tags an import uses but its caller leaves
@@ -576,10 +596,10 @@ func importConfigs(cfgs []*buildConfig, passes []*typePass) []*buildConfig {
 }
 
 // checkVariants checks p once per distinct choice of dependency passes.
-func checkVariants(ix *Index, p *typePass, imported []string, depPkgs map[string]*types.Package) []*typePass {
+func checkVariants(ix *Index, p *typePass, imported []passImport, depPkgs map[string]*types.Package) []*typePass {
 	cfgs := p.cfgs
-	for _, path := range imported {
-		cfgs = importConfigs(cfgs, ix.passes[path])
+	for _, dep := range imported {
+		cfgs = importConfigs(cfgs, dep.variants)
 	}
 	if len(cfgs) == 0 {
 		cfgs = []*buildConfig{nil}
@@ -594,9 +614,9 @@ func checkVariants(ix *Index, p *typePass, imported []string, depPkgs map[string
 	for _, c := range cfgs {
 		chosen := map[string]*types.Package{}
 		var key strings.Builder
-		for _, path := range imported {
-			q := passFor(ix.passes[path], c)
-			chosen[path] = q.pkg
+		for _, dep := range imported {
+			q := passFor(dep.variants, c)
+			chosen[dep.path] = q.pkg
 			fmt.Fprintf(&key, "%p,", q)
 		}
 		v := byKey[key.String()]

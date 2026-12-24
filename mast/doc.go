@@ -59,8 +59,9 @@
 //   - Pkg — the package path where the entity is defined.
 //   - Idents — every occurrence, each marked as [IdentDef] or [IdentUse].
 //
-// Identifiers that are blank (_), builtins, or universe-scope return
-// nil from [Index.Group].
+// Blank identifiers and uses that always resolve to the universe
+// scope return nil from [Index.Group]. [Index.MixedUniverseUse]
+// identifies uses with both predeclared and tracked bindings.
 //
 // # Build constraints and test files
 //
@@ -69,27 +70,25 @@
 // directives and filename conventions (_linux.go, _amd64.go, etc.).
 //
 // Files are partitioned into sets that can be type-checked together.
-// For constrained files mast enumerates
-// every GOOS/GOARCH pair and every combination of the other tags the
-// constraints mention, and type-checks each distinct set of files a
-// configuration selects, as the go tool would build it. With more
-// than six other tags, each constraint group is instead
-// checked in its own pass together with the unconstrained files.
+// For each GOOS/GOARCH pair mast enumerates architecture levels,
+// cumulative Go releases and up to eight independent switches, of
+// which at most six may be custom tags. Above either limit it checks
+// each constraint group separately with the unconstrained files.
 //
 // Identifiers that appear in multiple passes (for example a type
 // defined in a shared file and used in two platform files) are
 // automatically merged into the same group.
 //
-// Loaded packages are checked in dependency order, matching imported
-// packages by build configuration. This also applies to types embedded
-// through intermediate packages. Dependencies outside the load and
-// cycles through test files fall back to go/packages on the host.
+// Each file set is checked after its compatible imports. For example,
+// two packages may import each other on different platforms. When
+// combining dependencies would exceed 256 builds per platform, mast
+// covers individual configurations but can skip combinations of them.
+// Dependencies outside the load and cycles remaining among compatible
+// file sets fall back to go/packages on the host.
 //
-// Same-package test files (package foo in _test.go files) are
-// type-checked together with the main package files. External test
-// files (package foo_test) are type-checked in a separate pass after
-// the main package, so they can import it, and are returned as a
-// separate [Package] with path "pkg_test".
+// Production files are checked both alone and with same-package tests.
+// External tests (package foo_test) can import the test helpers and
+// appear as a separate [Package] with path "pkg_test".
 //
 // Every [File] carries a Pkg pointer back to the [Package] it belongs
 // to, so from any [Ident] the containing package is available via
@@ -112,7 +111,7 @@
 // selections from the type-checker are retained; diagnostics are
 // discarded.
 //
-// Above six other tags the per-group passes do not see the
+// Above the switch limits the per-group passes do not see the
 // files of other groups that a real build would combine with them;
 // cross-partition linking (below) covers only package-level names.
 //

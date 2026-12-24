@@ -332,3 +332,18 @@ func TestRepeatedBlankFieldOwner(t *testing.T) {
 		t.Fatal("fields of distinct blank members merged")
 	}
 }
+
+func TestOppositeImportOrders(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":   "package a\ntype T struct{}\n",
+		"a/fwd.go": "//go:build !reverse\n\npackage a\nimport \"m/b\"\nvar _=b.T{}.M\n",
+		"a/rev.go": "//go:build reverse\n\npackage a\nfunc(T) M(){}\n",
+		"b/b.go":   "package b\ntype T struct{}\n",
+		"b/fwd.go": "//go:build !reverse\n\npackage b\nfunc(T) M(){}\n",
+		"b/rev.go": "//go:build reverse\n\npackage b\nimport \"m/a\"\nvar _=a.T{}.M\n",
+	})
+	if groupAt(t, ix, "a/rev.go", "M", 0) != groupAt(t, ix, "b/rev.go", "M", 0) || groupAt(t, ix, "a/fwd.go", "M", 0) != groupAt(t, ix, "b/fwd.go", "M", 0) {
+		t.Fatal("variant-specific import selected the wrong method")
+	}
+}
