@@ -1,0 +1,19 @@
+T.B=A
+
+@error would shadow the "A" promoted from "U"
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+type U struct{ A int }
+type Alias = U
+type T struct {
+	Alias
+	B int
+}
+
+func Value(t T) int { return t.A }

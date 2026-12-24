@@ -546,7 +546,7 @@ func checkInterfaceMethodRenames(cc *compileCtx) error {
 			embeds.init(cc)
 			methods = make(map[string][]*ast.Ident)
 			for typ, info := range embeds.types {
-				if !info.isInterface {
+				if !info.isInterface && !info.isAlias {
 					methods[typ.Pkg+"."+typ.Name] = embeds.methodSet(cc.ix, typ)
 				}
 			}
@@ -695,6 +695,7 @@ type embedIndex struct {
 }
 
 type typeMembers struct {
+	isAlias     bool
 	isInterface bool
 	members     []*ast.Ident // fields, embedded field names, methods
 	embeds      []*mast.Group
@@ -738,6 +739,13 @@ func (ei *embedIndex) init(cc *compileCtx) {
 		}
 		return tm
 	}
+	link := func(grp *mast.Group, id *ast.Ident) {
+		tm := get(grp)
+		if eg := cc.ix.Group(id); eg != nil && eg.Kind == mast.ObjectTypeName && !slices.Contains(tm.embeds, eg) {
+			tm.embeds = append(tm.embeds, eg)
+			ei.embedders[eg] = append(ei.embedders[eg], grp)
+		}
+	}
 	byPkgType := make(map[string]*mast.Group) // "pkg.Type" -> group
 	var methods []*ast.FuncDecl
 	var methodPkgs []string
@@ -760,8 +768,17 @@ func (ei *embedIndex) init(cc *compileCtx) {
 			for _, spec := range gd.Specs {
 				ts := spec.(*ast.TypeSpec)
 				grp := cc.ix.Group(ts.Name)
-				if grp == nil || ts.Assign.IsValid() {
+				if grp == nil {
 					continue
+				}
+				// An embedded alias keeps its own field name but promotes
+				// the members of the type it names.
+				if ts.Assign.IsValid() {
+					if id := embeddedTypeIdent(ast.Unparen(ts.Type)); id != nil {
+						get(grp).isAlias = true
+						link(grp, id)
+						continue
+					}
 				}
 				byPkgType[pkg+"."+ts.Name.Name] = grp
 				var list *ast.FieldList
@@ -789,10 +806,7 @@ func (ei *embedIndex) init(cc *compileCtx) {
 					if isStruct {
 						tm.members = append(tm.members, id)
 					}
-					if eg := cc.ix.Group(id); eg != nil && eg.Kind == mast.ObjectTypeName && !slices.Contains(tm.embeds, eg) {
-						tm.embeds = append(tm.embeds, eg)
-						ei.embedders[eg] = append(ei.embedders[eg], grp)
-					}
+					link(grp, id)
 				}
 			}
 		}
