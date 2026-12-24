@@ -1157,8 +1157,10 @@ func checkLocalCaptures(cc *compileCtx) error {
 			return nil
 		}
 		name, groupDir := cmp.Or(cc.targetNames[grp], grp.Name), filepath.Dir(def.File.Path)
+		groupPkg := def.File.Syntax.Name.Name
 		if rr != nil {
 			groupDir = rr.TargetDir
+			groupPkg = cc.targetPkgName(rr)
 		}
 		obsFile, moved := observer(id)
 		// An unqualified use from another package goes through a dot
@@ -1173,7 +1175,7 @@ func checkLocalCaptures(cc *compileCtx) error {
 			}
 		}
 		if !dotImported && (groupDir != filepath.Dir(obsFile) ||
-			(!moved && cc.otherPackage(id.File.Syntax.Name.Name, filepath.Dir(id.File.Path)))) {
+			(!moved && id.File.Syntax.Name.Name != groupPkg)) {
 			// The reference ends up qualified. Import naming picks a
 			// name no local shadows at the use site, importing the
 			// path again when the file's existing name is shadowed.

@@ -1,0 +1,16 @@
+F=G
+
+@error rename of "F" to "G" would be captured by a local declaration
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+-- input/a_test.go --
+package m_test
+
+const F = 1
+
+func X(G int) int { return F }
