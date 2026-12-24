@@ -311,3 +311,24 @@ func TestReleaseCompatibilityAcrossImports(t *testing.T) {
 		t.Fatal("go1.23 caller linked to pre-go1.22 method")
 	}
 }
+
+func TestInferredVariableKeepsFieldOwner(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"base.go":      "package m\nvar A struct{ X int }\n",
+		"a_linux.go":   "package m\nvar Z=A\nvar _=Z.X\n",
+		"a_windows.go": "package m\nvar Z struct{ X int }\n",
+	})
+	a := groupAt(t, ix, "base.go", "X", 0)
+	if a != groupAt(t, ix, "a_linux.go", "X", 0) || a == groupAt(t, ix, "a_windows.go", "X", 0) {
+		t.Fatal("inferred variable stole A.X")
+	}
+}
+
+func TestRepeatedBlankFieldOwner(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{"base.go": "package m\ntype T struct{ _ struct{ X int }; _ struct{ X string } }\n"})
+	if groupAt(t, ix, "base.go", "X", 0) == groupAt(t, ix, "base.go", "X", 1) {
+		t.Fatal("fields of distinct blank members merged")
+	}
+}

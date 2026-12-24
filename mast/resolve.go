@@ -461,8 +461,9 @@ func isLocalScope(obj types.Object) bool {
 // scope. This avoids repeatedly calling Scope.Names() (which allocates and
 // sorts) for every field lookup.
 type fieldOwnerCache struct {
-	byScope map[*types.Scope]map[fieldKey]string
-	derived map[token.Pos]bool
+	byScope   map[*types.Scope]map[fieldKey]string
+	derived   map[token.Pos]bool
+	variables map[token.Pos]*ast.ValueSpec
 }
 
 type fieldKey struct {
@@ -473,12 +474,23 @@ type fieldKey struct {
 func newFieldOwnerCache(ix *Index) *fieldOwnerCache {
 	// Both "type Y Config" and "type Z = Config" share Config's fields
 	// in go/types. Only the original declaration owns those fields.
-	c := &fieldOwnerCache{byScope: map[*types.Scope]map[fieldKey]string{}, derived: map[token.Pos]bool{}}
+	c := &fieldOwnerCache{byScope: map[*types.Scope]map[fieldKey]string{}, derived: map[token.Pos]bool{}, variables: map[token.Pos]*ast.ValueSpec{}}
 	for _, pkg := range slices.Concat(ix.Pkgs, ix.Foreign) {
 		for _, file := range pkg.Files {
 			for _, decl := range file.Syntax.Decls {
 				gd, ok := decl.(*ast.GenDecl)
-				if !ok || gd.Tok != token.TYPE {
+				if !ok {
+					continue
+				}
+				if gd.Tok == token.VAR {
+					for _, spec := range gd.Specs {
+						v := spec.(*ast.ValueSpec)
+						for _, name := range v.Names {
+							c.variables[name.Pos()] = v
+						}
+					}
+				}
+				if gd.Tok != token.TYPE {
 					continue
 				}
 				for _, spec := range gd.Specs {
@@ -509,19 +521,33 @@ func (c *fieldOwnerCache) lookup(field types.Object) string {
 		// the same in mast's parse and in the importer's copy of the
 		// package, whose positions differ. Named types own their
 		// members, so the walk stops at them.
+		// Inferred variables can reuse another declaration's anonymous
+		// type. Only record fields physically declared by this variable.
+		var spec *ast.ValueSpec
+		record := func(member types.Object, owner string) {
+			pos := member.Pos()
+			if spec == nil || spec.Pos() <= pos && pos < spec.End() {
+				m[fieldKey{pos: pos, name: member.Name()}] = owner
+			}
+		}
 		var walk func(owner string, t types.Type)
 		walk = func(owner string, t types.Type) {
 			// Descending through aliases both steals the declaring owner
 			// and expands shared subtrees once per path.
 			switch t := t.(type) {
 			case *types.Struct:
-				for f := range t.Fields() {
-					m[fieldKey{pos: f.Pos(), name: f.Name()}] = owner
-					walk(owner+"."+f.Name(), f.Type())
+				for i := range t.NumFields() {
+					f := t.Field(i)
+					record(f, owner)
+					part := f.Name()
+					if part == "_" {
+						part += "#" + strconv.Itoa(i)
+					}
+					walk(owner+"."+part, f.Type())
 				}
 			case *types.Interface:
 				for fn := range t.ExplicitMethods() {
-					m[fieldKey{pos: fn.Pos(), name: fn.Name()}] = owner
+					record(fn, owner)
 					walk(owner+"."+fn.Name(), fn.Type())
 				}
 			case *types.Pointer:
@@ -547,7 +573,9 @@ func (c *fieldOwnerCache) lookup(field types.Object) string {
 		// Vars, funcs and types share one namespace, so the name alone
 		// cannot collide.
 		for _, name := range scope.Names() {
-			switch obj := scope.Lookup(name).(type) {
+			obj := scope.Lookup(name)
+			spec = c.variables[obj.Pos()]
+			switch obj := obj.(type) {
 			case *types.TypeName:
 				if !c.derived[obj.Pos()] {
 					walk(name, obj.Type().Underlying())
