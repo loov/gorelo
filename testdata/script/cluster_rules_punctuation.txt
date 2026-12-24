@@ -1,0 +1,26 @@
+# A tagged filename can contain rule punctuation. Each rule must still
+# pick the intended variant.
+exec gorelo cluster --rules
+stdout '\./a=b_linux\.go:Run'
+stdout '\./c#d_windows\.go:Run'
+cp stdout split.rules
+exec gorelo check split.rules
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+
+func helper() {}
+type A struct{ B }
+type B struct{}
+-- a=b_linux.go --
+package m
+
+func Run() { helper() }
+-- c#d_windows.go --
+package m
+
+func Run() { helper() }

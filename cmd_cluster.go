@@ -20,6 +20,7 @@ import (
 
 	"github.com/loov/gorelo/cluster"
 	"github.com/loov/gorelo/mast"
+	"github.com/loov/gorelo/rules"
 )
 
 // cmdCluster suggests declaration groupings using community detection.
@@ -153,6 +154,9 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 		return enc.Encode(jsonResults)
 	}
 	if c.rulesOut {
+		if _, err := rules.Parse("cluster --rules", []byte(generated.String())); err != nil {
+			return fmt.Errorf("cannot write cluster rules: %w", err)
+		}
 		_, err := io.WriteString(w, generated.String())
 		return err
 	}

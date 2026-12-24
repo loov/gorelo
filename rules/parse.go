@@ -247,11 +247,13 @@ func ParseItem(tok string) (Item, error) {
 	}
 
 	rest := tok
-	// Extract source prefix. Only a ":" before any "=" or "#" ends a
-	// source; "Foo=a:b" is a rename to an invalid name. The last ":"
-	// ends it, so that "C:/x/a.go:Name" keeps its drive letter.
+	// An explicit ./file.go: qualifier can contain rule punctuation.
+	// Otherwise only a colon before "=" or "#" ends a source, so
+	// "Foo=a:b" remains a rename to an invalid name.
 	lhs := tok
-	if i := strings.IndexAny(tok, "=#"); i >= 0 {
+	if i := strings.LastIndex(tok, ".go:"); i >= 0 && strings.HasPrefix(tok, "./") {
+		lhs = tok[:i+len(".go:")]
+	} else if i := strings.IndexAny(tok, "=#"); i >= 0 {
 		lhs = tok[:i]
 	}
 	if i := strings.LastIndex(lhs, ":"); i >= 0 {
