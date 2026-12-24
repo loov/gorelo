@@ -97,7 +97,7 @@ func addImports(src string, entries []importEntry) (string, Warnings, error) {
 		imp := single.Specs[0].(*ast.ImportSpec)
 		end := imp.End()
 		if imp.Comment != nil {
-			end = imp.Comment.End()
+			end = commentEnd(tf, src, imp.Comment.List[len(imp.Comment.List)-1])
 		}
 		i, j := tf.Offset(single.Pos()), tf.Offset(end)
 		old := strings.TrimSpace(src[i+len("import") : j])
@@ -110,7 +110,7 @@ func addImports(src string, entries []importEntry) (string, Warnings, error) {
 			continue
 		}
 		if strings.Trim(src[at:tf.Offset(group.Pos())], " \t") == "" {
-			at = tf.Offset(group.List[0].End())
+			at = tf.Offset(commentEnd(tf, src, group.List[0]))
 		}
 		break
 	}
@@ -236,7 +236,7 @@ func removeUnusedImportsText(src string, p importPruning) string {
 				start = imp.Doc.Pos()
 			}
 			if imp.Comment != nil {
-				end = imp.Comment.End()
+				end = commentEnd(tf, src, imp.Comment.List[len(imp.Comment.List)-1])
 			}
 			i, j := tf.Offset(start), tf.Offset(end)
 			for i > prev && (src[i-1] == ' ' || src[i-1] == '\t') {

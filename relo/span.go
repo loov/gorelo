@@ -313,11 +313,10 @@ func specByteRange(fset *token.FileSet, spec ast.Spec, file *mast.File) (int, in
 	if doc != nil {
 		specStart = doc.Pos()
 	}
-	if comment != nil {
-		specEnd = comment.End()
-	}
-
 	src := fileContent(file)
+	if comment != nil {
+		specEnd = commentEnd(fset.File(comment.Pos()), src, comment.List[len(comment.List)-1])
+	}
 	startOff := fset.Position(specStart).Offset
 	endOff := fset.Position(specEnd).Offset
 
@@ -465,4 +464,17 @@ func prependKeyword(text, keyword string) string {
 		return strings.Join(lines, "\n")
 	}
 	return keyword + " " + text
+}
+
+// The parser drops carriage returns inside block comments, so End
+// can point before the closing delimiter in a CRLF file.
+func commentEnd[S ~string | ~[]byte](tf *token.File, src S, c *ast.Comment) token.Pos {
+	if strings.HasPrefix(c.Text, "/*") {
+		for i := tf.Offset(c.Pos()) + 2; i+1 < len(src); i++ {
+			if src[i] == '*' && src[i+1] == '/' {
+				return tf.Pos(i + 2)
+			}
+		}
+	}
+	return c.End()
 }

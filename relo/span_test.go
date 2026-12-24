@@ -429,7 +429,7 @@ func TestPrependKeyword(t *testing.T) {
 func TestByteRange_CRLF(t *testing.T) {
 	t.Parallel()
 
-	src := "package p\r\n\r\nfunc A() {} // a\r\n\r\nfunc B() {}\r\n\r\nconst (\r\n\tC = 1 // c\r\n\tD = 2\r\n)\r\n"
+	src := "package p\r\n\r\nfunc A() {} // a\r\n\r\nfunc B() {}\r\n\r\nconst (\r\n\tC = 1 /* c\r\ncontinued */\r\n\tD = 2\r\n)\r\n"
 	syntax, fset := parseSource(t, src)
 	file := &mast.File{Src: []byte(src), Syntax: syntax}
 
@@ -441,7 +441,7 @@ func TestByteRange_CRLF(t *testing.T) {
 
 	gd := syntax.Decls[2].(*ast.GenDecl)
 	start, end = specByteRange(fset, gd.Specs[0], file)
-	if got, want := src[start:end], "\tC = 1 // c\r\n"; got != want {
+	if got, want := src[start:end], "\tC = 1 /* c\r\ncontinued */\r\n"; got != want {
 		t.Errorf("specByteRange = %q, want %q", got, want)
 	}
 }
