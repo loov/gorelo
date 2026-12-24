@@ -87,11 +87,11 @@
 //     the assembled files and reject the plan if it contains a cycle.
 //     The edits that write the removal sink files are then dropped.
 //
-//   - Phase 8c (verify): type-check the edited packages and their direct
-//     importers with the new contents, for the host and for each
-//     platform a touched file is constrained to, and reject the plan if
-//     it has type errors the original tree does not. [Options.NoVerify]
-//     skips this; [Verify] runs it on its own.
+//   - Phase 8c (verify): type-check edited packages and their direct
+//     and indirect importers in the index. Check the host and build
+//     configurations covering the files in those packages, including
+//     untouched files. Reject newly introduced type errors.
+//     [Options.NoVerify] skips this step. [Verify] runs it separately.
 //
 // # Stubs
 //

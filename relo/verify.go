@@ -87,11 +87,12 @@ func Verify(ix *mast.Index, plan *Plan) error {
 
 	var patterns, existing []string
 	for dir := range dirs {
-		if !hasGoFiles(dir, overlay, deleted) {
-			continue
+		// Moving the last declaration can empty an entire package.
+		// Its existing errors still belong in the baseline.
+		if hasGoFiles(dir, overlay, deleted) {
+			patterns = append(patterns, dir)
 		}
-		patterns = append(patterns, dir)
-		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+		if hasGoFiles(dir, nil, nil) {
 			existing = append(existing, dir)
 		}
 	}

@@ -307,6 +307,15 @@ func TestVerifyMovedError(t *testing.T) {
 	}
 }
 
+func TestVerifyMovedErrorEmptiesPackage(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{"a/a.go": "package a\nfunc Broken(){ missing() }\n"})
+	_, err := Compile(ix, []Relo{{Ident: findDefIdentInIndex(ix, "Broken"), MoveTo: filepath.Join(dir, "b", "b.go")}}, nil, nil)
+	if err != nil {
+		t.Fatalf("existing error in moved declaration: %v", err)
+	}
+}
+
 func TestVerifyMovedInitErrors(t *testing.T) {
 	t.Parallel()
 	ix, dir := loadVerifyModule(t, map[string]string{
