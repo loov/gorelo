@@ -103,6 +103,10 @@ func moveReceiver(edits *ed.Plan, tf *token.File, node ast.Node, remove ed.Span,
 	if span.End < remove.End {
 		edits.Delete(ed.Span{Path: span.Path, Start: span.End, End: remove.End}, origin)
 	}
+	moveWrapped(edits, span, dest, prefix, suffix, origin)
+}
+
+func moveWrapped(edits *ed.Plan, span ed.Span, dest int, prefix, suffix, origin string) {
 	edits.Move(span, ed.Anchor{Path: span.Path, Offset: dest}, ed.MoveOptions{
 		GroupKeyword: origin + "\x00" + prefix + "\x00" + suffix,
 		GroupRender: func(items [][]byte) []byte {
@@ -435,7 +439,11 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 			prefix = "*"
 		}
 		if ms.Expr {
-			edits.Discard(remove, "detach-method-expression")
+			if call == nil && len(typeArgExprs(fd.Recv.List[0].Type)) > 0 {
+				detachExpression(edits, fset.File(sel.Pos()), remove, sel, parents.of(id.File.Syntax), fd.Type.TypeParams)
+			} else {
+				edits.Discard(remove, "detach-method-expression")
+			}
 			if len(ms.Path) > 0 {
 				// The first argument is the outer receiver. Select
 				// the promoted method's receiver inside that argument.
@@ -459,6 +467,38 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 		moveReceiver(edits, tf, sel.X, remove, tf.Offset(call.Lparen)+1, prefix, suffix, "detach-argument")
 	}
 	return nil
+}
+
+// A method expression used as a value has no receiver argument from
+// which to infer the new function's receiver type parameters. Move
+// explicit arguments after the method's own arguments so edits inside
+// them (such as type renames) are carried along.
+func detachExpression(edits *ed.Plan, tf *token.File, remove ed.Span, sel *ast.SelectorExpr, parents parentMap, params *ast.FieldList) {
+	const origin = "detach-method-expression"
+	t := ast.Unparen(sel.X)
+	if ptr, ok := t.(*ast.StarExpr); ok {
+		t = ast.Unparen(ptr.X)
+	}
+	args := typeArgExprs(t)
+	at, prefix, suffix := sel.End(), "[", "]"
+	if len(args) == 0 {
+		edits.Discard(remove, origin)
+		return
+	}
+	if params != nil {
+		parent, _ := parents[sel].(ast.Expr)
+		explicit := typeArgExprs(parent)
+		if len(explicit) != params.NumFields() {
+			// Partial instantiation needs inference from context.
+			edits.Discard(remove, origin)
+			return
+		}
+		at, prefix, suffix = explicit[len(explicit)-1].End(), ", ", ""
+	}
+	span := ed.Span{Path: remove.Path, Start: tf.Offset(args[0].Pos()), End: tf.Offset(args[len(args)-1].End())}
+	edits.Discard(ed.Span{Path: span.Path, Start: remove.Start, End: span.Start}, origin)
+	edits.Discard(ed.Span{Path: span.Path, Start: span.End, End: remove.End}, origin)
+	moveWrapped(edits, span, tf.Offset(at), prefix, suffix, origin)
 }
 
 // attachMethod converts a standalone function to a method.

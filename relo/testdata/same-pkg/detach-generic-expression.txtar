@@ -1,0 +1,35 @@
+Box.Get=!
+Box.Put=!Set
+Box.Transform=!
+Old=New
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.27
+-- input/t.go --
+package pkg
+
+type Old int
+type Box[T any] struct{ V T }
+
+func (b Box[T]) Get() T                         { return b.V }
+func (b *Box[T]) Put(v T)                       { b.V = v }
+func (b Box[T]) Transform[U any](f func(T) U) U { return f(b.V) }
+
+var get = Box[int].Get
+var set = (*Box[Old]).Put
+var transform = Box[int].Transform[string]
+-- golden/t.go --
+package pkg
+
+type New int
+type Box[T any] struct{ V T }
+
+func Get[T any](b Box[T]) T                           { return b.V }
+func Set[T any](b *Box[T], v T)                       { b.V = v }
+func Transform[U any, T any](b Box[T], f func(T) U) U { return f(b.V) }
+
+var get = Get[int]
+var set = Set[New]
+var transform = Transform[string, int]
