@@ -640,6 +640,21 @@ func TestApplyLongBase(t *testing.T) {
 	checkContent(t, path, "package new\n")
 }
 
+func TestApplyCleanupFailure(t *testing.T) {
+	t.Parallel()
+	a := filepath.Join(t.TempDir(), "a.go")
+	writeFiles(t, a)
+	ops := fileOps()
+	fail := errors.New("cleanup failed")
+	var removed []string
+	ops.remove = func(path string) error { removed = append(removed, path); return fail }
+	err := ops.apply(&Plan{Edits: []FileEdit{{Path: a, Content: "package new\n"}}}, os.Rename)
+	if !errors.Is(err, fail) || len(removed) != 2 {
+		t.Fatalf("removed %v, error %v", removed, err)
+	}
+	checkContent(t, a, "package new\n")
+}
+
 func TestApplyCopyInterruptedBySave(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.go")

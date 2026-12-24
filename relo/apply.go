@@ -73,21 +73,36 @@ func (ops applyOps) apply(plan *Plan, moveAside func(string, string) error) (err
 	var dirs []string     // directories created, parents first
 
 	defer func() {
-		if err != nil {
+		// Once committed, a cleanup error must not trigger rollback
+		// or prevent cleanup of subsequent backups.
+		failed := err != nil
+		var cleanup []error
+		remove := func(path string) {
+			if e := ops.remove(path); e != nil && !errors.Is(e, fs.ErrNotExist) {
+				cleanup = append(cleanup, fmt.Errorf("cleaning up %q: %w", path, e))
+			}
+		}
+		if failed {
 			err = errors.Join(err, undo(done))
 		}
 		for _, s := range steps {
 			if s.tmp != "" {
-				os.Remove(s.tmp)
+				remove(s.tmp)
 			}
-			if s.backup != "" && err == nil {
-				os.Remove(s.backup)
+			if s.backup != "" && !failed {
+				remove(s.backup)
 			}
 		}
-		if err != nil {
+		if failed {
 			for i := len(dirs) - 1; i >= 0; i-- {
-				os.Remove(dirs[i])
+				remove(dirs[i])
 			}
+		}
+		if len(cleanup) > 0 {
+			if !failed {
+				cleanup = append([]error{errors.New("changes applied but cleanup failed")}, cleanup...)
+			}
+			err = errors.Join(err, errors.Join(cleanup...))
 		}
 	}()
 
@@ -100,8 +115,7 @@ func (ops applyOps) apply(plan *Plan, moveAside func(string, string) error) (err
 		}
 		f.Close()
 		if err := moveAside(s.path, f.Name()); err != nil {
-			os.Remove(f.Name())
-			return err
+			return errors.Join(err, ops.remove(f.Name()))
 		}
 		s.backup = f.Name()
 		done = append(done, s)
@@ -251,8 +265,7 @@ func (s *applyStep) undoInstall() error {
 	}
 	f.Close()
 	if err := os.Rename(s.path, f.Name()); err != nil {
-		os.Remove(f.Name())
-		return err
+		return errors.Join(err, os.Remove(f.Name()))
 	}
 	info, err := os.Lstat(f.Name())
 	if err == nil && os.SameFile(info, s.installed) && info.Mode() == s.installed.Mode() && info.ModTime().Equal(s.installed.ModTime()) {
