@@ -1,3 +1,6 @@
+exec gorelo grep helper T
+stdout 'Alias.M'
+exec gorelo coverage --for T T.M
 exec gorelo coverage --for T Run
 stdout 'Run.*M'
 exec gorelo ls T

@@ -86,7 +86,7 @@ func (c *cmdGrep) Execute(ctx context.Context) error {
 				if !ok {
 					continue
 				}
-				if !specs.matchDecl(fd, file, pkg, absDir) {
+				if !specs.matchDecl(ix, fd, file, pkg, absDir) {
 					continue
 				}
 				if r, ok := grepDecl(ix, absDir, file, fd, re); ok {
@@ -341,19 +341,19 @@ func (ss grepSpecs) matchFile(file *mast.File, pkg *mast.Package, absDir string)
 	return false
 }
 
-func (ss grepSpecs) matchDecl(fd *ast.FuncDecl, file *mast.File, pkg *mast.Package, absDir string) bool {
+func (ss grepSpecs) matchDecl(ix *mast.Index, fd *ast.FuncDecl, file *mast.File, pkg *mast.Package, absDir string) bool {
 	if len(ss) == 0 {
 		return true
 	}
 	for _, s := range ss {
-		if s.matchDecl(fd, file, pkg, absDir) {
+		if s.matchDecl(ix, fd, file, pkg, absDir) {
 			return true
 		}
 	}
 	return false
 }
 
-func (s grepSpec) matchDecl(fd *ast.FuncDecl, file *mast.File, pkg *mast.Package, absDir string) bool {
+func (s grepSpec) matchDecl(ix *mast.Index, fd *ast.FuncDecl, file *mast.File, pkg *mast.Package, absDir string) bool {
 	if !matchSource(file, pkg, s.source, absDir) {
 		return false
 	}
@@ -365,7 +365,7 @@ func (s grepSpec) matchDecl(fd *ast.FuncDecl, file *mast.File, pkg *mast.Package
 		if fd.Recv == nil {
 			return false
 		}
-		return matchName(mast.ReceiverTypeName(fd.Recv), s.name) &&
+		return matchReceiver(ix, fd, s.name) &&
 			matchName(fd.Name.Name, field)
 	}
 	return matchName(fd.Name.Name, s.name)

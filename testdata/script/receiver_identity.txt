@@ -1,0 +1,38 @@
+exec gorelo ls T
+! stdout 'Win'
+exec gorelo ls U
+stdout 'Win'
+exec gorelo ls 'p/external_test.go:Z'
+stdout 'External'
+! stdout 'Sibling'
+! exec gorelo coverage --for './yaml.v3.D*' Run
+stderr 'does not accept globs'
+
+-- go.mod --
+module example.com/m
+
+go 1.25
+-- a.go --
+package m
+type T struct{}
+type U struct{}
+-- a_linux.go --
+package m
+type A = T
+-- a_windows.go --
+package m
+type A = U
+func (A) Win(){}
+-- p/p.go --
+package p
+-- p/external_test.go --
+package p_test
+type Z struct{}
+func (Z) External(){}
+-- p_test/p.go --
+package p_test
+type Z struct{}
+func (Z) Sibling(){}
+-- yaml.v3/t.go --
+package yaml
+type DB struct{}

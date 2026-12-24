@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"go/token"
 	"io"
 	"path"
 	"path/filepath"
@@ -319,15 +318,15 @@ func resolveTargetMethods(ix *mast.Index, absDir, arg string) (*mast.Group, []*m
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("parsing --for %q: %w", arg, err)
 	}
+	item, source, err := relo.ResolveItemSource(ix, item, absDir)
+	if err != nil {
+		return nil, nil, "", err
+	}
 	if hasGlob(item.Name) || hasGlob(item.Source) {
 		return nil, nil, "", fmt.Errorf("--for does not accept globs in the type or source (got %q)", arg)
 	}
 	if err := validateGlob(item.Field); err != nil {
 		return nil, nil, "", fmt.Errorf("parsing --for %q: %w", arg, err)
-	}
-	item, source, err := relo.ResolveItemSource(ix, item, absDir)
-	if err != nil {
-		return nil, nil, "", err
 	}
 	// The field is a method glob, so check that the type alone is unique.
 	typeItem := rules.Item{Source: source, SourceExact: true, Name: item.Name}
@@ -419,7 +418,7 @@ func collectEntries(ix *mast.Index, absDir string, args []string) ([]*entryPoint
 						continue
 					}
 					if item.Field != "" { // Type.Method
-						if fd.Recv == nil || !matchName(mast.ReceiverTypeName(fd.Recv), item.Name) ||
+						if !matchReceiver(ix, fd, item.Name) ||
 							!matchName(fd.Name.Name, item.Field) {
 							continue
 						}
@@ -511,42 +510,17 @@ func fileHasSuffix(filePath, suffix string) bool {
 	return strings.HasSuffix(filePath, string(filepath.Separator)+s)
 }
 
-// receiverNames finds the local aliases on which methods of name may
-// be declared, including aliases of pointers to the named type.
-func receiverNames(pkg *mast.Package, name string) map[string]bool {
-	aliases := make(map[string][]string)
-	for _, file := range pkg.Files {
-		for _, decl := range file.Syntax.Decls {
-			gd, ok := decl.(*ast.GenDecl)
-			if !ok || gd.Tok != token.TYPE {
-				continue
-			}
-			for _, spec := range gd.Specs {
-				ts := spec.(*ast.TypeSpec)
-				if !ts.Assign.IsValid() {
-					continue
-				}
-				target := ast.Unparen(ts.Type)
-				if ptr, ok := target.(*ast.StarExpr); ok {
-					target = ast.Unparen(ptr.X)
-				}
-				if id, ok := target.(*ast.Ident); ok {
-					aliases[id.Name] = append(aliases[id.Name], ts.Name.Name)
-				}
-			}
-		}
+// A scope can use either the spelling on the declaration or the
+// defined type selected by that method's build constraints.
+func matchReceiver(ix *mast.Index, fd *ast.FuncDecl, pattern string) bool {
+	if fd.Recv == nil {
+		return false
 	}
-	names := make(map[string]bool)
-	queue := []string{name}
-	for len(queue) > 0 {
-		n := queue[0]
-		queue = queue[1:]
-		if !names[n] {
-			names[n] = true
-			queue = append(queue, aliases[n]...)
-		}
+	if matchName(mast.ReceiverTypeName(fd.Recv), pattern) {
+		return true
 	}
-	return names
+	owner := ix.ReceiverGroup(fd)
+	return owner != nil && matchName(owner.Name, pattern)
 }
 
 // collectTypeMethods returns groups for every method declared on typeGrp's
@@ -564,13 +538,12 @@ func collectTypeMethods(ix *mast.Index, typeGrp *mast.Group) []*mast.Group {
 		}
 	}
 	for _, pkg := range ix.Pkgs {
-		if pkg.Path != typeGrp.Pkg {
+		if def := typeGrp.DefIdent(); def == nil || def.File == nil || pkg != def.File.Pkg {
 			continue
 		}
-		names := receiverNames(pkg, typeGrp.Name)
 		for _, file := range pkg.Files {
 			for _, decl := range file.Syntax.Decls {
-				if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && names[mast.ReceiverTypeName(fd.Recv)] {
+				if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && (ix.ReceiverGroup(fd) == typeGrp || mast.ReceiverTypeName(fd.Recv) == typeGrp.Name) {
 					add(fd.Name)
 				}
 			}
