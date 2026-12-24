@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -458,7 +459,7 @@ func TestApplyPlan_FailedRestoreKeepsBackup(t *testing.T) {
 	writeFiles(t, backup)
 	s := &applyStep{name: "a.go", path: filepath.Join(dir, "gone", "a.go"), backup: backup}
 	err := undo([]*applyStep{s})
-	if err == nil || !strings.Contains(err.Error(), backup) {
+	if err == nil || !strings.Contains(err.Error(), "original kept at "+strconv.Quote(backup)) {
 		t.Fatalf("got %v, want an error naming %s", err, backup)
 	}
 	if s.backup != backup {
@@ -532,7 +533,8 @@ func TestSaveAfterBackup(t *testing.T) {
 		writeFiles(t, a, b)
 		plan := &Plan{Edits: []FileEdit{{Path: a, Content: "package new\n"}, {Path: b, IsDelete: true}}}
 		err := applyWithBackup(plan, func(src, dst string) error {
-			if duringUndo && src == b {
+			// Apply resolves symlinks and Windows short paths before writing.
+			if duringUndo && filepath.Base(src) == "b.go" {
 				if err := os.WriteFile(a, []byte("package saved\n"), 0644); err != nil {
 					t.Fatal(err)
 				}
@@ -541,7 +543,7 @@ func TestSaveAfterBackup(t *testing.T) {
 			if err := os.Rename(src, dst); err != nil {
 				return err
 			}
-			if !duringUndo && src == a {
+			if !duringUndo && filepath.Base(src) == "a.go" {
 				return os.WriteFile(a, []byte("package saved\n"), 0644)
 			}
 			return nil
@@ -576,13 +578,22 @@ func TestApplyReplacedWithSameContent(t *testing.T) {
 	dir := t.TempDir()
 	a, b, other := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go"), filepath.Join(dir, "saved.go")
 	writeFiles(t, a, b, other)
-	saved, err := os.Stat(other)
+	// Stat the handle so Windows records the file ID before the rename.
+	// os.Stat can defer looking up the ID until os.SameFile.
+	f, err := os.Open(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := f.Stat()
+	if closeErr := f.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := &Plan{Edits: []FileEdit{{Path: a, Content: "package old\n"}, {Path: b, IsDelete: true}}}
 	err = applyWithBackup(plan, func(src, dst string) error {
-		if src == b {
+		if filepath.Base(src) == "b.go" {
 			if err := os.Rename(other, a); err != nil {
 				t.Fatal(err)
 			}
