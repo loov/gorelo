@@ -504,3 +504,134 @@ func TestApplyPlan_ReadOnlyTarget(t *testing.T) {
 	}
 	checkContent(t, path, "package old\n")
 }
+
+func TestApplySaveAtBackup(t *testing.T) {
+	t.Parallel()
+	for _, del := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "a.go")
+		writeFiles(t, path)
+		plan := &Plan{Edits: []FileEdit{{Path: path, orig: []byte("package old\n"), Content: "package new\n", IsDelete: del}}}
+		err := applyWithBackup(plan, func(src, dst string) error {
+			if err := os.WriteFile(src, []byte("package saved\n"), 0644); err != nil {
+				return err
+			}
+			return os.Rename(src, dst)
+		})
+		if err == nil || !strings.Contains(err.Error(), "changed on disk") {
+			t.Fatalf("delete=%v: got %v, want changed on disk error", del, err)
+		}
+		checkContent(t, path, "package saved\n")
+	}
+}
+
+func TestSaveAfterBackup(t *testing.T) {
+	t.Parallel()
+	for _, duringUndo := range []bool{false, true} {
+		dir := t.TempDir()
+		a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+		writeFiles(t, a, b)
+		plan := &Plan{Edits: []FileEdit{{Path: a, Content: "package new\n"}, {Path: b, IsDelete: true}}}
+		err := applyWithBackup(plan, func(src, dst string) error {
+			if duringUndo && src == b {
+				if err := os.WriteFile(a, []byte("package saved\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				return errors.New("stop")
+			}
+			if err := os.Rename(src, dst); err != nil {
+				return err
+			}
+			if !duringUndo && src == a {
+				return os.WriteFile(a, []byte("package saved\n"), 0644)
+			}
+			return nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "original kept") {
+			t.Errorf("duringUndo=%t: %v", duringUndo, err)
+		}
+		checkContent(t, a, "package saved\n")
+		matches, err := filepath.Glob(filepath.Join(dir, ".a.go.*.orig"))
+		if err != nil || len(matches) != 1 {
+			t.Errorf("expected a backup, got %v, %v", matches, err)
+			continue
+		}
+		checkContent(t, matches[0], "package old\n")
+	}
+}
+
+func TestApplyReplacedWithSameContent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	a, b, other := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go"), filepath.Join(dir, "saved.go")
+	writeFiles(t, a, b, other)
+	saved, err := os.Stat(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := &Plan{Edits: []FileEdit{{Path: a, Content: "package old\n"}, {Path: b, IsDelete: true}}}
+	err = applyWithBackup(plan, func(src, dst string) error {
+		if src == b {
+			if err := os.Rename(other, a); err != nil {
+				t.Fatal(err)
+			}
+			return errors.New("stop")
+		}
+		return os.Rename(src, dst)
+	})
+	if err == nil || !strings.Contains(err.Error(), "original kept") {
+		t.Errorf("expected a retained backup, got %v", err)
+	}
+	got, err := os.Stat(a)
+	if err != nil || !os.SameFile(saved, got) {
+		t.Errorf("lost replacement: %v", err)
+	}
+}
+
+func TestApplyCopyFailure(t *testing.T) {
+	t.Parallel()
+	fail := errors.New("copy failed")
+	for _, create := range []bool{false, true} {
+		for _, syncFail := range []bool{false, true} {
+			path := filepath.Join(t.TempDir(), "a.go")
+			if !create {
+				writeFiles(t, path)
+			}
+			ops := fileOps()
+			ops.link = func(string, string) error { return errors.ErrUnsupported }
+			if syncFail {
+				ops.sync = func(*os.File) error { return fail }
+			} else {
+				ops.write = func(f *os.File, data []byte) (int, error) { n, _ := f.Write(data[:1]); return n, fail }
+			}
+			err := ops.apply(&Plan{Edits: []FileEdit{{Path: path, Content: "package new\n", IsNew: create}}}, os.Rename)
+			if !errors.Is(err, fail) {
+				t.Fatalf("expected copy failure, got %v", err)
+			}
+			if !create {
+				checkContent(t, path, "package old\n")
+			} else if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("partial file remained: %v", err)
+			}
+		}
+	}
+}
+
+func TestApplyCopyInterruptedBySave(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "a.go")
+	writeFiles(t, path)
+	ops := fileOps()
+	ops.link = func(string, string) error { return errors.ErrUnsupported }
+	fail := errors.New("sync failed")
+	ops.sync = func(*os.File) error {
+		if err := os.WriteFile(path, []byte("package saved\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return fail
+	}
+	err := ops.apply(&Plan{Edits: []FileEdit{{Path: path, Content: "package new\n"}}}, os.Rename)
+	if !errors.Is(err, fail) || !strings.Contains(err.Error(), "original kept") {
+		t.Fatalf("expected backup after write failure: %v", err)
+	}
+	checkContent(t, path, "package saved\n")
+}

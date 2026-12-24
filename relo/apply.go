@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -14,12 +15,14 @@ import (
 
 // applyStep is one file of a plan being applied.
 type applyStep struct {
-	name   string // path as given in the plan
-	path   string // file to replace, create or delete; name with symlinks resolved for writes
-	tmp    string // staged content, renamed to path
-	backup string // original file, moved aside
-	create bool
-	orig   []byte // content the plan was computed from, nil if unknown
+	name      string // path as given in the plan
+	path      string // file to replace, create or delete; name with symlinks resolved for writes
+	tmp       string // staged content
+	backup    string // original file, moved aside
+	create    bool
+	installed fs.FileInfo
+	content   string
+	orig      []byte // content the plan was computed from, nil if unknown
 }
 
 // String quotes the plan's path, and the resolved path when it differs.
@@ -47,7 +50,24 @@ func (s *applyStep) String() string {
 // their permission bits but not their owner, extended attributes or
 // other hard links; new files get 0666 minus the umask. Directories
 // emptied by deletions are left in place.
-func applyPlan(plan *Plan) (err error) {
+func applyPlan(plan *Plan) error { return applyWithBackup(plan, os.Rename) }
+
+type applyOps struct {
+	link   func(string, string) error
+	write  func(*os.File, []byte) (int, error)
+	sync   func(*os.File) error
+	remove func(string) error
+}
+
+func fileOps() applyOps {
+	return applyOps{link: os.Link, write: (*os.File).Write, sync: (*os.File).Sync, remove: os.Remove}
+}
+
+func applyWithBackup(plan *Plan, moveAside func(string, string) error) error {
+	return fileOps().apply(plan, moveAside)
+}
+
+func (ops applyOps) apply(plan *Plan, moveAside func(string, string) error) (err error) {
 	var steps []*applyStep
 	var done []*applyStep // steps that changed the tree, in order
 	var dirs []string     // directories created, parents first
@@ -71,10 +91,22 @@ func applyPlan(plan *Plan) (err error) {
 		}
 	}()
 
-	// backup checks s.path and moves it aside so that it can be restored.
+	// Check the file we actually moved aside. A save just before the
+	// rename must be restored along with earlier steps on failure.
 	backup := func(s *applyStep) error {
+		f, err := createTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.orig", 0600)
+		if err != nil {
+			return err
+		}
+		f.Close()
+		if err := moveAside(s.path, f.Name()); err != nil {
+			os.Remove(f.Name())
+			return err
+		}
+		s.backup = f.Name()
+		done = append(done, s)
 		if s.orig != nil {
-			cur, err := os.ReadFile(s.path)
+			cur, err := os.ReadFile(s.backup)
 			if err != nil {
 				return err
 			}
@@ -82,23 +114,13 @@ func applyPlan(plan *Plan) (err error) {
 				return errors.New("file changed on disk since it was loaded")
 			}
 		}
-		f, err := createTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.orig", 0600)
-		if err != nil {
-			return err
-		}
-		f.Close()
-		if err := os.Rename(s.path, f.Name()); err != nil {
-			os.Remove(f.Name())
-			return err
-		}
-		s.backup = f.Name()
 		return nil
 	}
 
 	var deletes []*applyStep
 	seen := make(map[string]bool)
 	for _, fe := range plan.Edits {
-		s := &applyStep{name: fe.Path, path: fe.Path, create: fe.IsNew, orig: fe.orig}
+		s := &applyStep{name: fe.Path, path: fe.Path, create: fe.IsNew, orig: fe.orig, content: fe.Content}
 		if real, err := filepath.EvalSymlinks(fe.Path); err == nil && !fe.IsDelete && !fe.IsNew {
 			s.path = real
 		}
@@ -166,23 +188,15 @@ func applyPlan(plan *Plan) (err error) {
 		if s.tmp == "" {
 			continue
 		}
-		if s.create {
-			if err := installNew(s.tmp, s.path); err != nil {
-				return fmt.Errorf("creating %v: %w", s, err)
-			}
-			done = append(done, s)
-			continue
-		}
-		if _, err := os.Lstat(s.path); err == nil || s.orig != nil {
+		if _, err := os.Lstat(s.path); !s.create && (err == nil || s.orig != nil) {
 			if err := backup(s); err != nil {
 				return fmt.Errorf("writing %v: %w", s, err)
 			}
-			done = append(done, s)
 		}
-		if err := os.Rename(s.tmp, s.path); err != nil {
-			return fmt.Errorf("writing %v: %w", s, err)
+		s.installed, err = ops.installNew(s.tmp, s.path)
+		if err != nil {
+			return fmt.Errorf("installing %v: %w", s, err)
 		}
-		s.tmp = ""
 		if s.backup == "" {
 			done = append(done, s)
 		}
@@ -192,7 +206,6 @@ func applyPlan(plan *Plan) (err error) {
 		if err := backup(s); err != nil {
 			return fmt.Errorf("deleting %v: %w", s, err)
 		}
-		done = append(done, s)
 	}
 	return nil
 }
@@ -203,38 +216,101 @@ func undo(done []*applyStep) error {
 	var errs []error
 	for i := len(done) - 1; i >= 0; i-- {
 		s := done[i]
-		if s.backup == "" {
-			if err := os.Remove(s.path); err != nil {
-				errs = append(errs, fmt.Errorf("removing %v: %w", s, err))
+		if s.installed != nil {
+			if err := s.undoInstall(); err != nil {
+				if s.backup != "" {
+					err = fmt.Errorf("%w; original kept at %q", err, s.backup)
+				}
+				errs = append(errs, err)
+				continue
 			}
-			continue
 		}
-		if err := os.Rename(s.backup, s.path); err != nil {
-			errs = append(errs, fmt.Errorf("restoring %v: %w; original kept at %q", s, err, s.backup))
-			continue
+		if s.backup != "" {
+			if _, err := fileOps().installNew(s.backup, s.path); err != nil {
+				errs = append(errs, fmt.Errorf("restoring %v: %w; original kept at %q", s, err, s.backup))
+				continue
+			}
+			if err := os.Remove(s.backup); err != nil {
+				errs = append(errs, err)
+			}
+			s.backup = ""
 		}
-		s.backup = ""
 	}
 	return errors.Join(errs...)
 }
 
-// installNew moves the staged file tmp to path without replacing a file
-// that appeared there since the plan was made. It links when it can,
-// which is atomic, and otherwise checks that path is free and renames,
-// for file systems without hard links. The rename can still replace a
-// file created between the check and the rename.
-func installNew(tmp, path string) error {
-	err := os.Link(tmp, path)
-	if err == nil || errors.Is(err, fs.ErrExist) {
+// Inspect the file actually taken out of the way, since the user may
+// have saved a different version since we installed the staged file.
+func (s *applyStep) undoInstall() error {
+	f, err := createTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.undo", 0600)
+	if err != nil {
 		return err
 	}
-	if _, lerr := os.Lstat(path); !errors.Is(lerr, fs.ErrNotExist) {
-		if lerr == nil {
-			return fmt.Errorf("%w: %w", err, fs.ErrExist)
+	f.Close()
+	if err := os.Rename(s.path, f.Name()); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	info, err := os.Lstat(f.Name())
+	if err == nil && os.SameFile(info, s.installed) && info.Mode() == s.installed.Mode() && info.ModTime().Equal(s.installed.ModTime()) {
+		var data []byte
+		data, err = os.ReadFile(f.Name())
+		if err == nil && string(data) == s.content {
+			return os.Remove(f.Name())
 		}
-		return err
 	}
-	return os.Rename(tmp, path)
+	if _, err := fileOps().installNew(f.Name(), s.path); err != nil {
+		return fmt.Errorf("restoring %v: %w; updated file kept at %q", s, err, f.Name())
+	}
+	return errors.Join(fmt.Errorf("file %v changed during apply", s), err, os.Remove(f.Name()))
+}
+
+// installNew never replaces a path created after staging or backup.
+// On filesystems without hard links, reserve the name exclusively.
+func (ops applyOps) installNew(tmp, path string) (fs.FileInfo, error) {
+	info, err := os.Lstat(tmp)
+	if err != nil {
+		return nil, err
+	}
+	if err := ops.link(tmp, path); err == nil || errors.Is(err, fs.ErrExist) {
+		return info, err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		target, err := os.Readlink(tmp)
+		if err != nil {
+			return nil, err
+		}
+		return nil, os.Symlink(target, path)
+	}
+	data, err := os.ReadFile(tmp)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+	if err != nil {
+		return nil, err
+	}
+	// The exclusive open already changed the tree. On failure reclaim
+	// only the file we created, even if another save replaced its name.
+	n, err := ops.write(f, data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = f.Chmod(info.Mode().Perm())
+	}
+	if err == nil {
+		err = ops.sync(f)
+	}
+	info, statErr := f.Stat()
+	if err = errors.Join(err, statErr, f.Close()); err != nil {
+		if statErr != nil {
+			return nil, err
+		}
+		partial := applyStep{name: path, path: path, installed: info, content: string(data[:n])}
+		return nil, errors.Join(err, partial.undoInstall())
+	}
+	return info, nil
 }
 
 // createTemp is os.CreateTemp with a chosen permission, which the umask
