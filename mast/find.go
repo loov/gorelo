@@ -183,9 +183,9 @@ func (ix *Index) FindFieldDefs(typeName, fieldPath, source string) []Def {
 						if i >= len(s.Values) {
 							continue
 						}
-						val := s.Values[i]
+						val := ast.Unparen(s.Values[i])
 						if u, ok := val.(*ast.UnaryExpr); ok && u.Op == token.AND {
-							val = u.X
+							val = ast.Unparen(u.X)
 						}
 						if cl, ok := val.(*ast.CompositeLit); ok {
 							if id := ix.findFieldByPath(cl.Type, fieldPath); id != nil {
