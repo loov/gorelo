@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/version"
+	"slices"
 	"strings"
 
 	"github.com/loov/gorelo/mast"
@@ -150,6 +151,33 @@ func stubParams(rrs []*resolvedRelo) (map[*resolvedRelo][]string, map[string]boo
 	return params, all
 }
 
+// A blank parameter still needs a name in the forwarding instantiation.
+// Avoid shadowing names used anywhere in the signature or the import.
+func stubTypeNames(fl *ast.FieldList, signature ast.Node, qualifier string) []string {
+	names := fieldNames(fl)
+	if !slices.Contains(names, "_") {
+		return names
+	}
+	used := map[string]bool{qualifier: true}
+	for node := range ast.Preorder(signature) {
+		if id, ok := node.(*ast.Ident); ok {
+			used[id.Name] = true
+		}
+	}
+	for i, name := range names {
+		if name != "_" {
+			continue
+		}
+		candidate := fmt.Sprintf("T%d", i)
+		for used[candidate] {
+			candidate = "_" + candidate
+		}
+		names[i] = candidate
+		used[candidate] = true
+	}
+	return names
+}
+
 func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet) string {
 	// Check for type parameters.
 	if gd, ok := rr.enclosingDecl().(*ast.GenDecl); ok {
@@ -159,8 +187,9 @@ func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 				continue
 			}
 			if ts.TypeParams != nil && len(ts.TypeParams.List) > 0 {
-				paramsDef := formatTypeParams(ts.TypeParams, fset)
-				paramsUse := strings.Join(fieldNames(ts.TypeParams), ", ")
+				names := stubTypeNames(ts.TypeParams, ts, targetPkgName)
+				paramsDef := formatFieldList(ts.TypeParams, fset, names)
+				paramsUse := strings.Join(names, ", ")
 				return fmt.Sprintf("//go:fix inline\ntype %s[%s] = %s.%s[%s]",
 					rr.Group.Name, paramsDef, targetPkgName, rr.TargetName, paramsUse)
 			}
@@ -177,10 +206,11 @@ func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 	var buf bytes.Buffer
 	buf.WriteString("//go:fix inline\nfunc ")
 	buf.WriteString(rr.Group.Name)
+	typeNames := stubTypeNames(fd.Type.TypeParams, fd.Type, targetPkgName)
 
 	if fd.Type.TypeParams != nil && len(fd.Type.TypeParams.List) > 0 {
 		buf.WriteString("[")
-		buf.WriteString(formatTypeParams(fd.Type.TypeParams, fset))
+		buf.WriteString(formatFieldList(fd.Type.TypeParams, fset, typeNames))
 		buf.WriteString("]")
 	}
 
@@ -211,7 +241,7 @@ func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 
 	if fd.Type.TypeParams != nil && len(fd.Type.TypeParams.List) > 0 {
 		buf.WriteString("[")
-		buf.WriteString(strings.Join(fieldNames(fd.Type.TypeParams), ", "))
+		buf.WriteString(strings.Join(typeNames, ", "))
 		buf.WriteString("]")
 	}
 

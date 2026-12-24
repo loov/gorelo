@@ -219,3 +219,15 @@ type List[E any] []E
 		}
 	}
 }
+
+func TestStubBlankTypeParams(t *testing.T) {
+	t.Parallel()
+	file, fset := parseSource(t, "package p\ntype Box[_ any] int\nfunc F[_, T0 any](x T0) {}")
+	for name, kind := range map[string]mast.ObjectKind{"Box": mast.ObjectTypeName, "F": mast.ObjectFunc} {
+		rr := makeRR(t, file, name, kind)
+		stub := generateAliases([]*resolvedRelo{rr}, "dst", fset).Stubs[0]
+		if !strings.Contains(stub, name+"[") || strings.Contains(stub, "[_ ") || strings.Contains(stub, "[_,") || strings.Contains(stub, "[_]") || strings.Contains(stub, "[T0, T0") {
+			t.Errorf("invalid type parameters: %s", stub)
+		}
+	}
+}
