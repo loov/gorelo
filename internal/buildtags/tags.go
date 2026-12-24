@@ -32,7 +32,7 @@ func Variables(exprs []constraint.Expr) (platform bool, other []string) {
 	for _, e := range exprs {
 		e.Eval(func(tag string) bool {
 			switch {
-			case KnownOS[tag] || KnownArch[tag] || tag == "unix":
+			case KnownOS[tag] || KnownArch[tag] || featureArch[tag] != "" || tag == "unix":
 				platform = true
 			case !Toolchain(tag):
 				tags[tag] = true

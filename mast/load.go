@@ -853,6 +853,7 @@ func partitionFiles(files []parsedFile) []fileSet {
 		fixed[tag] = tag == build.Default.Compiler || slices.Contains(build.Default.ToolTags, tag)
 	}
 
+	levels := buildtags.Levels(exprs)
 	// Group the configurations by the tag groups they select.
 	type selection struct {
 		tags []int
@@ -863,29 +864,36 @@ func partitionFiles(files []parsedFile) []fileSet {
 	selected := make([]bool, len(tagOrder))
 	for _, goos := range slices.Sorted(maps.Keys(buildtags.KnownOS)) {
 		for _, goarch := range slices.Sorted(maps.Keys(buildtags.KnownArch)) {
-			for n := range len(releases) + 1 {
-				for mask := range 1 << len(vars) {
-					cfg := &buildConfig{goos: goos, goarch: goarch, tags: maps.Clone(fixed)}
-					for i, tag := range releases {
-						cfg.tags[tag] = i < n
-					}
-					for i, tag := range vars {
-						cfg.tags[tag] = mask&(1<<i) != 0
-					}
-					key := buildtags.Selection(exprs, cfg.has)
-					s := byKey[key]
-					if s == nil {
-						s = &selection{}
-						for i := range len(key) {
-							if key[i] != 0 {
-								s.tags = append(s.tags, i)
-								selected[i] = true
-							}
+			options := levels[goarch]
+			if len(options) == 0 {
+				options = []buildtags.Level{{}}
+			}
+			for _, level := range options {
+				for n := range len(releases) + 1 {
+					for mask := range 1 << len(vars) {
+						cfg := &buildConfig{goos: goos, goarch: goarch, tags: maps.Clone(fixed)}
+						maps.Copy(cfg.tags, level.Tags)
+						for i, tag := range releases {
+							cfg.tags[tag] = i < n
 						}
-						byKey[key] = s
-						selections = append(selections, s)
+						for i, tag := range vars {
+							cfg.tags[tag] = mask&(1<<i) != 0
+						}
+						key := buildtags.Selection(exprs, cfg.has)
+						s := byKey[key]
+						if s == nil {
+							s = &selection{}
+							for i := range len(key) {
+								if key[i] != 0 {
+									s.tags = append(s.tags, i)
+									selected[i] = true
+								}
+							}
+							byKey[key] = s
+							selections = append(selections, s)
+						}
+						s.cfgs = append(s.cfgs, cfg)
 					}
-					s.cfgs = append(s.cfgs, cfg)
 				}
 			}
 		}

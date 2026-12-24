@@ -162,3 +162,15 @@ func TestExtractBuildTag(t *testing.T) {
 		})
 	}
 }
+
+func TestArchitectureSelection(t *testing.T) {
+	t.Parallel()
+	sets := partitionFiles([]parsedFile{{buildTag: "amd64.v2"}, {buildTag: "amd64.v3"}, {buildTag: "arm.7"}})
+	for _, set := range sets {
+		for _, c := range set.cfgs {
+			if c.has("amd64.v2") && c.goarch != "amd64" || c.has("amd64.v3") && !c.has("amd64.v2") || c.has("arm.7") && c.goarch != "arm" {
+				t.Fatalf("incompatible architecture tags for %s: %v", c.goarch, c.tags)
+			}
+		}
+	}
+}

@@ -49,6 +49,7 @@ func TestVariables(t *testing.T) {
 		other    []string
 	}{
 		{[]string{"linux"}, true, nil},
+		{[]string{"amd64.v2 || arm.7 || arm64.v8.0 || ppc64le.power9 || riscv64.rva22u64 || mipsle.softfloat || wasm.satconv || 386.sse2 || arm.invalid"}, true, []string{"arm.invalid"}},
 		{[]string{"unix"}, true, nil},
 		{[]string{"arm64 && !purego"}, true, []string{"purego"}},
 		{[]string{"cgo || gc || gccgo", "race || msan || asan"}, false, nil},

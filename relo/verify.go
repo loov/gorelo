@@ -427,6 +427,7 @@ func findModuleDir(dir string) string {
 // zero value is the host's own configuration.
 type buildConfig struct {
 	goos, goarch string
+	feature      string // GOARCH feature environment setting
 	tags         []string
 	cgo          bool
 	selection    string // active constraints in the order passed to configsForTags
@@ -438,6 +439,9 @@ func (c buildConfig) env() []string {
 		return nil
 	}
 	env := []string{"GOOS=" + c.goos, "GOARCH=" + c.goarch}
+	if c.feature != "" {
+		env = append(env, c.feature)
+	}
 	if !c.cgo {
 		env = append(env, "CGO_ENABLED=0")
 	}
@@ -450,6 +454,9 @@ func (c buildConfig) label() string {
 		return ""
 	}
 	s := " (GOOS=" + c.goos + " GOARCH=" + c.goarch
+	if c.feature != "" {
+		s += " " + c.feature
+	}
 	if len(c.tags) > 0 {
 		s += " -tags=" + strings.Join(c.tags, ",")
 	}
@@ -506,39 +513,57 @@ func configsForTags(exprs []constraint.Expr) ([]buildConfig, error) {
 		// Check the user's build in addition to the explicit empty tag set.
 		configs = append(configs, buildConfig{})
 	}
+	levels := buildtags.Levels(exprs)
 	selections := make(map[string]bool)
 	for _, target := range targets {
 		goos, arch, _ := strings.Cut(target, "/")
-		for _, cgo := range []bool{true, false} {
-			if cgo && (!host.CgoEnabled || target != targets[0]) {
-				continue
-			}
-			ctx := host
-			ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = goos, arch, cgo
-			matches := make(map[string]bool)
-			has := func(tag string) bool {
-				if v, ok := matches[tag]; ok {
-					return v
+		options := levels[arch]
+		if len(options) == 0 {
+			options = []buildtags.Level{{}}
+		} else if target == targets[0] {
+			// Start with the actual host settings before selecting other levels.
+			options = append([]buildtags.Level{{}}, options...)
+		}
+		for _, level := range options {
+			for _, cgo := range []bool{true, false} {
+				if cgo && (!host.CgoEnabled || target != targets[0]) {
+					continue
 				}
-				matches[tag] = toolchainTag(ctx, tag)
-				return matches[tag]
-			}
-			for mask := range 1 << len(tags) {
-				c := buildConfig{goos: goos, goarch: arch, cgo: cgo}
-				for i, tag := range tags {
-					matches[tag] = mask&(1<<i) != 0
-					if matches[tag] {
-						c.tags = append(c.tags, tag)
+				ctx := host
+				ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = goos, arch, cgo
+				matches := make(map[string]bool)
+				if level.Tags != nil || arch != host.GOARCH {
+					// ToolTags belongs to the host, even after changing GOARCH.
+					for _, opts := range levels {
+						for tag := range opts[0].Tags {
+							matches[tag] = level.Tags[tag]
+						}
 					}
 				}
-				key := buildtags.Selection(exprs, has)
-				if !selections[key] {
-					selections[key] = true
-					if len(configs) == 0 {
-						c = buildConfig{} // run with the user's host settings
+				has := func(tag string) bool {
+					if v, ok := matches[tag]; ok {
+						return v
 					}
-					c.selection = key
-					configs = append(configs, c)
+					matches[tag] = toolchainTag(ctx, tag)
+					return matches[tag]
+				}
+				for mask := range 1 << len(tags) {
+					c := buildConfig{goos: goos, goarch: arch, feature: level.Env, cgo: cgo}
+					for i, tag := range tags {
+						matches[tag] = mask&(1<<i) != 0
+						if matches[tag] {
+							c.tags = append(c.tags, tag)
+						}
+					}
+					key := buildtags.Selection(exprs, has)
+					if !selections[key] {
+						selections[key] = true
+						if len(configs) == 0 {
+							c = buildConfig{} // run with the user's host settings
+						}
+						c.selection = key
+						configs = append(configs, c)
+					}
 				}
 			}
 		}
