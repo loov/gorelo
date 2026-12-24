@@ -387,3 +387,16 @@ func Hello() {
 func newTestCompileCtx(ix *mast.Index) *compileCtx {
 	return &compileCtx{ix: ix, pkgByDir: buildPkgByDir(ix), importPathCache: make(map[string]string)}
 }
+
+func TestLinknameRename(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"directives.go": "package p\nimport _ \"unsafe\"\n//go:linkname Nanotime runtime.nanotime\n",
+		"a.go":          "package p\nfunc Nanotime() int64\n",
+	})
+	id := findIdentByName(ix.FilesByPath[filepath.Join(dir, "a.go")].Syntax, "Nanotime")
+	_, err := Compile(ix, []Relo{{Ident: id, Rename: "Clock"}}, nil, &Options{NoVerify: true})
+	if !errContains(err, "//go:linkname") {
+		t.Fatalf("expected linkname error, got %v", err)
+	}
+}

@@ -58,7 +58,8 @@ type importSet struct {
 // requires; those are added to the destination. A file move takes its
 // imports along and needs neither. It returns an error for a
 // //go:embed declaration moving to another directory, since its
-// patterns are relative to the source directory.
+// patterns are relative to the source directory. A rename must also
+// preserve the local name referenced by any //go:linkname directive.
 func warnNontransferableImports(cc *compileCtx) error {
 	ix, resolved, plan := cc.ix, cc.resolved, cc.plan
 	// This is the first step of the import phase that adds imports.
@@ -68,8 +69,20 @@ func warnNontransferableImports(cc *compileCtx) error {
 	var pairs []filePair
 	first := make(map[filePair]*resolvedRelo)
 	needs := make(map[filePair]map[string]bool)
+	links := make(map[*mast.Package]map[string]string)
 	for _, rr := range resolved {
-		if rr.File == nil || !rr.isCrossFileMove() || isRemoval(rr) {
+		if rr.File == nil || isRemoval(rr) {
+			continue
+		}
+		if pkg := rr.File.Pkg; pkg != nil && rr.TargetName != rr.Group.Name && (rr.Group.Kind == mast.ObjectFunc || rr.Group.Kind == mast.ObjectVar) {
+			if links[pkg] == nil {
+				links[pkg] = linknameFiles(pkg)
+			}
+			if file := links[pkg][rr.Group.Name]; file != "" {
+				return fmt.Errorf("cannot rename %q: referenced by //go:linkname in %s", rr.Group.Name, file)
+			}
+		}
+		if !rr.isCrossFileMove() {
 			continue
 		}
 		if rr.enclosingDecl() != nil && declDirective(rr.Decl, rr.DefIdent.Ident, "go:embed") && rr.isCrossPackageMove() {
@@ -115,6 +128,26 @@ func warnNontransferableImports(cc *compileCtx) error {
 		}
 	}
 	return nil
+}
+
+// A //go:linkname directive can live apart from the declaration.
+// Index local names once per package even when many names change.
+func linknameFiles(pkg *mast.Package) map[string]string {
+	files := make(map[string]string)
+	for _, f := range pkg.Files {
+		for _, group := range f.Syntax.Comments {
+			for _, comment := range group.List {
+				rest, ok := strings.CutPrefix(comment.Text, "//go:linkname ")
+				if !ok {
+					continue
+				}
+				if fields := strings.Fields(rest); len(fields) > 0 {
+					files[fields[0]] = f.Path
+				}
+			}
+		}
+	}
+	return files
 }
 
 // addBlankImport queues `import _ "impPath"` for filePath unless the
