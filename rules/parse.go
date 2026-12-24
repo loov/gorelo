@@ -236,7 +236,7 @@ func ParseItem(tok string) (Item, error) {
 
 	// Whole-file move: a token that looks like a .go file path with no
 	// qualifier, rename, or field syntax. Must be paired with a .go dest.
-	if strings.HasSuffix(tok, ".go") && !strings.ContainsAny(tok, ":=#") {
+	if strings.HasSuffix(tok, ".go") && !strings.ContainsAny(withoutDrive(tok), ":=#") {
 		return Item{Source: tok, IsFileMove: true}, nil
 	}
 
@@ -380,12 +380,16 @@ func ParseItem(tok string) (Item, error) {
 			if strings.ContainsAny(item.FieldRename, "#=") {
 				return Item{}, fmt.Errorf("unexpected '#' or '=' in detach name %q", item.FieldRename)
 			}
-		} else if typ, method, ok := strings.Cut(rhs, "."); ok && strings.Contains(item.Source, "/") &&
-			!item.SourceExact && !strings.Contains(item.Field, ".") {
+		} else if i := strings.IndexAny(rhs, ".#"); i >= 0 && strings.Contains(item.Source, "/") &&
+			!item.SourceExact {
+			typ, method := rhs[:i], rhs[i+1:]
 			// "./yaml.v3.fn=Node.F": no field is renamed to a dotted
 			// name, so this attaches fn once relo.ResolveItem moves
 			// "v3" into the package path. A ":" or "#" fixes the
 			// package path, so there it is an attach with a field.
+			if typ == "" || method == "" {
+				return Item{}, fmt.Errorf("attach needs a receiver type and method name in %q", tok)
+			}
 			item.MethodOf = typ
 			item.Rename = method
 		} else {
@@ -409,16 +413,20 @@ func ParseItem(tok string) (Item, error) {
 	return item, nil
 }
 
+func withoutDrive(rest string) string {
+	if len(rest) >= 2 && rest[1] == ':' && 'a' <= rest[0]|0x20 && rest[0]|0x20 <= 'z' {
+		rest = rest[2:] // Windows drive letter
+	}
+	return rest
+}
+
 // validateDest checks that a rule destination names a .go file. An empty
 // dest (a rename-only rule) is valid.
 func validateDest(dest string) error {
 	if dest == "" {
 		return nil
 	}
-	rest := dest
-	if len(rest) >= 2 && rest[1] == ':' && 'a' <= rest[0]|0x20 && rest[0]|0x20 <= 'z' {
-		rest = rest[2:] // Windows drive letter
-	}
+	rest := withoutDrive(dest)
 	base := path.Base(strings.ReplaceAll(rest, `\`, "/"))
 	if !strings.HasSuffix(rest, ".go") || base == ".go" || strings.ContainsAny(rest, ":#=") {
 		return fmt.Errorf("destination %q must be a .go file path", dest)
@@ -455,28 +463,11 @@ func parseDirective(trimmed string) (Directive, bool) {
 		return Directive{}, false
 	}
 
-	// "@key=value" form — only if "=" comes before any whitespace.
-	if eqIdx := strings.Index(rest, "="); eqIdx >= 0 {
-		spIdx := strings.IndexAny(rest, " \t")
-		if spIdx < 0 || eqIdx < spIdx {
-			key := rest[:eqIdx]
-			if key == "" {
-				return Directive{}, false
-			}
-			return Directive{
-				Key:   key,
-				Value: strings.TrimSpace(rest[eqIdx+1:]),
-			}, true
-		}
+	i := strings.IndexAny(rest, " =\t")
+	if i < 0 {
+		return Directive{Key: rest}, true
 	}
-
-	// "@key value" or "@key\tvalue" form.
-	key, value, _ := strings.Cut(rest, " ")
-	if value == "" {
-		key, value, _ = strings.Cut(rest, "\t")
-	}
-	key = strings.TrimSpace(key)
-	value = strings.TrimSpace(value)
+	key, value := rest[:i], strings.TrimSpace(rest[i:])
 	// "@key =value" and "@key = value" mean "@key=value".
 	if v, ok := strings.CutPrefix(value, "="); ok {
 		value = strings.TrimSpace(v)

@@ -153,6 +153,8 @@ func TestParseSourceAndDirectiveEdges(t *testing.T) {
 			Dest:  "y.go",
 			Items: []Item{{Source: "./", Name: "Node"}, {Source: "../", Name: "Kind"}},
 		}}}},
+		{"@fmt\tgoimports -w", &File{Directives: []Directive{{Key: "fmt", Value: "goimports -w"}}}},
+		{"C:/x/a.go -> C:/x/b.go", &File{Rules: []Rule{{Dest: "C:/x/b.go", Items: []Item{{Source: "C:/x/a.go", IsFileMove: true}}}}}},
 		{"@fmt= gofmt -s", &File{Directives: []Directive{{Key: "fmt", Value: "gofmt -s"}}}},
 		{"@fmt =x", &File{Directives: []Directive{{Key: "fmt", Value: "x"}}}},
 		{"@fmt = gofmt -s", &File{Directives: []Directive{{Key: "fmt", Value: "gofmt -s"}}}},

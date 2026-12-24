@@ -1145,6 +1145,9 @@ func FuzzParse(f *testing.F) {
 		"@=val",
 		"Server#Start=! -> util.go",
 		"Start=Server#Start -> server.go",
+		"./yaml.v3.fn=T.M",
+		"./yaml.v3.fn=T#M",
+		"./pkg.v2.api.fn=T.M",
 		"util.go <-\n\tServer#Start=!\n\tServer#Stop=!",
 		"\xEF\xBB\xBF@stubs=true # c",
 		"A=B\t->\tfoo.go",
@@ -1182,7 +1185,7 @@ func FuzzParse(f *testing.F) {
 				if item.Name == "" {
 					t.Fatalf("rule %d item %d: empty name", ri, ii)
 				}
-				if item.Field != "" && item.Rename != "" {
+				if item.Field != "" && item.Rename != "" && item.MethodOf == "" {
 					t.Fatalf("rule %d item %d: has both field %q and rename %q", ri, ii, item.Field, item.Rename)
 				}
 				if item.FieldRename != "" && item.Field == "" {

@@ -56,6 +56,8 @@ func TestParseDottedRules(t *testing.T) {
 
 	for _, input := range []string{
 		"Server.opts=a.b",
+		"./pkg.v3.F=.M",
+		"./pkg.v3.F=T.",
 		"Server.opts.=X",
 		"Server..opts",
 	} {

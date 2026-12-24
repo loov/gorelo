@@ -127,3 +127,22 @@ func TestFromRulesExactDirectory(t *testing.T) {
 		t.Fatal("missing method resolved to function in pkg.T")
 	}
 }
+
+func TestFromRulesDottedAttach(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadFromRulesIndex(t, map[string]string{
+		"go.mod":          "module example.com/m\n\ngo 1.21\n",
+		"pkg.v2.api/t.go": "package p\ntype T int\nfunc fn(t T){}\n",
+	})
+	for _, rhs := range []string{"T#M", "T.M"} {
+		f, err := rules.Parse("test", []byte("./pkg.v2.api.fn="+rhs))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		rs, _, err := relo.FromRules(ix, f.Rules, dir)
+		if err != nil || len(rs) != 1 || rs[0].Ident.Name != "fn" || rs[0].MethodOf != "T" || rs[0].Rename != "M" {
+			t.Errorf("%s: %+v, %v", rhs, rs, err)
+		}
+	}
+}
