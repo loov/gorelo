@@ -695,7 +695,7 @@ func headerConstraint(fset *token.FileSet, f *ast.File) (constraint.Expr, error)
 	if f == nil {
 		return nil, nil
 	}
-	line := func(pos token.Pos) int { return fset.Position(pos).Line }
+	line := func(pos token.Pos) int { return fset.PositionFor(pos, false).Line }
 	var header []*ast.Comment
 	for _, cg := range f.Comments {
 		if cg.Pos() >= f.Package {
@@ -728,11 +728,11 @@ func headerConstraint(fset *token.FileSet, f *ast.File) (constraint.Expr, error)
 		switch {
 		case constraint.IsGoBuild(c.Text):
 			if goBuild != nil {
-				return nil, fmt.Errorf("%s: multiple //go:build comments", fset.Position(c.Pos()))
+				return nil, fmt.Errorf("%s: multiple //go:build comments", fset.PositionFor(c.Pos(), false))
 			}
 			e, err := constraint.Parse(c.Text)
 			if err != nil {
-				return nil, fmt.Errorf("%s: parsing //go:build line: %w", fset.Position(c.Pos()), err)
+				return nil, fmt.Errorf("%s: parsing //go:build line: %w", fset.PositionFor(c.Pos(), false), err)
 			}
 			goBuild = e
 		case constraint.IsPlusBuild(c.Text) && line(c.Pos()) < lastBlank:

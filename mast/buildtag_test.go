@@ -12,6 +12,7 @@ func TestExtractBuildTag(t *testing.T) {
 		want string
 	}{
 		{
+			name: "legacy constraint before a line directive", path: "foo.go", src: "// +build linux\n\n//line src:1\npackage p\n", want: "linux"}, {
 			name: "go:build directive",
 			path: "foo.go",
 			src:  "//go:build linux\n\npackage p\n",
