@@ -34,6 +34,9 @@ func splitLocalRelos(ix *mast.Index, relos []Relo) (rest, locals []Relo, err err
 			rest = append(rest, r)
 			continue
 		}
+		if r.Remove {
+			return nil, nil, fmt.Errorf("local %q cannot be removed, only renamed", grp.Name)
+		}
 		if r.MoveTo != "" || r.Detach || r.MethodOf != "" {
 			return nil, nil, fmt.Errorf("local %q cannot be moved, only renamed", grp.Name)
 		}
