@@ -218,3 +218,19 @@ func TestImportedMethodVariant(t *testing.T) {
 		t.Error("mid.H did not import the Plan 9 method set")
 	}
 }
+
+func TestExternalTestsDoNotMergeWithSibling(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":             "package a\n",
+		"a/external_test.go": "package a_test\nimport other \"m/a_test\"\nfunc F() { other.F() }\n",
+		"a_test/sibling.go":  "package other\nfunc F() {}\n",
+	})
+	real := groupAt(t, ix, "sibling.go", "F", 0)
+	if real == groupAt(t, ix, "external_test.go", "F", 0) {
+		t.Error("external test definition joined the sibling package")
+	}
+	if real != groupAt(t, ix, "external_test.go", "F", 1) {
+		t.Error("external test import missed the sibling package")
+	}
+}

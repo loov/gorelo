@@ -317,9 +317,10 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	// Plan passes for main package files (including same-package _test.go files).
 	planPasses(ix, mainFiles, fileMap, pkg.PkgPath, pkg.Name)
 
-	// External tests have their own package.
+	// Keep the familiar _test display path, but use an unimportable
+	// identity for type checking so a real sibling can use that path.
 	if len(extTestFiles) > 0 {
-		planPasses(ix, extTestFiles, fileMap, pkg.PkgPath+"_test", extTestName)
+		planPasses(ix, extTestFiles, fileMap, extTestPkg.Path+externalTestSuffix, extTestName)
 	}
 
 	// A file with another package clause is its own program. Check each

@@ -5,7 +5,10 @@ import (
 	"go/token"
 	"go/types"
 	"strconv"
+	"strings"
 )
+
+const externalTestSuffix = "#test"
 
 // objectKey uniquely identifies a logical entity across type-check passes.
 type objectKey struct {
@@ -328,7 +331,7 @@ func findOrCreateGroup(ix *Index, key objectKey, obj types.Object) *Group {
 	grp := &Group{
 		Name: key.Name,
 		Kind: objectKindFor(obj),
-		Pkg:  key.PkgPath,
+		Pkg:  strings.TrimSuffix(key.PkgPath, externalTestSuffix),
 		keys: []objectKey{key},
 	}
 	ix.groupsByKey[key] = grp
@@ -524,19 +527,24 @@ func (c *fieldOwnerCache) lookup(field types.Object) string {
 // After type-checking, many are resolved and tracked in groups; the ones
 // that remain untracked are cross-partition references we link here.
 func resolveUntracked(ix *Index) {
-	// Package-level groups by package path and name.
-	byPkg := map[string]map[string]*Group{}
+	// The same display path can belong to a real package and external tests.
+	byPkg := map[*Package]map[string]*Group{}
 	for key, grp := range ix.groupsByKey {
 		if key.Receiver != "" || key.Scope != "" {
 			continue
 		}
-		if byPkg[key.PkgPath] == nil {
-			byPkg[key.PkgPath] = map[string]*Group{}
+		def := grp.DefIdent()
+		if def == nil {
+			continue
 		}
-		byPkg[key.PkgPath][key.Name] = grp
+		pkg := def.File.Pkg
+		if byPkg[pkg] == nil {
+			byPkg[pkg] = map[string]*Group{}
+		}
+		byPkg[pkg][key.Name] = grp
 	}
 	for _, pkg := range ix.Pkgs {
-		pkgGroups := byPkg[pkg.Path]
+		pkgGroups := byPkg[pkg]
 		if len(pkgGroups) == 0 {
 			continue
 		}
@@ -555,10 +563,8 @@ func resolveUntracked(ix *Index) {
 		}
 	}
 
-	// The importer serves each package as type-checked for the host
-	// platform, so pkg.Name selectors naming declarations from other
-	// platforms' files are unresolved. Link them by name to the
-	// package-level group mast built from all files.
+	// A pass may lack pkg.Name if it lives in an excluded file.
+	// Fall back to the package-level group from all files.
 	for _, ref := range ix.unresolvedQualified {
 		if _, tracked := ix.groups[ref.ident]; tracked {
 			continue
