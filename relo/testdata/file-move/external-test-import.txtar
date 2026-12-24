@@ -1,0 +1,41 @@
+# The external test package still imports a, including renamed symbols.
+
+a/a_test.go -> a/b_test.go
+./a.F=G
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func H() {}
+func F() {}
+-- input/a/a_test.go --
+package a_test
+
+import lib "example.com/m/a"
+
+func helper() {
+	lib.F()
+	lib.H()
+}
+
+func run() { helper() }
+-- golden/a/a.go --
+package a
+
+func H() {}
+func G() {}
+-- golden/a/b_test.go --
+package a_test
+
+import lib "example.com/m/a"
+
+func helper() {
+	lib.G()
+	lib.H()
+}
+
+func run() { helper() }

@@ -255,6 +255,12 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 		site:             make(map[string]bool),
 		local:            make(map[string]string),
 	}
+	// An external test file keeps a distinct package at the destination.
+	// It can import the directory's own package without a self-import.
+	otherPackage := rr.FromFileMove != nil && cc.otherPackage(fileMovePackageName(cc, targetDir, rr.File), targetDir)
+	if otherPackage {
+		sw.targetImportPath = ""
+	}
 	tf := ix.Fset.File(rr.File.Syntax.Pos())
 	reserveNamesInRange(sw.site, ix, rr.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End))
 
@@ -272,6 +278,9 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 		ref := qualifyEdit{LocalRef: true}
 		if !kind.TravelsWithType() {
 			ref = cc.classifyRef(dir, targetDir)
+			if ref.LocalRef && otherPackage && grp.Pkg != rr.Group.Pkg {
+				ref = cc.qualifiedRef(dir)
+			}
 			if !ref.LocalRef && ref.ImportPath == "" {
 				continue
 			}
