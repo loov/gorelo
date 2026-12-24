@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"iter"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -150,7 +152,7 @@ type grepMatch struct {
 
 // grepDecl matches re against the full source of fd. It reports the
 // declaration and the distinct source lines on which a match begins.
-func grepDecl(ix *mast.Index, absDir string, file *mast.File, fd *ast.FuncDecl, re *regexp.Regexp) (grepResult, bool) {
+func grepDecl(ix *mast.Index, absDir string, file *mast.File, fd *ast.FuncDecl, re contentGlob) (grepResult, bool) {
 	startPos := fd.Pos()
 	if fd.Doc != nil && fd.Doc.Pos() < startPos {
 		startPos = fd.Doc.Pos()
@@ -162,26 +164,21 @@ func grepDecl(ix *mast.Index, absDir string, file *mast.File, fd *ast.FuncDecl, 
 	}
 	src := file.Src[start:end]
 
-	// Resume on the line after each match start. A multiline match
-	// can contain another alternative starting on a later line.
 	tf := ix.Fset.File(fd.Pos())
-	var matches []grepMatch
-	for pos := 0; pos < len(src); {
-		loc := re.FindIndex(src[pos:])
-		if loc == nil {
-			break
-		}
-		pos += loc[0]
-		line := tf.PositionFor(tf.Pos(start+pos), false).Line
-		matches = append(matches, grepMatch{Line: line, Text: lineText(file, tf, line)})
-		n := bytes.IndexByte(src[pos:], '\n')
-		if n < 0 {
-			break
-		}
-		pos += n + 1
+	var lines []int
+	for pos := range re.starts(src) {
+		lines = append(lines, tf.PositionFor(tf.Pos(start+pos), false).Line)
 	}
-	if len(matches) == 0 {
+	if len(lines) == 0 {
 		return grepResult{}, false
+	}
+	if len(re) > 1 {
+		slices.Sort(lines)
+		lines = slices.Compact(lines)
+	}
+	matches := make([]grepMatch, len(lines))
+	for i, line := range lines {
+		matches[i] = grepMatch{Line: line, Text: lineText(file, tf, line)}
 	}
 
 	r := grepResult{
@@ -207,23 +204,79 @@ func lineText(file *mast.File, tf *token.File, line int) string {
 	return strings.TrimSpace(string(file.Src[ls:le]))
 }
 
-// compileContentGlob translates a content glob into an unanchored, dotall
-// regexp. The pattern may hold several alternatives separated by '|'; a
-// declaration matches when it contains any one of them. Within each
-// alternative '*' becomes the lazy ".*?", so that every occurrence is
-// found rather than one span from the first to the last, '?' becomes ".",
-// a backslash before '|', '*', '?' or '\\' makes that character literal,
-// and every other character is matched literally, so an alternative with
-// no wildcards behaves as a plain substring search. An empty alternative
-// is an error, so that "x || y" is not silently read as "x " or " y".
-func compileContentGlob(pattern string) (*regexp.Regexp, error) {
-	var alts []string
+// Each alternative has a fixed-width prefix and an optional pattern
+// for everything after the first wildcard star.
+type contentGlob []contentAlternative
+
+type contentAlternative struct {
+	prefix, suffix *regexp.Regexp
+}
+
+// starts yields one matching offset per line per alternative. For A*B,
+// every A ending before the last possible B is a match. Locate that
+// boundary once so overlapping starts don't rescan the entire suffix.
+func (g contentGlob) starts(src []byte) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for _, alt := range g {
+			limit := len(src)
+			if alt.suffix != nil {
+				// Skip the greedy search in declarations without the prefix.
+				if !alt.prefix.Match(src) {
+					continue
+				}
+				loc := alt.suffix.FindSubmatchIndex(src)
+				if loc == nil {
+					continue
+				}
+				limit = loc[2]
+			}
+			for pos := 0; pos < len(src) && pos <= limit; {
+				loc := alt.prefix.FindIndex(src[pos:limit])
+				if loc == nil {
+					break
+				}
+				pos += loc[0]
+				if !yield(pos) {
+					return
+				}
+				n := bytes.IndexByte(src[pos:], '\n')
+				if n < 0 {
+					break
+				}
+				pos += n + 1
+			}
+		}
+	}
+}
+
+// compileContentGlob splits unescaped alternatives and stars, treating
+// '?' as a single rune and all other unescaped text literally.
+func compileContentGlob(pattern string) (contentGlob, error) {
+	var alts contentGlob
 	var alt strings.Builder
+	star := -1
 	endAlt := func() error {
-		if alt.Len() == 0 {
+		if alt.Len() == 0 && star < 0 {
 			return fmt.Errorf(`empty alternative; write \| to match a literal '|'`)
 		}
-		alts = append(alts, alt.String())
+		prefix, suffix := alt.String(), ""
+		if star >= 0 {
+			prefix, suffix = prefix[:star], prefix[star:]
+			star = -1
+		}
+		head, err := regexp.Compile("(?s)" + prefix)
+		if err != nil {
+			return err
+		}
+		var tail *regexp.Regexp
+		if suffix != "" {
+			// Greedy .* chooses the rightmost start of the captured suffix.
+			tail, err = regexp.Compile("(?s)^.*(" + suffix + ")")
+			if err != nil {
+				return err
+			}
+		}
+		alts = append(alts, contentAlternative{head, tail})
 		alt.Reset()
 		return nil
 	}
@@ -237,7 +290,11 @@ func compileContentGlob(pattern string) (*regexp.Regexp, error) {
 				return nil, err
 			}
 		case c == '*':
-			alt.WriteString(".*?")
+			if star < 0 {
+				star = alt.Len()
+			} else {
+				alt.WriteString(".*?")
+			}
 		case c == '?':
 			alt.WriteString(".")
 		default:
@@ -249,7 +306,7 @@ func compileContentGlob(pattern string) (*regexp.Regexp, error) {
 	if err := endAlt(); err != nil {
 		return nil, err
 	}
-	return regexp.Compile("(?s)(?:" + strings.Join(alts, "|") + ")")
+	return alts, nil
 }
 
 // grepSpec is a parsed scope filter restricting which declarations are

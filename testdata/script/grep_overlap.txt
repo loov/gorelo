@@ -2,6 +2,11 @@ exec gorelo grep 'begin*end|middle'
 stdout '3: begin'
 stdout '4: middle'
 
+# Alternatives may find the same line and visit lines out of order.
+exec gorelo grep 'middle|begin*end|mid*end'
+stdout -count=1 '4: middle'
+stdout '3: begin\n    4: middle'
+
 -- go.mod --
 module example.com/m
 

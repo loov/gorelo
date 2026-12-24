@@ -5,7 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,12 +47,12 @@ func TestCompileContentGlob(t *testing.T) {
 			continue
 		}
 		for _, s := range tt.match {
-			if !re.MatchString(s) {
+			if len(slices.Collect(re.starts([]byte(s)))) == 0 {
 				t.Errorf("%q should match %q", tt.pattern, s)
 			}
 		}
 		for _, s := range tt.noMatch {
-			if re.MatchString(s) {
+			if len(slices.Collect(re.starts([]byte(s)))) != 0 {
 				t.Errorf("%q should not match %q", tt.pattern, s)
 			}
 		}
@@ -70,7 +70,10 @@ func BenchmarkGrepLongLine(b *testing.B) {
 			}
 			file := &mast.File{Path: "a.go", Syntax: f, Src: src}
 			fd := f.Decls[0].(*ast.FuncDecl)
-			re := regexp.MustCompile(".")
+			re, err := compileContentGlob("?")
+			if err != nil {
+				b.Fatal(err)
+			}
 			b.ReportAllocs()
 			for b.Loop() {
 				r, ok := grepDecl(ix, ".", file, fd, re)
@@ -79,5 +82,56 @@ func BenchmarkGrepLongLine(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkGrepSharedEnd(b *testing.B) {
+	for _, n := range []int{2000, 4000, 8000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			ix := &mast.Index{Fset: token.NewFileSet()}
+			src := []byte("package p\nfunc F(){\n" + strings.Repeat("// A\n", n) + "// Z\n}\n")
+			f, err := parser.ParseFile(ix.Fset, "a.go", src, 0)
+			if err != nil {
+				b.Fatal(err)
+			}
+			file := &mast.File{Path: "a.go", Syntax: f, Src: src}
+			fd := f.Decls[0].(*ast.FuncDecl)
+			re, err := compileContentGlob("A*Z")
+			if err != nil {
+				b.Fatal(err)
+			}
+			for b.Loop() {
+				r, ok := grepDecl(ix, ".", file, fd, re)
+				if !ok || len(r.Matches) != n {
+					b.Fatal("missing overlapping matches")
+				}
+			}
+		})
+	}
+}
+
+func TestGrepOverlappingStarts(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		glob, src string
+		want      []int
+	}{
+		{"A*Z", "A\nA\nZ\nA", []int{0, 2}},
+		{"A*B*C", "A\nB\nA\nB\nC\nA\nB", []int{0, 4}},
+		{"*Z", "A\nZ\nA", []int{0, 2}},
+		{"*", "A\nB", []int{0, 2}},
+		{"A*", "A\nA", []int{0, 2}},
+		{"A?*Z", "AéZ\nAZ", []int{0}},
+		{"AA*AA", "AAA", nil},
+		{`A\**Z`, "A*\nA*Z", []int{0, 3}},
+		{"A*Z", "A\nA", nil},
+	} {
+		g, err := compileContentGlob(tt.glob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Collect(g.starts([]byte(tt.src))); !slices.Equal(got, tt.want) {
+			t.Errorf("%q in %q: got %v, want %v", tt.glob, tt.src, got, tt.want)
+		}
 	}
 }
