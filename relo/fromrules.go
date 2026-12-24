@@ -166,7 +166,7 @@ func ResolveSource(ix *mast.Index, source, dir string) string {
 	}
 	if strings.HasSuffix(source, ".go") && (filepath.IsAbs(filepath.FromSlash(source)) ||
 		strings.HasPrefix(source, "./") || strings.HasPrefix(source, "../")) {
-		want := rulePath(dir, source)
+		want := lookupPath(dir, source)
 		real := realPath(want)
 		for _, pkg := range ix.Pkgs {
 			for _, f := range pkg.Files {
@@ -426,11 +426,7 @@ func lookupPackage(ix *mast.Index, source, dir string) (string, bool) {
 	if !strings.Contains(source, "/") && !strings.HasPrefix(source, ".") {
 		return "", false
 	}
-	abs := source
-	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(dir, abs)
-	}
-	abs = filepath.Clean(abs)
+	abs := lookupPath(dir, source)
 	for _, pkg := range ix.Pkgs {
 		if len(pkg.Files) == 0 {
 			continue
@@ -464,6 +460,16 @@ func findLocalDefs(ix *mast.Index, item rules.Item, source string) ([]*ast.Ident
 		return ix.FindLocalDefs(item.Name, parts[0], parts[1], source)
 	}
 	return nil, nil
+}
+
+// lookupPath compares a rule with absolute index paths even when
+// FromRules keeps output paths relative to the working directory.
+func lookupPath(dir, source string) string {
+	p := rulePath(dir, source)
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 // rulePath turns a path written in a rule into a native path. Rules use

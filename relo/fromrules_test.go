@@ -163,3 +163,26 @@ func TestFromRules_EmbeddedField(t *testing.T) {
 		}
 	}
 }
+
+func TestFromRules_RelativeBase(t *testing.T) {
+	ix, dir := loadFromRulesIndex(t, map[string]string{
+		"go.mod":   "module example.com/m\n\ngo 1.21\n",
+		"p/a.go":   "package p\nfunc F(){}\n",
+		"q/p/a.go": "package p\nfunc F(){}\n",
+	})
+	t.Chdir(dir)
+	for _, rule := range []string{"./p.F -> b.go", "./p/a.go:F -> b.go"} {
+		f, err := rules.Parse("test", []byte(rule))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs, _, err := relo.FromRules(ix, f.Rules, ".")
+		if err != nil {
+			t.Errorf("%s: %v", rule, err)
+			continue
+		}
+		if len(rs) != 1 || rs[0].MoveTo != "b.go" || ix.Fset.Position(rs[0].Ident.Pos()).Filename != filepath.Join(dir, "p", "a.go") {
+			t.Errorf("%s: %v", rule, rs)
+		}
+	}
+}
