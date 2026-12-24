@@ -308,7 +308,7 @@ func (cc *compileCtx) formatFieldList(file *mast.File, fl *ast.FieldList, params
 	return strings.Join(parts, ", ")
 }
 
-// stubType keeps the source file's qualifiers and applies renames to
+// stubType applies renames and consumer qualifier changes to
 // a copy of the signature. A moved type with its own stub is still
 // available under its original name.
 func (cc *compileCtx) stubType(file *mast.File, expr ast.Expr) string {
@@ -323,13 +323,27 @@ func (cc *compileCtx) stubType(file *mast.File, expr ast.Expr) string {
 		}
 		g := cc.ix.Group(id)
 		name := cc.targetNames[g]
-		if name == "" || name == id.Name {
+		if name == "" {
 			continue
 		}
-		if rr := cc.relocationFor(g, file); rr != nil && cc.hasStub(rr) {
+		from := tf.Offset(id.Pos())
+		if rr := cc.relocationFor(g, file); rr != nil && rr.isCrossPackageMove() {
+			if use := g.FindIdent(id, mast.IdentUse); use != nil {
+				qualifier, rewrite := cc.consumerQualifier(rr, use)
+				if !rewrite {
+					continue
+				}
+				if use.Qualifier != nil {
+					from = tf.Offset(use.Qualifier.Pos())
+				}
+				if qualifier != "" {
+					name = qualifier + "." + name
+				}
+			}
+		} else if name == id.Name {
 			continue
 		}
-		buf.Write(src[start:tf.Offset(id.Pos())])
+		buf.Write(src[start:from])
 		buf.WriteString(name)
 		start = tf.Offset(id.End())
 	}

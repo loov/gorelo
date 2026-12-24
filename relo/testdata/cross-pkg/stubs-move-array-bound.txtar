@@ -1,0 +1,29 @@
+@stubs
+@warn no stub for var "V"
+V F -> dst/d.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/src/s.go --
+package src
+
+var V [3]int
+
+func F(x [len(V)]int) {}
+-- golden/src/s.go --
+package src
+
+import (
+	"example.com/m/dst"
+)
+
+//go:fix inline
+func F(x [len(dst.V)]int) { dst.F(x) }
+-- golden/dst/d.go --
+package dst
+
+var V [3]int
+
+func F(x [len(V)]int) {}

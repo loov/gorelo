@@ -76,40 +76,17 @@ func computeConsumerEdits(cc *compileCtx) {
 			if info == nil || !info.isCrossPackageMove() {
 				continue
 			}
-			qe := cc.classifyRefFrom(info.TargetDir, id.File)
-
-			if qe.LocalRef {
-				cc.consumerRefs[id.Ident] = true
-				if qualified {
-					qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
-					emitEdit(edits, filePath, qualOff, identOff, "", "consumer-qualifier")
-				}
+			qualifier, rewrite := cc.consumerQualifier(info, id)
+			if !rewrite {
 				continue
 			}
-
-			// External reference — stubs handle the rewrite for these groups.
-			if cc.hasStub(info) || info.targetKind().TravelsWithType() {
-				continue
-			}
-
 			cc.consumerRefs[id.Ident] = true
-			// A file that dot-imports the destination refers to the
-			// moved declaration unqualified.
-			if qe.ImportPath != "" && dotImports(id.File.Syntax, qe.ImportPath) &&
-				!cc.inLocalScope(id.File.Syntax, info.TargetName, id.Ident.Pos()) {
+			if qualifier == "" {
 				if qualified {
 					qualOff := ix.Fset.Position(id.Qualifier.Pos()).Offset
 					emitEdit(edits, filePath, qualOff, identOff, "", "consumer-qualifier")
 				}
 				continue
-			}
-			// The import may end up under an alias (an existing import
-			// of the path, or a collision with another import), so the
-			// qualifier comes from the registered import.
-			qualifier := qe.Qualifier
-			if qe.ImportPath != "" {
-				site := cc.siteNames(id.File.Syntax, id.Ident.Pos())
-				qualifier = addImportEntryAt(imports, ix, filePath, importEntry{Path: qe.ImportPath}, site)
 			}
 			if !qualified {
 				edits.Insert(ed.Anchor{Path: filePath, Offset: identOff}, qualifier+".", ed.SideAfter, "consumer-qualifier")
@@ -129,6 +106,28 @@ func computeConsumerEdits(cc *compileCtx) {
 			return ic.Add[i].Path < ic.Add[j].Path
 		})
 	}
+}
+
+// consumerQualifier chooses the final qualifier for a reference that
+// stays in its original file, including references in stub signatures.
+// An empty qualifier removes the prefix. A false result leaves the
+// original reference in place.
+func (cc *compileCtx) consumerQualifier(info *resolvedRelo, id *mast.Ident) (string, bool) {
+	qe := cc.classifyRefFrom(info.TargetDir, id.File)
+	if qe.LocalRef {
+		return "", true
+	}
+	if cc.hasStub(info) || info.targetKind().TravelsWithType() {
+		return "", false
+	}
+	if qe.ImportPath == "" {
+		return qe.Qualifier, true
+	}
+	if dotImports(id.File.Syntax, qe.ImportPath) && !cc.inLocalScope(id.File.Syntax, info.TargetName, id.Ident.Pos()) {
+		return "", true
+	}
+	site := cc.siteNames(id.File.Syntax, id.Ident.Pos())
+	return addImportEntryAt(cc.imports, cc.ix, id.File.Path, importEntry{Path: qe.ImportPath}, site), true
 }
 
 // dotImports reports whether file imports impPath with a dot import.
