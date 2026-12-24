@@ -30,8 +30,11 @@ import (
 // error listing every type error that the unedited tree does not have,
 // so a module with errors of its own can still be refactored. Errors
 // from loading the packages, which carry no position, are listed
-// apart. Besides the host's, it checks enough platform and tag
-// configurations to build every file of every checked package.
+// apart. Verify checks the host and distinct file selections under
+// supported Go platforms, architecture features and custom tags.
+// It checks cgo only when enabled on the host and only for that
+// platform. It does not enable special toolchain modes such as
+// -race, -asan or -msan. Files requiring those modes can go unchecked.
 func Verify(ix *mast.Index, plan *Plan) error {
 	if len(plan.Edits) == 0 {
 		return nil

@@ -89,9 +89,10 @@
 //     with remaining imports.
 //
 //   - Phase 8c (verify): type-check edited packages and their direct
-//     and indirect importers in the index. Check the host and build
-//     configurations covering the files in those packages, including
-//     untouched files. Reject newly introduced type errors.
+//     and indirect importers in the index. Check the host and other
+//     supported build configurations, including untouched files.
+//     See [Verify] for limits on cgo and toolchain modes.
+//     Reject newly introduced type errors.
 //     [Options.NoVerify] skips this step. [Verify] runs it separately.
 //
 // # Stubs
