@@ -237,7 +237,7 @@ func memberName(g *mast.Group) string {
 	if fd, ok := findDeclNode(def.File.Syntax, def.Ident).(*ast.FuncDecl); ok && fd.Recv != nil {
 		return mast.ReceiverTypeName(fd.Recv) + "." + g.Name
 	}
-	if owner := ownerIdent(def.File.Syntax, def.Ident); owner != nil { // interface method
+	if owner := ownerIdent(def.File.Syntax, def.Ident, ""); owner != nil { // interface method
 		return owner.Name + "." + g.Name
 	}
 	return g.Name

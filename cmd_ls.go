@@ -148,7 +148,7 @@ func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error
 			if file == nil {
 				return nil, fmt.Errorf("no source file for %q", arg)
 			}
-			if grp = ix.Group(ownerIdent(file.Syntax, id)); grp == nil {
+			if grp = ix.Group(ownerIdent(file.Syntax, id, item.Name)); grp == nil {
 				return nil, fmt.Errorf("no declaration owns %q", arg)
 			}
 		}
@@ -164,7 +164,7 @@ func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error
 
 // ownerIdent returns the name of the top-level type or variable whose
 // declaration contains id, or nil.
-func ownerIdent(file *ast.File, id *ast.Ident) *ast.Ident {
+func ownerIdent(file *ast.File, id *ast.Ident, name string) *ast.Ident {
 	for _, decl := range file.Decls {
 		gd, ok := decl.(*ast.GenDecl)
 		if !ok || id.Pos() < gd.Pos() || id.End() > gd.End() {
@@ -178,7 +178,11 @@ func ownerIdent(file *ast.File, id *ast.Ident) *ast.Ident {
 			case *ast.TypeSpec:
 				return s.Name
 			case *ast.ValueSpec:
-				return s.Names[0]
+				for _, n := range s.Names {
+					if name == "" || n.Name == name {
+						return n
+					}
+				}
 			}
 		}
 	}

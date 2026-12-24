@@ -8,6 +8,10 @@ stdout 'q/q\.go'
 exec gorelo ls settings.Debug
 stdout 'var +settings'
 
+exec gorelo ls B.Y
+stdout 'var +B'
+! stdout 'var +A'
+
 -- go.mod --
 module example.com/m
 
@@ -22,3 +26,5 @@ package q
 type Config struct{ Port int }
 
 var settings struct{ Debug bool }
+
+var A, B = struct{X int}{}, struct{Y int}{}
