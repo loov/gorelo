@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ type fullScenario struct {
 	checks []fullCheck       // post-apply invariants
 
 	// variants marks scenarios whose declaration has a linux and a
-	// !linux copy; go vet then also runs for linux.
+	// !linux copy. Run go vet on the host and a target covering the other copy.
 	variants bool
 }
 
@@ -103,58 +104,42 @@ func runFullScenario(t *testing.T, sc fullScenario) {
 		t.Fatalf("Compile: %v", err)
 	}
 
+	if err := relo.Apply(plan); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
 	actual := make(map[string]string)
-	for rel, content := range sc.inputs {
-		if rel == "go.mod" {
-			continue
-		}
-		actual[rel] = content
-	}
-	for _, fe := range plan.Edits {
-		rel, err := filepath.Rel(tmp, fe.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rel = filepath.ToSlash(rel)
-		if fe.IsDelete {
-			delete(actual, rel)
-		} else {
-			actual[rel] = fe.Content
-		}
-	}
-
-	// Wipe .go files under tmp and rewrite from actual.
 	err = filepath.WalkDir(tmp, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		rel, err := filepath.Rel(tmp, path)
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && strings.HasSuffix(path, ".go") {
-			return os.Remove(path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
 		}
+		actual[filepath.ToSlash(rel)] = string(data)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for rel, content := range actual {
-		p := filepath.Join(tmp, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	goos := []string{""}
 	if sc.variants {
-		goos = append(goos, "linux")
+		other := "linux"
+		if runtime.GOOS == "linux" {
+			other = "windows"
+		}
+		goos = append(goos, other)
 	}
 	for _, os := range goos {
 		cmd := exec.Command("go", "vet", "./...")
 		cmd.Dir = tmp
 		if os != "" {
-			cmd.Env = append(cmd.Environ(), "GOOS="+os)
+			cmd.Env = append(cmd.Environ(), "GOOS="+os, "GOARCH=amd64", "CGO_ENABLED=0")
 		}
 		out, verr := cmd.CombinedOutput()
 		if verr != nil && !strings.Contains(string(out), "matched no packages") {
@@ -176,6 +161,9 @@ func runFullScenario(t *testing.T, sc fullScenario) {
 			}
 		}
 		if !exists {
+			if len(c.contains) > 0 {
+				t.Errorf("missing file %s, expected %q", c.path, c.contains)
+			}
 			continue
 		}
 		for _, s := range c.contains {
