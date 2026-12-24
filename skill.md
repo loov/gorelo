@@ -98,7 +98,7 @@ Type.Outer.Inner=NewInner            # rename a nested anonymous field
 Attach (function → method) and detach (method → function):
 
 ```
-fn=Type.Method                       # attach fn as (*Type).Method
+fn=Type.Method                       # first named parameter Type or *Type becomes the receiver
 fn=Type.Method -> server.go          # attach and move
 Type.Method=!                        # detach, keep the name
 Type.Method=!newFn                   # detach and rename

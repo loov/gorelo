@@ -131,11 +131,13 @@ local cannot be moved, and a function that declares the name twice
 ### Attaching and detaching methods
 
 Turn a standalone function into a method by writing the target
-method on the right of the rename:
+method on the right of the rename. The first parameter must have
+a single name and match the receiver type. Its type determines
+whether the receiver is a value or a pointer.
 
 ```
-start=Server.Start                # attach 'start' as (*Server).Start
-StartServer=Server.Start          # attach 'StartServer' as (*Server).Start
+start=Server.Start                # func start(s Server) becomes (s Server) Start()
+StartServer=Server.Start          # func StartServer(s *Server) becomes (s *Server) Start()
 start=Server.Start -> server.go   # attach and move in one rule
 ```
 
@@ -164,8 +166,9 @@ method that is only needed to satisfy an interface.
 ### Moving whole files
 
 Point the arrow from a `.go` source path to a `.go` destination path to
-move an entire file. The source file's content is transferred verbatim —
-declaration order, doc comments, and file-level layout are preserved:
+move an entire file. Gorelo preserves declaration order, doc comments,
+and file-level layout while updating the package clause, imports and
+references as needed and applying other requested edits.
 
 ```
 old.go -> new.go                       # file rename within the same package
