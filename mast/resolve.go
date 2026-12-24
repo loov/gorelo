@@ -84,6 +84,18 @@ func resolveInfo(ix *Index, info *types.Info, astFiles []*ast.File, fileMap map[
 			continue
 		}
 
+		if fn, ok := obj.(*types.Func); ok {
+			if recv := fn.Signature().Recv(); recv != nil {
+				if named, ok := receiverBase(recv.Type()).(*types.Named); ok {
+					k := objectKeyFor(named.Obj(), fields)
+					if old, seen := ix.receivers[ident]; seen && old != k {
+						k = objectKey{}
+					}
+					ix.receivers[ident] = k
+				}
+			}
+		}
+
 		key := objectKeyFor(obj, fields)
 		grp := findOrCreateGroup(ix, key, obj)
 		addIdent(ix, grp, ident, qualifiers[ident], file, IdentDef)
@@ -366,6 +378,9 @@ func addIdent(ix *Index, grp *Group, ident *ast.Ident, qualifier *ast.Ident, fil
 	}
 	grp.Idents = append(grp.Idents, id)
 	ix.groups[ident] = grp
+	if kind == IdentUse {
+		ix.uses[ident] = id
+	}
 }
 
 // mergeGroups merges src into dst, updating all ident and key mappings.
@@ -626,10 +641,7 @@ type qualifiedRef struct {
 // An alias receiver names its target type, so that a method declared on
 // an alias and its variant declared on the type are one group.
 func baseTypeName(t types.Type) string {
-	if ptr, ok := t.(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-	t = types.Unalias(t)
+	t = receiverBase(t)
 	if named, ok := t.(*types.Named); ok {
 		return named.Obj().Name()
 	}
@@ -641,10 +653,7 @@ func baseTypeName(t types.Type) string {
 // and methods of an anonymous interface get their own position, since two
 // literals such as interface{ M() } print identically.
 func receiverScope(recv types.Type, method *types.Func) string {
-	if ptr, ok := recv.(*types.Pointer); ok {
-		recv = ptr.Elem()
-	}
-	if named, ok := types.Unalias(recv).(*types.Named); ok {
+	if named, ok := receiverBase(recv).(*types.Named); ok {
 		if isLocalScope(named.Obj()) {
 			return posScope(named.Obj().Pos())
 		}
@@ -677,4 +686,13 @@ func methodSelFor(ix *Index, selection *types.Selection) *MethodSel {
 	}
 	_, ms.PtrOperand = types.Unalias(t).(*types.Pointer)
 	return ms
+}
+
+// An alias may denote either the pointer or its element.
+func receiverBase(t types.Type) types.Type {
+	t = types.Unalias(t)
+	if p, ok := t.(*types.Pointer); ok {
+		return types.Unalias(p.Elem())
+	}
+	return t
 }

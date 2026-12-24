@@ -15,7 +15,7 @@ import (
 // writeModule writes files (slash-separated relative path to content) into
 // a fresh temporary directory and returns its absolute path. A go.mod for
 // module "m" is added unless files provides one.
-func writeModule(t *testing.T, files map[string]string) string {
+func writeModule(t testing.TB, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	files = maps.Clone(files)
@@ -35,7 +35,7 @@ func writeModule(t *testing.T, files map[string]string) string {
 }
 
 // loadModule writes files as a module and loads "./..." from it.
-func loadModule(t *testing.T, files map[string]string) *mast.Index {
+func loadModule(t testing.TB, files map[string]string) *mast.Index {
 	t.Helper()
 	ix, err := mast.Load(&mast.Config{Dir: writeModule(t, files)}, "./...")
 	if err != nil {
@@ -46,7 +46,7 @@ func loadModule(t *testing.T, files map[string]string) *mast.Index {
 
 // identsIn returns the idents named name in the file whose slash path ends
 // with suffix, in source order.
-func identsIn(t *testing.T, ix *mast.Index, suffix, name string) []*ast.Ident {
+func identsIn(t testing.TB, ix *mast.Index, suffix, name string) []*ast.Ident {
 	t.Helper()
 	var out []*ast.Ident
 	for _, pkg := range slices.Concat(ix.Pkgs, ix.Foreign) {

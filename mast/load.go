@@ -50,6 +50,8 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		Fset:           token.NewFileSet(),
 		groups:         map[*ast.Ident]*Group{},
 		groupsByKey:    map[objectKey]*Group{},
+		uses:           map[*ast.Ident]*Ident{},
+		receivers:      map[*ast.Ident]objectKey{},
 		universeUses:   map[*ast.Ident]bool{},
 		embeddedFields: map[*ast.Ident]objectKey{},
 		methodSels:     map[*ast.Ident]*MethodSel{},

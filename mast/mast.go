@@ -27,6 +27,8 @@ type Index struct {
 	FilesByPath map[string]*File // populated after loading
 
 	groups      map[*ast.Ident]*Group
+	uses        map[*ast.Ident]*Ident
+	receivers   map[*ast.Ident]objectKey
 	groupsByKey map[objectKey]*Group
 	// universeUses holds idents some pass resolved to a builtin or
 	// universe object; they must not be linked by name later.
@@ -296,4 +298,25 @@ func Load(cfg *Config, patterns ...string) (*Index, error) {
 		cfg = &Config{}
 	}
 	return load(cfg, patterns...)
+}
+
+// ReceiverGroup returns the defined type of a method declaration, following
+// receiver aliases in the declaration's builds. It returns nil when the
+// declaration has no known receiver or the receiver differs between builds.
+func (ix *Index) ReceiverGroup(fd *ast.FuncDecl) *Group {
+	if fd.Recv == nil {
+		return nil
+	}
+	return ix.groupsByKey[ix.receivers[fd.Name]]
+}
+
+// IdentUse returns the indexed use of id, or nil for declarations and
+// untracked identifiers.
+func (ix *Index) IdentUse(id *ast.Ident) *Ident { return ix.uses[id] }
+
+// MixedUniverseUse reports whether id refers to a tracked declaration in
+// one build and a predeclared identifier in another. Renaming just the
+// declaration would also change the predeclared reference.
+func (ix *Index) MixedUniverseUse(id *ast.Ident) bool {
+	return ix.universeUses[id] && ix.uses[id] != nil
 }
