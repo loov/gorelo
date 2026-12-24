@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"testing"
 )
@@ -43,7 +44,7 @@ func TestLeiden_NotWorseThanLocalMove(t *testing.T) {
 
 		got := Leiden(g, gamma, seed)
 		qGot, qBase := Modularity(g, got, gamma), Modularity(g, base, gamma)
-		if qGot < qBase-1e-9 {
+		if !(qGot >= qBase-1e-9) || math.IsInf(qGot, 0) || math.IsInf(qBase, 0) {
 			t.Fatalf("Leiden Q=%v < local move Q=%v\nleiden %v\nlocal  %v", qGot, qBase, got, base)
 		}
 	})

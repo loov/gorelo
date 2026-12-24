@@ -35,10 +35,10 @@ func TestModularity_PerfectPartition(t *testing.T) {
 	good := Modularity(g, []int{0, 0, 1, 1}, 1.0)
 	bad := Modularity(g, []int{0, 1, 0, 1}, 1.0)
 
-	if good <= 0 {
+	if !(good > 0) || math.IsInf(good, 0) {
 		t.Errorf("perfect partition modularity should be positive, got %f", good)
 	}
-	if good <= bad {
+	if !(good > bad) || math.IsInf(bad, 0) {
 		t.Errorf("perfect partition (%f) should beat bad partition (%f)", good, bad)
 	}
 }
@@ -50,7 +50,7 @@ func TestModularity_SingleCommunity(t *testing.T) {
 	g.AddEdge(1, 2, 1)
 
 	q := Modularity(g, []int{0, 0, 0}, 1.0)
-	if math.Abs(q) > 1e-10 {
+	if !(math.Abs(q) <= 1e-10) {
 		t.Errorf("single community modularity should be ~0, got %f", q)
 	}
 }
@@ -76,7 +76,7 @@ func TestModularity_InvariantUnderAggregation(t *testing.T) {
 
 	want := Modularity(g, communities, 1.0)
 	got := Modularity(agg, aggComms, 1.0)
-	if math.Abs(got-want) > 1e-12 {
+	if !(math.Abs(got-want) <= 1e-12) {
 		t.Errorf("aggregated modularity %v, want %v", got, want)
 	}
 }
@@ -98,6 +98,9 @@ func TestCommunityStats_SortedByID(t *testing.T) {
 	}
 
 	stats := CommunityStats(g, communities)
+	if len(stats) != n {
+		t.Fatalf("got %d communities, want %d", len(stats), n)
+	}
 	for i, st := range stats {
 		if st.ID != i {
 			t.Fatalf("stats[%d].ID = %d, want %d", i, st.ID, i)

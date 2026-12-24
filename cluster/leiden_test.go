@@ -33,7 +33,7 @@ func TestLeiden_KeepsLocalMovePartition(t *testing.T) {
 		g.AddEdge(e[0], e[1], 1)
 	}
 	got := Leiden(g, 1, 0)
-	if q := Modularity(g, got, 1); q < 0.08-1e-9 {
+	if q := Modularity(g, got, 1); !(q >= 0.08-1e-9) || math.IsInf(q, 0) {
 		t.Errorf("Q=%v < 0.08 for %v", q, got)
 	}
 }
