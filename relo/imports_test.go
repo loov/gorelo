@@ -400,3 +400,25 @@ func TestLinknameRename(t *testing.T) {
 		t.Fatalf("expected linkname error, got %v", err)
 	}
 }
+
+func TestImportReservesUniverseUse(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{"a.go": "package p\nfunc F(s string)int{return len(s)}\n"})
+	imports := &importSet{byFile: make(map[string]*importChange)}
+	if got := addImportEntryAt(imports, ix, filepath.Join(dir, "a.go"), importEntry{Path: "example.com/m/len"}, nil); got == "len" {
+		t.Fatal("new import shadows builtin len")
+	}
+}
+
+func TestPruneDuplicateImports(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{"fmt.Println(); f.Print()", "f.Print(); fmt.Println()"} {
+		ix, dir := loadVerifyModule(t, map[string]string{"a.go": "package p\nimport (\n\"fmt\"\nf \"fmt\"\n)\nfunc F(){" + src + "}\n"})
+		a := assembler{compileCtx: &compileCtx{ix: ix, imports: &importSet{}}}
+		pruning := a.importPruning(filepath.Join(dir, "a.go"))
+		got := removeUnusedImportsText("package p\nimport (\n\"fmt\"\nf \"fmt\"\n)\nfunc F(){fmt.Println()}\n", pruning)
+		if !strings.Contains(got, "\"fmt\"") || strings.Contains(got, "f \"fmt\"") {
+			t.Errorf("%s: wrong imports in %s", src, got)
+		}
+	}
+}

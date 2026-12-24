@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 	"path"
 	"path/filepath"
 	"slices"
@@ -408,6 +409,9 @@ func reserveNamesInRange(reserved map[string]bool, ix *mast.Index, file *ast.Fil
 			}
 			grp := ix.Group(n)
 			if grp == nil {
+				if types.Universe.Lookup(n.Name) != nil {
+					reserved[n.Name] = true
+				}
 				return true
 			}
 			switch grp.Kind {
@@ -426,6 +430,15 @@ func reserveNamesInRange(reserved map[string]bool, ix *mast.Index, file *ast.Fil
 // example.com/m/lru-cache declared as package lru.
 func importNames(ix *mast.Index, file *ast.File) map[string]string {
 	names := make(map[string]string)
+	// A path may be imported under several names. Explicit aliases
+	// are known from each spec. Prefer the implicit name whenever
+	// available, regardless of which qualifier appears last.
+	explicit := make(map[string]bool)
+	for _, imp := range file.Imports {
+		if imp.Name != nil {
+			explicit[imp.Name.Name] = true
+		}
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
@@ -439,7 +452,9 @@ func importNames(ix *mast.Index, file *ast.File) map[string]string {
 		if xg == nil || xg.Kind != mast.ObjectPackageName || g == nil || g.Pkg == "" {
 			return true
 		}
-		names[g.Pkg] = x.Name
+		if !explicit[x.Name] || names[g.Pkg] == "" {
+			names[g.Pkg] = x.Name
+		}
 		return true
 	})
 	return names
