@@ -9,6 +9,9 @@ stdout 'rename.*Sub -> S'
 exec gorelo check 'sub/./s.go:Sub=S'
 stdout 'rename.*Sub -> S'
 
+exec gorelo grep 'Sub' 'sub/./s.go:Sub'
+stdout 'func Sub'
+
 # ./a.go names the file in this directory, not sub/a.go.
 exec gorelo check './sub/a.go:Other=O'
 stdout 'rename.*Other -> O'

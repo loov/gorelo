@@ -503,7 +503,7 @@ func matchSource(file *mast.File, pkg *mast.Package, pattern, absDir string) boo
 // Mirrors mast's internal fileMatchesSource so cmd-side matching behaves the
 // same as the library's lookups.
 func fileHasSuffix(filePath, suffix string) bool {
-	s := filepath.FromSlash(suffix)
+	s := filepath.Clean(filepath.FromSlash(suffix))
 	if filePath == s {
 		return true
 	}
