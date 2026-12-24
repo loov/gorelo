@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/loov/gorelo/internal/buildtags"
-
 	"github.com/loov/gorelo/mast"
 )
 
@@ -831,5 +830,53 @@ func TestPrivateFieldFollowsOwner(t *testing.T) {
 	}
 	if _, err := Compile(ix, rs[:2], nil, &Options{NoVerify: true}); !errContains(err, "outside its package") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAttachPromotedTarget(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go": "package a\nimport \"example.com/m/b\"\nfunc Start(t b.T) {}\n",
+		"b/b.go": "package b\ntype U int\nfunc (U) M(){}\ntype T struct{U}\nfunc Use(t T){t.M()}\n",
+	})
+	_, err := Compile(ix, []Relo{{Ident: ix.FindDef("Start", ""), Rename: "M", MethodOf: "T", MoveTo: filepath.Join(dir, "b", "m.go")}}, nil, nil)
+	if !errContains(err, "promoted") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDerivedPromotedMember(t *testing.T) {
+	t.Parallel()
+	for _, typ := range []string{"Base", "(struct{ U })"} {
+		ix, _ := loadVerifyModule(t, map[string]string{"a.go": "package a\ntype U int\nfunc (U) M(){}\ntype Base struct{U}\ntype T " + typ + "\nfunc(T) Old(){}\nfunc Use(t T){t.M()}\n"})
+		_, err := Compile(ix, []Relo{{Ident: ix.FindFieldDef("T", "Old", ""), Rename: "M"}}, nil, nil)
+		if !errContains(err, "promoted") {
+			t.Errorf("%s: %v", typ, err)
+		}
+	}
+}
+
+func TestInterfaceAliasReceiver(t *testing.T) {
+	t.Parallel()
+	ix, _ := loadVerifyModule(t, map[string]string{"a.go": "package a\ntype T int\ntype A=T\nfunc(A) M(){}\ntype I interface{M()}\nvar _=any(T(1)).(I)\n"})
+	_, err := Compile(ix, []Relo{{Ident: ix.FindFieldDef("I", "M", ""), Rename: "N"}}, nil, nil)
+	if !errContains(err, "implementing types") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMethodVariantFieldClash(t *testing.T) {
+	t.Parallel()
+	for _, p := range []string{"a_linux.go", "z_linux.go"} {
+		ix, _ := loadVerifyModule(t, map[string]string{
+			p:              "package a\ntype T struct{ X int }\n",
+			"m_windows.go": "package a\ntype T struct{ Y int }\nfunc(T) F(){}\n",
+		})
+		for _, name := range []string{"X", "Y"} {
+			_, err := Compile(ix, []Relo{{Ident: ix.FindFieldDef("T", "F", ""), Rename: name}}, nil, &Options{NoVerify: true})
+			if (err != nil) != (name == "Y") {
+				t.Errorf("%s %s: %v", p, name, err)
+			}
+		}
 	}
 }

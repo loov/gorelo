@@ -120,3 +120,25 @@ func (cc *compileCtx) enclosingPackage(id *mast.Ident) [2]string {
 	}
 	return [2]string{filepath.Dir(id.File.Path), id.File.Syntax.Name.Name}
 }
+
+// receiverOwner identifies the actual receiver even when an attachment
+// moves across packages or a method was declared through an alias.
+func (cc *compileCtx) receiverOwner(rr *resolvedRelo, fd *ast.FuncDecl) *mast.Group {
+	if rr.Relo.MethodOf == "" {
+		return cc.ix.ReceiverGroup(fd)
+	}
+	if fd.Type.Params == nil || len(fd.Type.Params.List) == 0 {
+		return nil
+	}
+	id := embeddedTypeIdent(ast.Unparen(fd.Type.Params.List[0].Type))
+	seen := map[*ast.Ident]bool{}
+	for id != nil && !seen[id] {
+		seen[id] = true
+		ts := typeSpecFor(cc.ix, id)
+		if ts == nil || !ts.Assign.IsValid() {
+			return cc.ix.Group(id)
+		}
+		id = embeddedTypeIdent(ast.Unparen(ts.Type))
+	}
+	return nil
+}

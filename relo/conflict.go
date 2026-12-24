@@ -367,6 +367,7 @@ func checkMemberCollisions(cc *compileCtx) error {
 		if rr.File == nil || (rr.TargetName == rr.Group.Name && rr.Relo.MethodOf == "") {
 			continue
 		}
+		var owner *mast.Group
 		var typeName string
 		var fields *ast.FieldList
 		isStruct := true
@@ -392,19 +393,22 @@ func checkMemberCollisions(cc *compileCtx) error {
 				}
 			}
 			continue
-		case mast.ObjectMethod:
-			typeName = rr.Relo.MethodOf
-			if typeName == "" {
-				typeName = findMethodReceiverType(rr)
-			}
-			if typeName == "" {
-				// Interface method: siblings live in the interface.
-				typeName, fields, isStruct = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+		case mast.ObjectMethod, mast.ObjectField:
+			if fd, ok := rr.enclosingDecl().(*ast.FuncDecl); ok {
+				owner = cc.receiverOwner(rr, fd)
+				if owner != nil {
+					typeName = owner.Name
+				}
 			} else {
-				fields = typeMemberList(cc, rr, typeName)
+				typeName, fields, isStruct = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
+				if typeName != "" {
+					for _, id := range enclosingDefIdents(rr.File.Syntax, rr.DefIdent.Ident.Pos()) {
+						if id.Name == typeName {
+							owner = cc.ix.Group(id)
+						}
+					}
+				}
 			}
-		case mast.ObjectField:
-			typeName, fields, isStruct = enclosingMemberList(rr.File.Syntax, rr.DefIdent.Ident)
 		default:
 			continue
 		}
@@ -423,8 +427,15 @@ func checkMemberCollisions(cc *compileCtx) error {
 				members = append(members, f.Names...)
 			}
 		}
-		if typeName != "" {
-			members = append(members, typeMethodIdents(cc, rr, typeName)...)
+		if owner != nil {
+			embeds.init(cc)
+			if info := embeds.types[owner]; info != nil {
+				for _, id := range info.members {
+					if buildtags.Overlap(rr.File.BuildTag, info.tags[id]) {
+						members = append(members, id)
+					}
+				}
+			}
 		}
 
 		for _, id := range members {
@@ -443,7 +454,7 @@ func checkMemberCollisions(cc *compileCtx) error {
 			}
 		}
 		if typeName != "" {
-			if err := checkPromotedCollisions(cc, &embeds, rr, findTypeGroup(cc, rr.Group.Pkg, typeName)); err != nil {
+			if err := checkPromotedCollisions(cc, &embeds, rr, owner); err != nil {
 				return err
 			}
 		}
@@ -579,7 +590,7 @@ func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, o
 			if !(skipStart && t == start) {
 				for _, id := range info.members {
 					if cc.ix.Group(id) != rr.Group && memberName(cc, id) == rr.TargetName &&
-						(token.IsExported(rr.TargetName) || t.Pkg == owner.Pkg) {
+						buildtags.Overlap(rr.File.BuildTag, info.tags[id]) && (token.IsExported(rr.TargetName) || t.Pkg == owner.Pkg) {
 						return t
 					}
 				}
@@ -627,29 +638,6 @@ func memberName(cc *compileCtx, id *ast.Ident) string {
 	return cmp.Or(cc.targetNames[grp], id.Name)
 }
 
-// findTypeGroup returns the group of the type named name declared in pkg.
-func findTypeGroup(cc *compileCtx, pkg, name string) *mast.Group {
-	for _, p := range cc.ix.Pkgs {
-		if p.Path != pkg {
-			continue
-		}
-		for _, f := range p.Files {
-			for _, decl := range f.Syntax.Decls {
-				gd, ok := decl.(*ast.GenDecl)
-				if !ok || gd.Tok != token.TYPE {
-					continue
-				}
-				for _, spec := range gd.Specs {
-					if ts := spec.(*ast.TypeSpec); ts.Name.Name == name {
-						return cc.ix.Group(ts.Name)
-					}
-				}
-			}
-		}
-	}
-	return nil
-}
-
 // embedIndex records, for every loaded struct and interface type, its
 // members and the types it embeds, and the reverse embedding relation.
 type embedIndex struct {
@@ -658,6 +646,7 @@ type embedIndex struct {
 }
 
 type typeMembers struct {
+	tags        map[*ast.Ident]string
 	isAlias     bool
 	isInterface bool
 	members     []*ast.Ident // fields, embedded field names, methods
@@ -697,7 +686,7 @@ func (ei *embedIndex) init(cc *compileCtx) {
 	get := func(grp *mast.Group) *typeMembers {
 		tm := ei.types[grp]
 		if tm == nil {
-			tm = &typeMembers{}
+			tm = &typeMembers{tags: make(map[*ast.Ident]string)}
 			ei.types[grp] = tm
 		}
 		return tm
@@ -709,19 +698,15 @@ func (ei *embedIndex) init(cc *compileCtx) {
 			ei.embedders[eg] = append(ei.embedders[eg], grp)
 		}
 	}
-	byPkgType := make(map[string]*mast.Group) // "pkg.Type" -> group
-	var methods []*ast.FuncDecl
-	var methodPkgs []string
 	for _, path := range sortedKeys(cc.ix.FilesByPath) {
 		file := cc.ix.FilesByPath[path]
-		pkg := ""
-		if file.Pkg != nil {
-			pkg = file.Pkg.Path
-		}
 		for _, decl := range file.Syntax.Decls {
 			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil {
-				methods = append(methods, fd)
-				methodPkgs = append(methodPkgs, pkg)
+				if grp := cc.ix.ReceiverGroup(fd); grp != nil {
+					tm := get(grp)
+					tm.members = append(tm.members, fd.Name)
+					tm.tags[fd.Name] = file.BuildTag
+				}
 				continue
 			}
 			gd, ok := decl.(*ast.GenDecl)
@@ -743,10 +728,9 @@ func (ei *embedIndex) init(cc *compileCtx) {
 						continue
 					}
 				}
-				byPkgType[pkg+"."+ts.Name.Name] = grp
 				var list *ast.FieldList
 				isStruct := false
-				switch t := ts.Type.(type) {
+				switch t := underlyingMemberType(cc.ix, ts).(type) {
 				case *ast.StructType:
 					list, isStruct = t.Fields, true
 				case *ast.InterfaceType:
@@ -759,6 +743,9 @@ func (ei *embedIndex) init(cc *compileCtx) {
 				tm.isInterface = !isStruct
 				for _, f := range list.List {
 					if len(f.Names) > 0 {
+						for _, id := range f.Names {
+							tm.tags[id] = file.BuildTag
+						}
 						tm.members = append(tm.members, f.Names...)
 						continue
 					}
@@ -767,6 +754,7 @@ func (ei *embedIndex) init(cc *compileCtx) {
 						continue
 					}
 					if isStruct {
+						tm.tags[id] = file.BuildTag
 						tm.members = append(tm.members, id)
 					}
 					link(grp, id)
@@ -774,12 +762,28 @@ func (ei *embedIndex) init(cc *compileCtx) {
 			}
 		}
 	}
-	for i, fd := range methods {
-		if grp := byPkgType[methodPkgs[i]+"."+mast.ReceiverTypeName(fd.Recv)]; grp != nil {
-			tm := get(grp)
-			tm.members = append(tm.members, fd.Name)
+}
+
+// underlyingMemberType follows definitions for their fields. A defined
+// type acquires the underlying fields, but not the base type's methods.
+func underlyingMemberType(ix *mast.Index, ts *ast.TypeSpec) ast.Expr {
+	seen := map[*ast.TypeSpec]bool{}
+	for ts != nil && !seen[ts] {
+		seen[ts] = true
+		t := ast.Unparen(ts.Type)
+		switch t.(type) {
+		case *ast.StructType, *ast.InterfaceType:
+			return t
+		case *ast.StarExpr:
+			return nil
 		}
+		id := embeddedTypeIdent(t)
+		if id == nil {
+			break
+		}
+		ts = typeSpecFor(ix, id)
 	}
+	return nil
 }
 
 // enclosingMemberList returns the field list of the innermost struct or
@@ -806,8 +810,8 @@ func enclosingMemberList(file *ast.File, ident *ast.Ident) (string, *ast.FieldLi
 			if local {
 				specName = ""
 			}
-			if _, ok := t.Type.(*ast.StructType); !ok {
-				if _, ok := t.Type.(*ast.InterfaceType); !ok {
+			if _, ok := ast.Unparen(t.Type).(*ast.StructType); !ok {
+				if _, ok := ast.Unparen(t.Type).(*ast.InterfaceType); !ok {
 					specName = ""
 				}
 			}
@@ -819,47 +823,6 @@ func enclosingMemberList(file *ast.File, ident *ast.Ident) (string, *ast.FieldLi
 		return true
 	})
 	return typeName, list, isStruct
-}
-
-// typeMemberList returns the fields of the struct type typeName declared
-// in rr's package, or nil.
-func typeMemberList(cc *compileCtx, rr *resolvedRelo, typeName string) *ast.FieldList {
-	for _, file := range packageFiles(cc, rr) {
-		for _, decl := range file.Syntax.Decls {
-			gd, ok := decl.(*ast.GenDecl)
-			if !ok || gd.Tok != token.TYPE {
-				continue
-			}
-			for _, spec := range gd.Specs {
-				ts := spec.(*ast.TypeSpec)
-				if ts.Name.Name != typeName {
-					continue
-				}
-				if st, ok := ts.Type.(*ast.StructType); ok {
-					return st.Fields
-				}
-			}
-		}
-	}
-	return nil
-}
-
-// typeMethodIdents returns the name idents of methods declared on
-// typeName in rr's package.
-func typeMethodIdents(cc *compileCtx, rr *resolvedRelo, typeName string) []*ast.Ident {
-	var out []*ast.Ident
-	for _, file := range packageFiles(cc, rr) {
-		if !buildtags.Overlap(rr.File.BuildTag, file.BuildTag) {
-			continue
-		}
-		for _, decl := range file.Syntax.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if ok && fd.Recv != nil && mast.ReceiverTypeName(fd.Recv) == typeName {
-				out = append(out, fd.Name)
-			}
-		}
-	}
-	return out
 }
 
 // packageFiles returns every loaded file of rr's package, including its
