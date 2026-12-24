@@ -299,8 +299,20 @@ func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typePar
 	if params := fd.Type.Params.List; len(params) > 0 {
 		suffix = ", "
 		// Parameters are either all named or all unnamed.
-		if len(fd.Recv.List[0].Names) == 0 && len(params[0].Names) > 0 {
+		named := len(fd.Recv.List[0].Names) > 0
+		switch {
+		case !named && len(params[0].Names) > 0:
 			prefix = "_ "
+		case named && len(params[0].Names) == 0:
+			// The first parameter may start at the move's anchor.
+			if params[0].Pos() == fd.Type.Params.Opening+1 {
+				suffix += "_ "
+				params = params[1:]
+			}
+			for _, param := range params {
+				pos := fset.Position(param.Pos()).Offset
+				emitEdit(edits, path, pos, pos, "_ ", "detach-unnamed-parameter")
+			}
 		}
 	}
 	tf := fset.File(fd.Pos())
