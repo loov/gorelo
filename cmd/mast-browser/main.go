@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/pprof"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,7 +115,7 @@ func run(dir, listen, cpuprofile string) (err error) {
 	for _, e := range ix.Errors {
 		slog.Warn("package load issue", "error", e)
 	}
-	slog.Info("loaded packages", "count", len(ix.Pkgs))
+	slog.Info("loaded packages", "count", len(ix.Pkgs)+len(ix.Foreign))
 
 	s := newServer(ix, absDir)
 
@@ -204,7 +205,7 @@ func newServer(ix *mast.Index, dir string) *server {
 	}
 	// Assign stable global IDs to every group, in source order.
 	nextID := 1
-	for _, pkg := range ix.Pkgs {
+	for _, pkg := range slices.Concat(ix.Pkgs, ix.Foreign) {
 		for _, f := range pkg.Files {
 			rel := relativePath(dir, f.Path)
 			if _, ok := s.files[rel]; !ok {
@@ -247,7 +248,7 @@ type indexFile struct {
 
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	var pkgs []indexPkg
-	for _, pkg := range s.ix.Pkgs {
+	for _, pkg := range slices.Concat(s.ix.Pkgs, s.ix.Foreign) {
 		p := indexPkg{Path: pkg.Path}
 		for _, f := range pkg.Files {
 			p.Files = append(p.Files, indexFile{
@@ -528,6 +529,7 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 		Pkg:  g.Pkg,
 	}
 
+	sort.Strings(fileOrder)
 	for _, path := range fileOrder {
 		idents := byFile[path]
 		sort.Slice(idents, func(i, j int) bool {

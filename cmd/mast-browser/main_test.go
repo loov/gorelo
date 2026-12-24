@@ -264,3 +264,48 @@ func BenchmarkGroupLongLine(b *testing.B) {
 	}
 	b.Fatal("missing Foo")
 }
+
+func TestGeneratorReferences(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for file, src := range map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.21\n",
+		"z.go":   "package m\nfunc F() {}\n",
+		"gen.go": "//go:build ignore\n\npackage main\nimport \"example.com/m\"\nfunc main(){m.F()}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ix, err := mast.Load(&mast.Config{Dir: dir}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(ix, dir)
+	w := httptest.NewRecorder()
+	s.handleIndex(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(w.Body.String(), "gen.go") {
+		t.Error("generator missing from index")
+	}
+	w = httptest.NewRecorder()
+	s.handleFile(w, httptest.NewRequest(http.MethodGet, "/file?path=gen.go", nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("generator status = %d", w.Code)
+	}
+	for g, gid := range s.groupIDs {
+		if g.Name != "F" {
+			continue
+		}
+		w = httptest.NewRecorder()
+		s.handleGroup(w, httptest.NewRequest(http.MethodGet, "/group?id="+strconv.Itoa(gid), nil))
+		var resp groupResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Files) != 2 || resp.Files[0].File != "gen.go" || resp.Files[1].File != "z.go" {
+			t.Errorf("references = %v, want gen.go then z.go", resp.Files)
+		}
+		return
+	}
+	t.Fatal("missing group for F")
+}
