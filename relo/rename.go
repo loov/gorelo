@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	ed "github.com/loov/gorelo/edit"
 	"github.com/loov/gorelo/mast"
@@ -145,7 +146,7 @@ func warnRuntimeVisibleRenames(cc *compileCtx) {
 			if !token.IsExported(oldName) {
 				continue
 			}
-			if f := enclosingField(rr.File.Syntax, rr.DefIdent.Ident); f != nil && !hasJSONTag(f) {
+			if f := enclosingField(rr.File.Syntax, rr.DefIdent.Ident); f != nil && !hasExplicitJSONName(f) {
 				cc.plan.Warnings.addAtf(rr, cc.ix,
 					"renaming field %q to %q changes its name in reflection-based encodings such as encoding/json; add a tag to keep the old name",
 					oldName, newName)
@@ -154,8 +155,8 @@ func warnRuntimeVisibleRenames(cc *compileCtx) {
 	}
 }
 
-// hasJSONTag reports whether f has a json key in its struct tag.
-func hasJSONTag(f *ast.Field) bool {
+// hasExplicitJSONName reports whether f sets a JSON name or excludes the field.
+func hasExplicitJSONName(f *ast.Field) bool {
 	if f.Tag == nil {
 		return false
 	}
@@ -163,8 +164,8 @@ func hasJSONTag(f *ast.Field) bool {
 	if err != nil {
 		return false
 	}
-	_, ok := reflect.StructTag(tag).Lookup("json")
-	return ok
+	name, _, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ",")
+	return name != ""
 }
 
 // enclosingField returns the struct field that declares name, or nil.

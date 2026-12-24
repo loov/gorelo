@@ -149,3 +149,13 @@ func TestRuntimeVisibleRenameWarnsOncePerGroup(t *testing.T) {
 		t.Fatalf("expected 1 warning, got %v", plan.Warnings)
 	}
 }
+
+func TestExplicitJSONName(t *testing.T) {
+	t.Parallel()
+	for tag, want := range map[string]bool{"": false, ",omitempty": false, "-": true, "key,omitempty": true} {
+		field := &ast.Field{Tag: &ast.BasicLit{Value: "`json:\"" + tag + "\"`"}}
+		if got := hasExplicitJSONName(field); got != want {
+			t.Errorf("tag %q: got %v, want %v", tag, got, want)
+		}
+	}
+}
