@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/token"
 	"io"
 	"math"
 	"path"
@@ -123,7 +124,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 				// A colon keeps dots in the last directory component literal.
 				qualifier = "./" + rel + ":"
 			}
-			c.writeRules(w, qualifier, g, stats, used)
+			c.writeRules(w, qualifier, g, stats, used, pkg, absDir)
 			continue
 		}
 
@@ -544,9 +545,62 @@ func (c *cmdCluster) jsonResult(pkg *mast.Package, g *cluster.Graph, stats []clu
 	return result
 }
 
+// A graph node spans build variants, while each variant moves separately.
+// Conversely, all names in a value spec must move together. Assign such
+// specs to the first cluster that mentions any of their names.
+type moveUnit struct {
+	file   *mast.File
+	labels []string
+}
+
+func moveUnits(pkg *mast.Package) map[string][]*moveUnit {
+	units := make(map[string][]*moveUnit)
+	add := func(u *moveUnit, label string) {
+		if label == "_" {
+			return
+		}
+		u.labels = append(u.labels, label)
+		units[label] = append(units[label], u)
+	}
+	for _, file := range pkg.Files {
+		if isTestFile(file.Path) {
+			continue
+		}
+		for _, decl := range file.Syntax.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				label := d.Name.Name
+				if d.Recv != nil {
+					label = mast.ReceiverTypeName(d.Recv) + "." + label
+				}
+				add(&moveUnit{file: file}, label)
+			case *ast.GenDecl:
+				// Keep const blocks intact for implicit values and iota.
+				var u *moveUnit
+				for _, spec := range d.Specs {
+					if u == nil || d.Tok != token.CONST {
+						u = &moveUnit{file: file}
+					}
+					switch s := spec.(type) {
+					case *ast.TypeSpec:
+						add(u, s.Name.Name)
+					case *ast.ValueSpec:
+						for _, n := range s.Names {
+							add(u, n.Name)
+						}
+					}
+				}
+			}
+		}
+	}
+	return units
+}
+
 // writeRules emits gorelo move rule syntax, prefixing each name with
 // qualifier.
-func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat, used map[string]bool) {
+func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat, used map[string]bool, pkg *mast.Package, absDir string) {
+	units := moveUnits(pkg)
+	emitted := make(map[*moveUnit]bool)
 	clusterNum := 0
 	for _, st := range stats {
 		if st.Size < 2 {
@@ -575,20 +629,44 @@ func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph,
 		if isTestFile(base+".go") || mast.BuildTag(base+".go", nil) != "" || !filepath.IsLocal(base+".go") {
 			base += "_cluster"
 		}
-		dir := path.Dir(main.file)
-		targetFile := path.Join(dir, base+".go")
-		for n := clusterNum; used[strings.ToLower(targetFile)]; n++ {
-			targetFile = path.Join(dir, base+"_"+strconv.Itoa(n)+".go")
-		}
-		used[strings.ToLower(targetFile)] = true
-
-		fmt.Fprintf(w, "# Cluster %d (cohesion: %.2f)\n", clusterNum, st.Cohesion)
-		fmt.Fprintf(w, "%s <-\n", targetFile)
+		var tags []string
+		byTag := make(map[string][]string)
 		for _, e := range entries {
-			// Cross-file method nodes are labeled Type.Method, which is
-			// also how rules spell them.
-			fmt.Fprintf(w, "    %s%s\n", qualifier, e.label)
+			for _, u := range units[e.label] {
+				if emitted[u] {
+					continue
+				}
+				emitted[u] = true
+				tag := u.file.BuildTag
+				if _, ok := byTag[tag]; !ok {
+					tags = append(tags, tag)
+				}
+				prefix := qualifier
+				if tag != "" {
+					prefix = "./" + relPath(absDir, u.file.Path) + ":"
+				}
+				for _, label := range u.labels {
+					byTag[tag] = append(byTag[tag], prefix+label)
+				}
+			}
 		}
-		fmt.Fprintln(w)
+		if len(tags) == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "# Cluster %d (cohesion: %.2f)\n", clusterNum, st.Cohesion)
+		for _, tag := range tags {
+			dir := path.Dir(main.file)
+			targetFile := path.Join(dir, base+".go")
+			for n := clusterNum; used[strings.ToLower(targetFile)]; n++ {
+				targetFile = path.Join(dir, base+"_"+strconv.Itoa(n)+".go")
+			}
+			used[strings.ToLower(targetFile)] = true
+
+			fmt.Fprintf(w, "%s <-\n", targetFile)
+			for _, label := range byTag[tag] {
+				fmt.Fprintf(w, "    %s\n", label)
+			}
+			fmt.Fprintln(w)
+		}
 	}
 }

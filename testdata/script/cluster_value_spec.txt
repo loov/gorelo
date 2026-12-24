@@ -3,6 +3,10 @@ stdout '"total_dependencies": 2,'
 stdout '"name": "A"[^\x5d]*"name": "f"'
 stdout '"name": "B"[^\x5d]*"name": "g"'
 
+exec gorelo cluster --rules
+cp stdout split.rules
+exec gorelo check split.rules
+
 -- go.mod --
 module example.com/m
 

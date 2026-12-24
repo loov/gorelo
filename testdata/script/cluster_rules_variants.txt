@@ -1,0 +1,24 @@
+exec gorelo cluster --rules
+stdout '\./x_linux.go:Run'
+stdout '\./x_windows.go:Run'
+cp stdout split.rules
+exec gorelo check split.rules
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+
+func helper() {}
+type A struct{ B }
+type B struct{}
+-- x_linux.go --
+package m
+
+func Run() { helper() }
+-- x_windows.go --
+package m
+
+func Run() { helper() }
