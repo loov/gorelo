@@ -231,3 +231,17 @@ func TestStubBlankTypeParams(t *testing.T) {
 		}
 	}
 }
+
+func TestGenericAliasSyntax(t *testing.T) {
+	t.Parallel()
+	file, fset := parseSource(t, "package p\ntype T[dst *Q,] struct{}")
+	rr := makeRR(t, file, "T", mast.ObjectTypeName)
+	stub := generateAliases([]*resolvedRelo{rr}, "dst", fset).Stubs[0]
+	if strings.Contains(stub, "= dst.") {
+		t.Errorf("type parameter shadows import in %s", stub)
+	}
+	syntax, _ := parseSource(t, "package p\n"+stub)
+	if syntax.Decls[0].(*ast.GenDecl).Specs[0].(*ast.TypeSpec).TypeParams == nil {
+		t.Fatalf("missing type parameters in %s", stub)
+	}
+}

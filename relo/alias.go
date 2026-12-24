@@ -115,6 +115,14 @@ func stubParams(rrs []*resolvedRelo) (map[*resolvedRelo][]string, map[string]boo
 	params := make(map[*resolvedRelo][]string)
 	all := make(map[string]bool)
 	for _, rr := range rrs {
+		if gd, ok := rr.enclosingDecl().(*ast.GenDecl); ok && rr.Group.Kind == mast.ObjectTypeName {
+			if ts, ok := findSpecForIdent(gd, rr.DefIdent.Ident).(*ast.TypeSpec); ok {
+				for _, name := range fieldNames(ts.TypeParams) {
+					all[name] = true
+				}
+			}
+			continue
+		}
 		fd, ok := rr.enclosingDecl().(*ast.FuncDecl)
 		if !ok {
 			continue
@@ -188,6 +196,14 @@ func (cc *compileCtx) generateTypeAlias(rr *resolvedRelo, targetPkgName string) 
 			if ts.TypeParams != nil && len(ts.TypeParams.List) > 0 {
 				names := stubTypeNames(ts.TypeParams, ts, targetPkgName)
 				paramsDef := cc.formatFieldList(rr.File, ts.TypeParams, names)
+				// A lone parameter can look like an array length,
+				// e.g. [P *Q]. Let gofmt remove redundant commas.
+				if len(names) == 1 {
+					switch ts.TypeParams.List[0].Type.(type) {
+					case *ast.StarExpr, *ast.BinaryExpr, *ast.ParenExpr:
+						paramsDef += ","
+					}
+				}
 				paramsUse := strings.Join(names, ", ")
 				return fmt.Sprintf("//go:fix inline\ntype %s[%s] = %s.%s[%s]",
 					rr.Group.Name, paramsDef, targetPkgName, rr.TargetName, paramsUse)
