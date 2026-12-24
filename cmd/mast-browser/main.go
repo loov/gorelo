@@ -11,6 +11,7 @@ import (
 	"go/ast"
 	"html"
 	"html/template"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -91,6 +92,24 @@ func main() {
 	}
 }
 
+// StopCPUProfile waits for the writer but does not return its error.
+type profileWriter struct {
+	out io.Writer
+	err error
+}
+
+func (w *profileWriter) Write(data []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	n, err := w.out.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	w.err = err
+	return n, err
+}
+
 func run(dir, listen, cpuprofile string) (err error) {
 	if cpuprofile != "" {
 		f, createErr := os.Create(cpuprofile)
@@ -101,10 +120,11 @@ func run(dir, listen, cpuprofile string) (err error) {
 		// final write failure. Register Close first so StopCPUProfile
 		// flushes the profile before the file closes.
 		defer func() { err = errors.Join(err, f.Close()) }()
-		if err := pprof.StartCPUProfile(f); err != nil {
+		writer := &profileWriter{out: f}
+		if err := pprof.StartCPUProfile(writer); err != nil {
 			return err
 		}
-		defer pprof.StopCPUProfile()
+		defer func() { pprof.StopCPUProfile(); err = errors.Join(err, writer.err) }()
 	}
 
 	absDir, err := filepath.Abs(dir)

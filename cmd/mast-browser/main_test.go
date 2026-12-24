@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -358,5 +359,18 @@ func TestStaleGroup(t *testing.T) {
 	b.handleGroup(w, httptest.NewRequest("GET", "/group?id=1&generation="+a.generation, nil))
 	if w.Code != http.StatusConflict {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestProfileWriteFailure(t *testing.T) {
+	t.Parallel()
+	r, w := io.Pipe()
+	r.Close()
+	defer w.Close()
+	out := &profileWriter{out: w}
+	for range 2 {
+		if _, err := out.Write([]byte("data")); err != io.ErrClosedPipe || out.err != err {
+			t.Fatalf("got %v, stored %v", err, out.err)
+		}
 	}
 }
