@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/token"
 	"io"
 	"path"
 	"path/filepath"
@@ -510,6 +511,44 @@ func fileHasSuffix(filePath, suffix string) bool {
 	return strings.HasSuffix(filePath, string(filepath.Separator)+s)
 }
 
+// receiverNames finds the local aliases on which methods of name may
+// be declared, including aliases of pointers to the named type.
+func receiverNames(pkg *mast.Package, name string) map[string]bool {
+	aliases := make(map[string][]string)
+	for _, file := range pkg.Files {
+		for _, decl := range file.Syntax.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts := spec.(*ast.TypeSpec)
+				if !ts.Assign.IsValid() {
+					continue
+				}
+				target := ast.Unparen(ts.Type)
+				if ptr, ok := target.(*ast.StarExpr); ok {
+					target = ast.Unparen(ptr.X)
+				}
+				if id, ok := target.(*ast.Ident); ok {
+					aliases[id.Name] = append(aliases[id.Name], ts.Name.Name)
+				}
+			}
+		}
+	}
+	names := make(map[string]bool)
+	queue := []string{name}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		if !names[n] {
+			names[n] = true
+			queue = append(queue, aliases[n]...)
+		}
+	}
+	return names
+}
+
 // collectTypeMethods returns groups for every method declared on typeGrp's
 // type, scoped to the package where typeGrp is defined. Both concrete
 // (FuncDecl receiver) methods and interface methods are enumerated.
@@ -528,9 +567,10 @@ func collectTypeMethods(ix *mast.Index, typeGrp *mast.Group) []*mast.Group {
 		if pkg.Path != typeGrp.Pkg {
 			continue
 		}
+		names := receiverNames(pkg, typeGrp.Name)
 		for _, file := range pkg.Files {
 			for _, decl := range file.Syntax.Decls {
-				if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && mast.ReceiverTypeName(fd.Recv) == typeGrp.Name {
+				if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && names[mast.ReceiverTypeName(fd.Recv)] {
 					add(fd.Name)
 				}
 			}
@@ -541,7 +581,7 @@ func collectTypeMethods(ix *mast.Index, typeGrp *mast.Group) []*mast.Group {
 		if !ok {
 			continue
 		}
-		it, ok := ts.Type.(*ast.InterfaceType)
+		it, ok := ast.Unparen(ts.Type).(*ast.InterfaceType)
 		if !ok || it.Methods == nil {
 			continue
 		}

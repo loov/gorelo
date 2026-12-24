@@ -28,12 +28,18 @@ stdout 'TestIfaceBoth.*Put'
 ! exec gorelo coverage -for Empty 'Test*'
 stderr 'has no methods'
 
+exec gorelo coverage --for Wrapped Call
+stdout 'Call.*Read'
+
 -- go.mod --
 module example.com/test
 
 go 1.21
 -- db.go --
 package main
+
+type Wrapped (interface{ Read() })
+func Call(w Wrapped){ w.Read() }
 
 type IDB interface {
 	Get() string
