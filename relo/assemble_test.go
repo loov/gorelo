@@ -136,6 +136,18 @@ func TestRemoveUnusedImportsText(t *testing.T) {
 		want string
 	}{
 		{
+			name: "embed directive remains",
+			src:  "package p\nimport \"embed\"\n//go:embed x\nvar Text string\n",
+			p:    importPruning{prunable: all},
+			want: "package p\nimport _ \"embed\"\n//go:embed x\nvar Text string\n",
+		},
+		{
+			name: "linkname directive remains",
+			src:  "package p\nimport u \"unsafe\"\n//go:linkname f g\nfunc f()\n",
+			p:    importPruning{prunable: map[string]bool{"unsafe": true}},
+			want: "package p\nimport _ \"unsafe\"\n//go:linkname f g\nfunc f()\n",
+		},
+		{
 			name: "unused removed",
 			src:  "package p\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc Foo() { fmt.Println() }\n",
 			p:    importPruning{prunable: all},

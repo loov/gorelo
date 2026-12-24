@@ -212,6 +212,25 @@ func removeUnusedImportsText(src string, p importPruning) string {
 		return src
 	}
 
+	// A surviving directive needs its import even when the last
+	// selector using the package moved to a different file.
+	required := make(map[string]bool)
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			switch {
+			case strings.HasPrefix(comment.Text, "//go:embed "):
+				required["embed"] = true
+			case strings.HasPrefix(comment.Text, "//go:linkname "):
+				required["unsafe"] = true
+			}
+		}
+	}
+	for _, imp := range file.Imports {
+		if !unused[imp] {
+			delete(required, importPath(imp))
+		}
+	}
+
 	// An import may share a line with another spec or declaration.
 	tf := fset.File(file.Pos())
 	var out strings.Builder
@@ -224,6 +243,18 @@ func removeUnusedImportsText(src string, p importPruning) string {
 		for _, spec := range gd.Specs {
 			imp := spec.(*ast.ImportSpec)
 			if !unused[imp] {
+				continue
+			}
+			if path := importPath(imp); required[path] {
+				delete(required, path)
+				out.WriteString(src[prev:tf.Offset(imp.Pos())])
+				out.WriteString("_")
+				if imp.Name == nil {
+					out.WriteString(" ")
+					prev = tf.Offset(imp.Pos())
+				} else {
+					prev = tf.Offset(imp.Name.End())
+				}
 				continue
 			}
 			start, end := imp.Pos(), imp.End()
