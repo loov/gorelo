@@ -233,3 +233,19 @@ func TestRelativePath(t *testing.T) {
 		}
 	}
 }
+
+func TestQualifierGroups(t *testing.T) {
+	t.Parallel()
+	s := loadTestServer(t, "package m\nimport p \"fmt\"\nfunc F(){p.Print();p.Println()}\n")
+	w := httptest.NewRecorder()
+	s.handleFile(w, httptest.NewRequest(http.MethodGet, "/file?path=a.go", nil))
+	for g, id := range s.groupIDs {
+		if g.Name == "p" {
+			if strings.Count(w.Body.String(), `data-group="`+strconv.Itoa(id)+`"`) != 3 {
+				t.Errorf("alias and uses must share group %d: %s", id, w.Body)
+			}
+			return
+		}
+	}
+	t.Fatal("missing import group")
+}

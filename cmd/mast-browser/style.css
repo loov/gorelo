@@ -170,6 +170,8 @@ body {
 
 /* --- file — refs pane --- */
 #refs-pane {
+	display: flex;
+	flex-direction: column;
 	width: 0;
 	overflow: hidden;
 	background: var(--bg-surface);
@@ -178,13 +180,15 @@ body {
 
 	&.open {
 		width: var(--refs-width);
-		overflow-y: auto;
 	}
 }
 
+#refs-body {
+	overflow-y: auto;
+}
+
 #refs-header {
-	position: sticky;
-	top: 0;
+	flex: none;
 	background: var(--bg-surface);
 	border-bottom: var(--border-size-1) solid var(--border);
 	padding: var(--size-2) var(--size-3);

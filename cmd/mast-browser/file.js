@@ -7,8 +7,14 @@ var refsPane = document.getElementById("refs-pane");
 var refsTitle = document.getElementById("refs-title");
 var refsBody = document.getElementById("refs-body");
 var activeGroupId = null;
+var openerIdent = null;
 
 // --- Refs panel ---
+
+function showRefsPanel() {
+	refsPane.inert = false;
+	refsPane.classList.add("open");
+}
 
 function openRefsPanel(gid) {
 	activeGroupId = gid;
@@ -22,27 +28,30 @@ function openRefsPanel(gid) {
 			if (activeGroupId !== gid) return;
 			data.files = data.files || [];
 			renderRefs(data);
-			refsPane.classList.add("open");
+			showRefsPanel();
 		})
 		.catch(function (err) {
 			if (activeGroupId !== gid) return;
 			refsTitle.textContent = String(err);
 			while (refsBody.firstChild) refsBody.removeChild(refsBody.firstChild);
-			refsPane.classList.add("open");
+			showRefsPanel();
 		});
 }
 
 function closeRefsPanel() {
 	activeGroupId = null;
 	clearHighlights();
+	refsPane.inert = true;
 	refsPane.classList.remove("open");
+	if (openerIdent) openerIdent.focus();
+	openerIdent = null;
 }
 
 // --- Source highlighting ---
 
 function highlightGroup(gid) {
 	clearHighlights();
-	var els = document.querySelectorAll('.ident[data-group="' + gid + '"]');
+	var els = document.querySelectorAll('.ident[data-group="' + gid + '"], .ident[data-qualified="' + gid + '"]');
 	for (var i = 0; i < els.length; i++) {
 		els[i].classList.add("highlight");
 	}
@@ -71,6 +80,7 @@ function onIdentActivate(e) {
 	if (!gid || gid === activeGroupId) {
 		closeRefsPanel();
 	} else {
+		openerIdent = el;
 		openRefsPanel(gid);
 	}
 }

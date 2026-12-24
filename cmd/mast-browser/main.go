@@ -92,8 +92,8 @@ func run(dir, listen, cpuprofile string) (err error) {
 			return createErr
 		}
 		// The profile file is written to; its Close error can carry the
-		// final write failure. Deferred after StopCPUProfile so the
-		// profile is flushed before closing.
+		// final write failure. Register Close first so StopCPUProfile
+		// flushes the profile before the file closes.
 		defer func() { err = errors.Join(err, f.Close()) }()
 		if err := pprof.StartCPUProfile(f); err != nil {
 			return err
@@ -293,7 +293,7 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 		end       int
 		group     int // global group ID (0 = untracked)
 		kind      string
-		qualifier bool // true for the "pkg." part of a qualified reference
+		qualified int // group of the name after "pkg."
 	}
 
 	// Collect qualifier idents: maps qualifier *ast.Ident → group ID of the qualified name.
@@ -338,8 +338,10 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 	// Mark qualifier spans and extend them to include the "." separator.
 	for i := range spans {
 		if gid, ok := qualifierGroup[spans[i].id]; ok {
-			spans[i].qualifier = true
-			spans[i].group = gid
+			spans[i].qualified = gid
+			if spans[i].group == 0 {
+				spans[i].group = gid
+			}
 			if spans[i].end < len(src) && src[spans[i].end] == '.' {
 				spans[i].end++
 			}
@@ -373,11 +375,15 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 			}
 			end := min(sp.end, lineEnd)
 			cls := "ident " + sp.kind
-			if sp.qualifier {
+			if sp.qualified != 0 {
 				cls += " qualifier"
 			}
 			if sp.group > 0 {
-				fmt.Fprintf(&sb, `<span class="%s" data-group="%d" tabindex="0">`, cls, sp.group)
+				fmt.Fprintf(&sb, `<span class="%s" data-group="%d" tabindex="0"`, cls, sp.group)
+				if sp.qualified != 0 {
+					fmt.Fprintf(&sb, ` data-qualified="%d"`, sp.qualified)
+				}
+				sb.WriteByte('>')
 			} else {
 				fmt.Fprintf(&sb, `<span class="%s">`, cls)
 			}
@@ -518,7 +524,7 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 
 	resp := groupResponse{
 		Name: g.Name,
-		Kind: objectKindString(g.Kind),
+		Kind: g.Kind.String(),
 		Pkg:  g.Pkg,
 	}
 
@@ -615,27 +621,4 @@ func relativePath(base, full string) string {
 		return full
 	}
 	return filepath.ToSlash(rel)
-}
-
-func objectKindString(k mast.ObjectKind) string {
-	switch k {
-	case mast.ObjectTypeName:
-		return "type"
-	case mast.ObjectFunc:
-		return "func"
-	case mast.ObjectMethod:
-		return "method"
-	case mast.ObjectField:
-		return "field"
-	case mast.ObjectVar:
-		return "var"
-	case mast.ObjectConst:
-		return "const"
-	case mast.ObjectPackageName:
-		return "package"
-	case mast.ObjectLabel:
-		return "label"
-	default:
-		return "unknown"
-	}
 }
