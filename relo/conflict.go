@@ -295,14 +295,22 @@ func reordersInit(cc *compileCtx, rr *resolvedRelo) bool {
 			if !ok || fd == rr.Decl || fd.Recv != nil || fd.Name.Name != "init" {
 				continue
 			}
+			before := rr.File.Path < file.Path || (rr.File == file && rr.Decl.Pos() < fd.Pos())
 			target := file.Path
 			if other := cc.byDef[definition{cc.ix.Group(fd.Name), file}]; other != nil {
-				if other.TargetName != "init" || other.isCrossPackageMove() || isRemoval(other) || other.TargetFile == rr.TargetFile {
+				if other.TargetName != "init" || other.isCrossPackageMove() || isRemoval(other) {
+					continue
+				}
+				// For the same destination, a whole-file move sorts
+				// before extractions. Otherwise source order wins.
+				if other.TargetFile == rr.TargetFile {
+					if (rr.FromFileMove != nil) != (other.FromFileMove != nil) && before != (rr.FromFileMove != nil) {
+						return true
+					}
 					continue
 				}
 				target = other.TargetFile
 			}
-			before := rr.File.Path < file.Path || (rr.File == file && rr.Decl.Pos() < fd.Pos())
 			if before != (rr.TargetFile < target) {
 				return true
 			}

@@ -796,3 +796,22 @@ func BenchmarkFinalPackageLookups(b *testing.B) {
 		})
 	}
 }
+
+func TestInitOrderingWithWholeFile(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{"a.go": "package p\nfunc init(){}\n", "z.go": "package p\nfunc init(){}\n"})
+	for _, tc := range []struct {
+		whole, part string
+		warn        bool
+	}{{"z.go", "a.go", true}, {"a.go", "z.go", false}} {
+		src := ix.FilesByPath[filepath.Join(dir, tc.part)]
+		to := filepath.Join(dir, "out.go")
+		plan, err := Compile(ix, []Relo{{Ident: findIdentByName(src.Syntax, "init"), MoveTo: to}}, []FileMove{{From: filepath.Join(dir, tc.whole), To: to}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hasWarning(plan, "execution order") != tc.warn {
+			t.Errorf("%s first: %v", tc.whole, plan.Warnings)
+		}
+	}
+}
