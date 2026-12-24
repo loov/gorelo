@@ -1,6 +1,7 @@
 package relo
 
 import (
+	"fmt"
 	"go/ast"
 	"path/filepath"
 	"slices"
@@ -739,5 +740,17 @@ func TestPruneShadowedImport(t *testing.T) {
 		if strings.Contains(got, "\"fmt\"") != used {
 			t.Errorf("used=%v: %s", used, got)
 		}
+	}
+}
+
+func BenchmarkLiteralLines(b *testing.B) {
+	for _, n := range []int{10000, 20000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			src := "package p\nconst X = `" + strings.Repeat("data\n", n) + "`"
+			b.ReportAllocs()
+			for b.Loop() {
+				literalLines(src)
+			}
+		})
 	}
 }

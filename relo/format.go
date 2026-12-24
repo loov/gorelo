@@ -365,7 +365,8 @@ func literalLines(src string) []bool {
 		}
 		// file.Line is 1-based, so index start is the token's second line.
 		start := file.PositionFor(pos, false).Line
-		for l := start; l < start+strings.Count(lit, "\n"); l++ {
+		end := start + strings.Count(lit, "\n")
+		for l := start; l < end; l++ {
 			inside[l] = true
 		}
 	}
