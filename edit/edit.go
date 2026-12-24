@@ -94,7 +94,7 @@ type Primitive interface {
 	Origin() string
 
 	// Frames returns the call frames captured when the primitive was
-	// added to a debug Plan, outermost call first.
+	// added to a debug Plan, innermost call first.
 	// Returns nil for primitives added to a non-debug Plan.
 	Frames() []runtime.Frame
 
@@ -104,10 +104,11 @@ type Primitive interface {
 // Insert places Text at Anchor. Side disambiguates the ordering of two
 // Inserts at the same anchor.
 type Insert struct {
-	Anchor Anchor
-	Text   string
-	Side   Side
-	move   bool // destination of a Move
+	Anchor    Anchor
+	Text      string
+	Side      Side
+	move      bool // destination of a Move
+	bothSides bool // merged moves to an explicit end offset and -1 occupy both sides
 
 	origin  string
 	callers callers

@@ -32,7 +32,7 @@ func (e *ConflictError) Error() string {
 	return msg
 }
 
-// topFrame returns a compact "file:line function" string for the outermost
+// topFrame returns a compact "file:line function" string for the innermost
 // recorded frame of prim, or "" when no frames were captured.
 func topFrame(prim Primitive) string {
 	frames := prim.Frames()
@@ -521,11 +521,12 @@ func mergeMoveInserts(pending []pendingInsert, files map[string][]byte) []Primit
 		// no line yet follows the first item's source.
 		eol := lineEnding(files[ak.path], files[items[0].sourceSpan.Path])
 		out = append(out, Insert{
-			Anchor: Anchor{Path: ak.path, Offset: ak.offset},
-			Text:   convertLineEndings(string(content), eol),
-			Side:   side,
-			move:   true,
-			origin: items[0].origin, callers: items[0].callers,
+			Anchor:    Anchor{Path: ak.path, Offset: ak.offset},
+			Text:      convertLineEndings(string(content), eol),
+			Side:      side,
+			move:      true,
+			bothSides: side == SideAfter && slices.ContainsFunc(items, func(it pendingInsert) bool { return !it.eof }),
+			origin:    items[0].origin, callers: items[0].callers,
 		})
 	}
 	return out
@@ -740,7 +741,7 @@ func (p *Plan) checkPair(a, b Primitive) error {
 	if sa == nil && sb == nil {
 		ia := na.(Insert)
 		ib := nb.(Insert)
-		if ia.Anchor.Offset != ib.Anchor.Offset || ia.Side != ib.Side {
+		if ia.Anchor.Offset != ib.Anchor.Offset || (ia.Side != ib.Side && !ia.bothSides && !ib.bothSides) {
 			return nil
 		}
 		if ia.Text == ib.Text {
@@ -833,9 +834,25 @@ func spanOf(prim Primitive) *Span {
 // dedupePrimitives drops repeated primitives with identical coordinates
 // and payload. Preserves the first occurrence in input order.
 func dedupePrimitives(prims []Primitive) []Primitive {
+	// A merged move to both end anchors already supplies matching
+	// text on either side, regardless of primitive order.
+	var mixed map[Anchor]string
+	for _, prim := range prims {
+		if i, ok := prim.(Insert); ok && i.bothSides {
+			if mixed == nil {
+				mixed = make(map[Anchor]string)
+			}
+			mixed[i.Anchor] = i.Text
+		}
+	}
 	seen := make(map[string]bool, len(prims))
 	out := make([]Primitive, 0, len(prims))
 	for _, prim := range prims {
+		if i, ok := prim.(Insert); ok && !i.bothSides {
+			if text, found := mixed[i.Anchor]; found && text == i.Text {
+				continue
+			}
+		}
 		key := primDedupeKey(prim)
 		if seen[key] {
 			continue

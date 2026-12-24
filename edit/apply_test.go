@@ -896,3 +896,24 @@ func TestApply_DiscardMethodExpressionType(t *testing.T) {
 	p.Replace(Span{"a", 2, 3}, "F", "rename method")
 	checkApply(t, &p, map[string][]byte{"a": []byte("T.M")}, map[string]string{"a": "F"})
 }
+
+func TestApplyMixedEndAnchors(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Move(Span{"a", 0, 1}, Anchor{"b", 3}, MoveOptions{}, "explicit")
+	p.Move(Span{"a", 1, 2}, Anchor{"b", -1}, MoveOptions{}, "append")
+	p.Insert(Anchor{"b", 3}, "!", SideBefore, "before")
+	if _, err := p.Apply(map[string][]byte{"a": []byte("ab"), "b": []byte("xyz")}); err == nil {
+		t.Fatal("append hid a conflict at the explicit offset")
+	}
+}
+
+func TestMixedEndAnchorDuplicates(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Move(Span{"a", 0, 1}, Anchor{"b", 3}, MoveOptions{}, "explicit")
+	p.Move(Span{"a", 1, 2}, Anchor{"b", -1}, MoveOptions{}, "append")
+	p.Insert(Anchor{"b", 3}, "ab", SideBefore, "before")
+	p.Insert(Anchor{"b", 3}, "ab", SideAfter, "after")
+	checkApply(t, &p, map[string][]byte{"a": []byte("ab"), "b": []byte("xyz")}, map[string]string{"a": "", "b": "xyzab"})
+}
