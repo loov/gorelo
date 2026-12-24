@@ -145,7 +145,7 @@ func resolveInfo(ix *Index, info *types.Info, astFiles []*ast.File, fileMap map[
 		}
 
 		typeName := embeddedTypeName(v.Type())
-		if typeName == nil {
+		if typeName == nil || shouldSkip(typeName) {
 			continue
 		}
 
@@ -277,7 +277,7 @@ func objectKeyFor(obj types.Object, fields *fieldOwnerCache) objectKey {
 		}
 		// Go allows multiple init() functions per package/file.
 		// Distinguish them by position.
-		if o.Name() == "init" {
+		if o.Name() == "init" && key.Receiver == "" {
 			key.Scope = posScope(o.Pos())
 		}
 	case *types.Var:

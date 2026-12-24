@@ -238,6 +238,23 @@ func TestExternalTestsDoNotMergeWithSibling(t *testing.T) {
 		t.Error("external test import missed the sibling package")
 	}
 }
+
+func TestUniverseEmbedding(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{"a.go": "package m\ntype T struct{error}\n"})
+	if g := ix.Group(identsIn(t, ix, "a.go", "error")[0]); g != nil {
+		t.Errorf("embedded predeclared error has group %v", g)
+	}
+}
+
+func TestInitMethodVariants(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{"a.go": "package m\ntype T struct{}\n", "t_linux.go": "package m\nfunc (T) init(){}\n", "t_windows.go": "package m\nfunc (T) init(){}\n"})
+	if defs := ix.FindFieldDefs("T", "init", ""); len(defs) != 1 {
+		t.Errorf("got %d init method groups, want one", len(defs))
+	}
+}
+
 func TestAnonymousAliasOwner(t *testing.T) {
 	t.Parallel()
 	ix := loadModule(t, map[string]string{
