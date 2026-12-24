@@ -422,3 +422,17 @@ func TestPruneDuplicateImports(t *testing.T) {
 		}
 	}
 }
+
+func TestLinknameFinalLocation(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"directives.go": "package p\nimport _ \"unsafe\"\n//go:linkname F other.F\n",
+		"a.go":          "package p\ntype T struct{}\nfunc F(t T) {}\n",
+	})
+	id := findIdentByName(ix.FilesByPath[filepath.Join(dir, "a.go")].Syntax, "F")
+	for _, rule := range []Relo{{Ident: id, Remove: true}, {Ident: id, MethodOf: "T"}, {Ident: id, MoveTo: filepath.Join(dir, "other", "b.go")}} {
+		if _, err := Compile(ix, []Relo{rule}, nil, &Options{NoVerify: true}); !errContains(err, "//go:linkname") {
+			t.Errorf("rule %+v: want linkname diagnostic, got %v", rule, err)
+		}
+	}
+}

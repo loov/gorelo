@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/loov/gorelo/internal/buildtags"
 	"github.com/loov/gorelo/mast"
 )
 
@@ -70,18 +71,30 @@ func warnNontransferableImports(cc *compileCtx) error {
 	var pairs []filePair
 	first := make(map[filePair]*resolvedRelo)
 	needs := make(map[filePair]map[string]bool)
-	links := make(map[*mast.Package]map[string]string)
+	links := make(map[*mast.Package]map[string][]linkname)
 	for _, rr := range resolved {
-		if rr.File == nil || isRemoval(rr) {
+		if rr.File == nil {
 			continue
 		}
-		if pkg := rr.File.Pkg; pkg != nil && rr.TargetName != rr.Group.Name && (rr.Group.Kind == mast.ObjectFunc || rr.Group.Kind == mast.ObjectVar) {
+		if pkg := rr.File.Pkg; pkg != nil && (rr.Group.Kind == mast.ObjectFunc || rr.Group.Kind == mast.ObjectVar) {
 			if links[pkg] == nil {
 				links[pkg] = linknameFiles(pkg)
 			}
-			if file := links[pkg][rr.Group.Name]; file != "" {
-				return fmt.Errorf("cannot rename %q: referenced by //go:linkname in %s", rr.Group.Name, file)
+			for _, link := range links[pkg][rr.Group.Name] {
+				if !buildtags.Overlap(link.file.BuildTag, rr.File.BuildTag) {
+					continue
+				}
+				target := cc.linknameTarget(link)
+				if filepath.Base(target) == removedFile {
+					continue
+				}
+				if isRemoval(rr) || rr.TargetName != rr.Group.Name || rr.Relo.MethodOf != "" || filepath.Dir(target) != rr.TargetDir {
+					return fmt.Errorf("cannot change %q: referenced by //go:linkname in %s", rr.Group.Name, link.file.Path)
+				}
 			}
+		}
+		if isRemoval(rr) {
+			continue
 		}
 		if !rr.isCrossFileMove() {
 			continue
@@ -131,10 +144,34 @@ func warnNontransferableImports(cc *compileCtx) error {
 	return nil
 }
 
+type linkname struct {
+	file *mast.File
+	pos  token.Pos
+}
+
+// A directive follows the span containing it, which need not be
+// the declaration it names.
+func (cc *compileCtx) linknameTarget(link linkname) string {
+	for _, move := range cc.fmInfos {
+		if move.srcFile == link.file {
+			return move.move.To
+		}
+	}
+	off := cc.ix.Fset.Position(link.pos).Offset
+	for _, r := range cc.resolved {
+		if r.File == link.file && r.isCrossFileMove() {
+			if s := cc.spans[r]; s != nil && s.Start <= off && off < s.End {
+				return r.TargetFile
+			}
+		}
+	}
+	return link.file.Path
+}
+
 // A //go:linkname directive can live apart from the declaration.
 // Index local names once per package even when many names change.
-func linknameFiles(pkg *mast.Package) map[string]string {
-	files := make(map[string]string)
+func linknameFiles(pkg *mast.Package) map[string][]linkname {
+	files := make(map[string][]linkname)
 	for _, f := range pkg.Files {
 		for _, group := range f.Syntax.Comments {
 			for _, comment := range group.List {
@@ -143,7 +180,7 @@ func linknameFiles(pkg *mast.Package) map[string]string {
 					continue
 				}
 				if fields := strings.Fields(rest); len(fields) > 0 {
-					files[fields[0]] = f.Path
+					files[fields[0]] = append(files[fields[0]], linkname{f, comment.Pos()})
 				}
 			}
 		}
