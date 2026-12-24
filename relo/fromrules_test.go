@@ -111,3 +111,19 @@ func TestFromRules_AmbiguousSuggestions(t *testing.T) {
 		}
 	}
 }
+
+func TestFromRulesExactDirectory(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadFromRulesIndex(t, map[string]string{
+		"go.mod":     "module example.com/m\n\ngo 1.27\n",
+		"pkg/a.go":   "package p\ntype T int\n",
+		"pkg.T/a.go": "package q\nfunc M() {}\n",
+	})
+	f, err := rules.Parse("test", []byte("./pkg:T.M=-"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := relo.FromRules(ix, f.Rules, dir); err == nil {
+		t.Fatal("missing method resolved to function in pkg.T")
+	}
+}

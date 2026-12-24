@@ -143,11 +143,11 @@ func TestParseSourceAndDirectiveEdges(t *testing.T) {
 	}{
 		{"C:/x/a.go:Name -> y.go", &File{Rules: []Rule{{
 			Dest:  "y.go",
-			Items: []Item{{Source: "C:/x/a.go", Name: "Name"}},
+			Items: []Item{{Source: "C:/x/a.go", SourceExact: true, Name: "Name"}},
 		}}}},
 		{"y.go <- ./yaml.v3:Node", &File{Rules: []Rule{{
 			Dest:  "y.go",
-			Items: []Item{{Source: "./yaml.v3", Name: "Node"}},
+			Items: []Item{{Source: "./yaml.v3", SourceExact: true, Name: "Node"}},
 		}}}},
 		{"y.go <- ./.Node ../.Kind", &File{Rules: []Rule{{
 			Dest:  "y.go",

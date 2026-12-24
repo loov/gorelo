@@ -19,7 +19,7 @@ func TestParseItemDotted(t *testing.T) {
 		{"Server.Start=!", Item{Name: "Server", Field: "Start", Detach: true}},
 		{"Server.Start=!start", Item{Name: "Server", Field: "Start", Detach: true, FieldRename: "start"}},
 		{"start=Server.Start", Item{Name: "start", MethodOf: "Server", Rename: "Start"}},
-		{"server.go:Server.opts", Item{Source: "server.go", Name: "Server", Field: "opts"}},
+		{"server.go:Server.opts", Item{Source: "server.go", SourceExact: true, Name: "Server", Field: "opts"}},
 		{"./util.Server", Item{Source: "./util", Name: "Server"}},
 		{"./util.Server.opts=Opts", Item{Source: "./util", Name: "Server", Field: "opts", FieldRename: "Opts"}},
 		{"./util.Server.Limits.min", Item{Source: "./util", Name: "Server", Field: "Limits.min"}},
@@ -37,7 +37,7 @@ func TestParseItemDotted(t *testing.T) {
 		{"./util.Helper=-", Item{Source: "./util", Name: "Helper", Remove: true}},
 		// A ":" after "=" is part of the rename, not a source.
 		{"Foo=a:b", Item{Name: "Foo", Rename: "a:b"}},
-		{"a.go:Foo=Bar", Item{Source: "a.go", Name: "Foo", Rename: "Bar"}},
+		{"a.go:Foo=Bar", Item{Source: "a.go", SourceExact: true, Name: "Foo", Rename: "Bar"}},
 	}
 	for _, tt := range tests {
 		got, err := ParseItem(tt.tok)

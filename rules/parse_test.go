@@ -177,7 +177,7 @@ func TestParseSourceFile(t *testing.T) {
 	want := &File{Rules: []Rule{{
 		Dest: "server/core_linux.go",
 		Items: []Item{
-			{Source: "server_linux.go", Name: "File"},
+			{Source: "server_linux.go", SourceExact: true, Name: "File"},
 		},
 	}}}
 	if diff := cmp.Diff(want, file); diff != "" {
@@ -196,7 +196,7 @@ func TestParseSourceFilePath(t *testing.T) {
 	want := &File{Rules: []Rule{{
 		Dest: "server/core_linux.go",
 		Items: []Item{
-			{Source: "./util/file_linux.go", Name: "File"},
+			{Source: "./util/file_linux.go", SourceExact: true, Name: "File"},
 		},
 	}}}
 	if diff := cmp.Diff(want, file); diff != "" {
@@ -697,7 +697,7 @@ func TestParseSourceWithRename(t *testing.T) {
 	want := &File{Rules: []Rule{{
 		Dest: "server.go",
 		Items: []Item{
-			{Source: "file.go", Name: "Server", Rename: "Core"},
+			{Source: "file.go", SourceExact: true, Name: "Server", Rename: "Core"},
 		},
 	}}}
 	if diff := cmp.Diff(want, file); diff != "" {
