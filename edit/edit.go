@@ -54,16 +54,16 @@ func (s Side) String() string {
 // destination.
 type MoveOptions struct {
 	// GroupKeyword groups consecutive Moves into the same destination
-	// anchor that share this value. The grouping itself (sort by source
-	// span, segment by keyword) is positional and language-agnostic;
+	// anchor that share this value. The grouping itself (sort by Order then
+	// source span, segment by keyword) is positional and language-agnostic;
 	// how each group renders is controlled by GroupRender (or the
 	// built-in fallback when GroupRender is nil).
 	GroupKeyword string
 
 	// GroupRender, when set on at least one Move in a same-anchor +
 	// same-GroupKeyword run, formats the group: it receives each item's
-	// realized content in source-span order and returns the bytes the
-	// group contributes at the destination. Use this to customize block
+	// realized content sorted by Order then source span and returns the
+	// bytes the group contributes at the destination. Use this to customize block
 	// wrapping (e.g., Go's `keyword (\n…)\n` with tab-indented items
 	// and an inline single-item form). When nil, the built-in fallback
 	// emits `keyword (\n…)\n` with no per-line indentation.
@@ -81,7 +81,7 @@ type MoveOptions struct {
 }
 
 // GroupRenderer formats a same-anchor + same-GroupKeyword run of Move
-// items at the destination. Items are passed in source-span order;
+// items at the destination. Items are sorted by Order then source span;
 // the returned bytes are inserted at the destination as one chunk.
 type GroupRenderer func(items [][]byte) []byte
 

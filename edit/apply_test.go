@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -24,6 +25,9 @@ func checkApply(t *testing.T, p *Plan, files map[string][]byte, want map[string]
 			t.Fatalf("%s: Apply error: %v", label, err)
 		}
 		for path, w := range want {
+			if _, ok := got[path]; !ok {
+				t.Fatalf("%s: missing file %q", label, path)
+			}
 			if string(got[path]) != w {
 				t.Fatalf("%s file %q:\n  got  %q\n  want %q", label, path, got[path], w)
 			}
@@ -924,4 +928,20 @@ func TestMixedEndAnchorDuplicates(t *testing.T) {
 	p.Insert(Anchor{"b", 3}, "ab", SideBefore, "before")
 	p.Insert(Anchor{"b", 3}, "ab", SideAfter, "after")
 	checkApply(t, &p, map[string][]byte{"a": []byte("ab"), "b": []byte("xyz")}, map[string]string{"a": "", "b": "xyzab"})
+}
+
+func TestApplyEmptyExistingFile(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Delete(Span{"a", 0, 1}, "empty")
+	checkApply(t, &p, map[string][]byte{"a": []byte("a")}, map[string]string{"a": ""})
+}
+
+func TestGroupRendererOrder(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	for i, order := range []int{1, 0, 0} {
+		p.Move(Span{"a", i, i + 1}, Anchor{"b", -1}, MoveOptions{Order: order, GroupKeyword: "group", GroupRender: func(items [][]byte) []byte { return bytes.Join(items, []byte("-")) }}, "item")
+	}
+	checkApply(t, &p, map[string][]byte{"a": []byte("abc")}, map[string]string{"a": "", "b": "b-c-a"})
 }
