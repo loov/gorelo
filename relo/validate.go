@@ -172,3 +172,19 @@ func checkMoveIntoMovedFile(resolved []*resolvedRelo, fmInfos []*fileMoveInfo) e
 	}
 	return nil
 }
+
+// A shared token can refer to a builtin in one build and to a user
+// declaration in another. No single rename preserves both meanings.
+func checkMixedBuiltinUses(cc *compileCtx) error {
+	for _, rr := range cc.resolved {
+		if rr.Group.Name == rr.TargetName && !rr.isCrossPackageMove() && rr.Relo.MethodOf == "" {
+			continue
+		}
+		for _, id := range rr.Group.Idents {
+			if cc.ix.MixedUniverseUse(id.Ident) {
+				return fmt.Errorf("cannot rewrite %q at %v: refers to a predeclared identifier in another build", rr.Group.Name, cc.ix.Fset.Position(id.Ident.Pos()))
+			}
+		}
+	}
+	return nil
+}

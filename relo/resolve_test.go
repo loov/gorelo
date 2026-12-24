@@ -891,6 +891,22 @@ func TestMainWarningUsesFinalPackage(t *testing.T) {
 	}
 }
 
+func TestMixedBuiltinRename(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"a_windows.go", "a_test.go"} {
+		ix, dir := loadVerifyModule(t, map[string]string{
+			"go.mod":  "module example.com/m\n\ngo 1.27\n",
+			"base.go": "package a\nvar _=min(1,2)\n",
+			path:      "package a\nfunc min(a,b int)int{return a}\n",
+		})
+		f := ix.FilesByPath[filepath.Join(dir, path)]
+		_, err := Compile(ix, []Relo{{Ident: findIdentByName(f.Syntax, "min"), Rename: "least"}}, nil, &Options{NoVerify: true})
+		if !errContains(err, "predeclared") {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
 func TestRemoveReceiverVariants(t *testing.T) {
 	t.Parallel()
 	ix, dir := loadVerifyModule(t, map[string]string{

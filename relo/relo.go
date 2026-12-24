@@ -165,6 +165,9 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	cc.resolved = resolved
 
 	// Post-resolution validators (see validate.go).
+	if err := checkMixedBuiltinUses(cc); err != nil {
+		return nil, err
+	}
 	if err := checkUnexportedCrossPkg(cc); err != nil {
 		return nil, err
 	}
