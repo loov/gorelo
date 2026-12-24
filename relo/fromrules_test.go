@@ -171,6 +171,13 @@ func TestFromRules_RelativeBase(t *testing.T) {
 		"q/p/a.go": "package p\nfunc F(){}\n",
 	})
 	t.Chdir(dir)
+	f, err := rules.Parse("test", []byte("./p.F -> p/a.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := relo.FromRules(ix, f.Rules, "."); err == nil || !strings.Contains(err.Error(), "already in") {
+		t.Errorf("same file: %v", err)
+	}
 	for _, rule := range []string{"./p.F -> b.go", "./p/a.go:F -> b.go"} {
 		f, err := rules.Parse("test", []byte(rule))
 		if err != nil {
@@ -184,5 +191,62 @@ func TestFromRules_RelativeBase(t *testing.T) {
 		if len(rs) != 1 || rs[0].MoveTo != "b.go" || ix.Fset.Position(rs[0].Ident.Pos()).Filename != filepath.Join(dir, "p", "a.go") {
 			t.Errorf("%s: %v", rule, rs)
 		}
+	}
+}
+
+func TestFromRulesRootAndInitSuggestions(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadFromRulesIndex(t, map[string]string{
+		"go.mod":   "module m\n\ngo 1.21\n",
+		"a.go":     "package p\nfunc F(){}\nfunc init(){}\n",
+		"b.go":     "package p\nfunc init(){}\n",
+		"sub/c.go": "package sub\nfunc F(){}\n",
+	})
+	for rule, want := range map[string][]string{"F=G": {"m:F", "./sub.F"}, "init=Setup": {"./a.go:init", "./b.go:init"}} {
+		rf, err := rules.Parse("test", []byte(rule))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = relo.FromRules(ix, rf.Rules, dir)
+		for _, suggestion := range want {
+			if err == nil || !strings.Contains(err.Error(), suggestion+" ") {
+				t.Errorf("%s missing from %v", suggestion, err)
+			}
+			f, err := rules.Parse("test", []byte(suggestion+"=New"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := relo.FromRules(ix, f.Rules, dir); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+}
+
+func TestFromRulesAmbiguousLocalOrPackage(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadFromRulesIndex(t, map[string]string{
+		"go.mod":   "module m\n\ngo 1.21\n",
+		"p/a.go":   "package p\nfunc F(){ { x:=1;_=x };{ x:=2;_=x } }\n",
+		"p.F/b.go": "package q\nvar x int\n",
+	})
+	f, err := rules.Parse("test", []byte("./p.F.x=Y"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := relo.FromRules(ix, f.Rules, dir); err == nil || !strings.Contains(err.Error(), "ambiguous package") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFromRulesSameFileInit(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadFromRulesIndex(t, map[string]string{"go.mod": "module m\n\ngo 1.21\n", "a.go": "package p\nfunc init(){}\nfunc init(){}\n"})
+	f, err := rules.Parse("test", []byte("init=Setup"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := relo.FromRules(ix, f.Rules, dir); err == nil || !strings.Contains(err.Error(), "cannot be distinguished") {
+		t.Fatalf("got %v", err)
 	}
 }

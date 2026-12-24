@@ -50,7 +50,7 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				r.Detach = true
 
 			case item.MethodOf != "":
-				// @attach Server: Start — find function Start.
+				// Start=Server.Start — find function Start.
 				if item.Field != "" {
 					return nil, nil, fmt.Errorf("cannot attach %s.%s: only a function can become a method", item.Name, item.Field)
 				}
@@ -150,7 +150,12 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 
 // sameFile reports whether paths a and b name the same file.
 func sameFile(a, b string) bool {
-	return a == b || realPath(a) == realPath(b)
+	if a == b {
+		return true
+	}
+	aa, errA := filepath.Abs(a)
+	bb, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && realPath(aa) == realPath(bb)
 }
 
 // ResolveSource rewrites a user-supplied source qualifier into a form the
@@ -231,6 +236,8 @@ func ambiguousError(item rules.Item, defs []mast.Def, dir string) error {
 		name += "." + item.Field
 	}
 	fmt.Fprintf(&b, "%q is ambiguous; it matches:", name)
+	seen := make(map[string]bool)
+	duplicate := false
 	for _, d := range defs {
 		// A method found by its bare name is qualified by its type.
 		qualified := item.Name
@@ -241,15 +248,35 @@ func ambiguousError(item rules.Item, defs []mast.Def, dir string) error {
 			qualified += "." + item.Field
 		}
 		if !samePkg {
-			qualified = packageSpec(d.File, dir) + "." + qualified
+			source := packageSpec(d.File, dir)
+			sep := "."
+			if !strings.Contains(source, "/") {
+				sep = ":"
+			}
+			qualified = source + sep + qualified
 		}
 		pos := d.File.Path
 		if rel, err := filepath.Rel(dir, pos); err == nil && !strings.HasPrefix(rel, "..") {
 			pos = filepath.ToSlash(rel)
 		}
+		if item.Name == "init" && d.Recv == "" {
+			file := filepath.ToSlash(pos)
+			if !filepath.IsAbs(pos) {
+				file = "./" + file
+			}
+			qualified = file + ":init"
+		}
+		if seen[qualified] {
+			duplicate = true
+		}
+		seen[qualified] = true
 		fmt.Fprintf(&b, "\n\t%s (in %s)", qualified, pos)
 	}
-	b.WriteString("\nwrite one of these forms to pick one")
+	if duplicate {
+		b.WriteString("\nidentical forms cannot be distinguished by a rule")
+	} else {
+		b.WriteString("\nwrite one of these forms to pick one")
+	}
 	return errors.New(b.String())
 }
 
@@ -324,8 +351,9 @@ func definesItem(ix *mast.Index, it rules.Item, source string) bool {
 		if ix.FindFieldDef(it.Name, it.Field, source) != nil {
 			return true
 		}
-		locals, _ := findLocalDefs(ix, it, source)
-		return len(locals) > 0
+		// An ambiguous local still competes with a dotted package path.
+		locals, err := findLocalDefs(ix, it, source)
+		return err != nil || len(locals) > 0
 	}
 	return it.Field == "" && ix.FindDef(it.Name, source) != nil
 }
