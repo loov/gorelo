@@ -28,7 +28,7 @@ import (
 // *resolvedRelo, or *compileCtx.
 
 // checkUnexportedCrossPkg rejects cross-package moves of unexported
-// declarations that have references outside the move set. A reference
+// declarations with references outside the target package. A reference
 // inside a declaration that moves to the same destination directory,
 // including the moved declaration itself, travels along with the def
 // and does not count as external. Whole-file moves expand into such
@@ -37,7 +37,8 @@ import (
 // Post-resolution because the decision depends on the full resolved
 // set: a per-relo check cannot see which other declarations are
 // riding along to the same directory.
-func checkUnexportedCrossPkg(resolved []*resolvedRelo) error {
+func checkUnexportedCrossPkg(cc *compileCtx) error {
+	resolved := cc.resolved
 	byDef := relosByDefIdent(resolved)
 	for _, rr := range resolved {
 		// Synthesized relos (auto-added methods for a moving type)
@@ -58,9 +59,7 @@ func checkUnexportedCrossPkg(resolved []*resolvedRelo) error {
 			if id.Kind != mast.IdentUse || id.File == nil {
 				continue
 			}
-			// Code that stays behind is in another package than the
-			// destination, so only code moving there can use the name.
-			if dir, moves := useFinalDir(byDef, id); moves && (dir == "" || dir == rr.TargetDir) {
+			if cc.useInTarget(byDef, id, rr) {
 				continue
 			}
 			return fmt.Errorf("unexported name %q cannot be moved cross-package without a rename to an exported name", rr.Group.Name)
@@ -74,44 +73,40 @@ func checkUnexportedCrossPkg(resolved []*resolvedRelo) error {
 // it. A method is reached through its receiver from anywhere; the
 // function it becomes, or the method a function becomes, is not when
 // its name is unexported.
-func checkUnexportedDetach(resolved []*resolvedRelo, ix *mast.Index) error {
-	byDef := relosByDefIdent(resolved)
-	var pkgByDir map[string]*mast.Package
-	for _, rr := range resolved {
+func checkUnexportedDetach(cc *compileCtx) error {
+	byDef := relosByDefIdent(cc.resolved)
+	for _, rr := range cc.resolved {
 		if (!rr.Relo.Detach && rr.Relo.MethodOf == "") || token.IsExported(rr.TargetName) {
 			continue
 		}
-		dir := rr.TargetDir
+
 		for _, id := range rr.Group.Idents {
 			if id.Kind != mast.IdentUse || id.File == nil || id.File.Pkg == nil {
 				continue
 			}
-			useDir, moves := useFinalDir(byDef, id)
-			if moves && useDir == "" {
+			if cc.useInTarget(byDef, id, rr) {
 				continue
-			}
-			if useDir == dir {
-				if moves {
-					continue
-				}
-				if pkgByDir == nil {
-					pkgByDir = buildPkgByDir(ix)
-				}
-				// An external test or ignored file shares the directory
-				// but not the package.
-				if pkg := pkgByDir[dir]; pkg != nil && pkg.Name == id.File.Syntax.Name.Name {
-					continue
-				}
 			}
 			verb := "detach"
 			if !rr.Relo.Detach {
 				verb = "attach"
 			}
 			return fmt.Errorf("cannot %s %q as unexported %q: it is used from another package at %v",
-				verb, rr.Group.Name, rr.TargetName, ix.Fset.Position(id.Ident.Pos()))
+				verb, rr.Group.Name, rr.TargetName, cc.ix.Fset.Position(id.Ident.Pos()))
 		}
 	}
 	return nil
+}
+
+// useInTarget reports whether a use disappears or ends up in the
+// declaration's package. External tests share a directory but not a package.
+func (cc *compileCtx) useInTarget(byDef map[*ast.Ident]*resolvedRelo, id *mast.Ident, rr *resolvedRelo) bool {
+	for _, def := range enclosingDefIdents(id.File.Syntax, id.Ident.Pos()) {
+		if owner := byDef[def]; owner != nil {
+			return isRemoval(owner) || owner.TargetDir == rr.TargetDir && cc.targetPkgName(owner) == cc.targetPkgName(rr)
+		}
+	}
+	return filepath.Dir(id.File.Path) == rr.TargetDir && id.File.Syntax.Name.Name == cc.targetPkgName(rr)
 }
 
 // relosByDefIdent indexes resolved relos by the ident of the definition

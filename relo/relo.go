@@ -165,10 +165,10 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	cc.resolved = resolved
 
 	// Post-resolution validators (see validate.go).
-	if err := checkUnexportedCrossPkg(cc.resolved); err != nil {
+	if err := checkUnexportedCrossPkg(cc); err != nil {
 		return nil, err
 	}
-	if err := checkUnexportedDetach(cc.resolved, ix); err != nil {
+	if err := checkUnexportedDetach(cc); err != nil {
 		return nil, err
 	}
 	if err := checkMoveIntoMovedFile(cc.resolved, cc.fmInfos); err != nil {

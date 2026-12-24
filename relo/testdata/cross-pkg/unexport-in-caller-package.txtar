@@ -1,0 +1,32 @@
+# The caller already lives in the destination package.
+
+Other=other -> b/local.go
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a/a.go --
+package a
+
+func Other() {}
+
+func Keep() {}
+-- input/b/b.go --
+package b
+
+import "example.com/m/a"
+
+func Call() { a.Other() }
+-- golden/a/a.go --
+package a
+
+func Keep() {}
+-- golden/b/b.go --
+package b
+
+func Call() { other() }
+-- golden/b/local.go --
+package b
+
+func other() {}
