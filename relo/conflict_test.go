@@ -635,3 +635,18 @@ func Count(t T) int { return len(t) }
 		t.Fatalf("detach len: got %v, want builtin collision", err)
 	}
 }
+
+func TestFinalNameInExternalTestPackage(t *testing.T) {
+	t.Parallel()
+	ix := loadTestIndex(t, map[string]string{
+		"p.go":      "package p\nfunc A() {}\n",
+		"p_test.go": "package p_test\nfunc B() {}\n",
+	})
+	_, err := Compile(ix, []Relo{
+		{Ident: findDefIdentInIndex(ix, "A"), Rename: "C"},
+		{Ident: findDefIdentInIndex(ix, "B"), Rename: "C"},
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

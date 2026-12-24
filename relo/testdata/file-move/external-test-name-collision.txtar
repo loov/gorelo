@@ -1,0 +1,26 @@
+a/helper_test.go -> b/helper_test.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a/a.go --
+package a
+-- input/a/helper_test.go --
+package a_test
+
+func Helper() {}
+-- input/b/b.go --
+package b
+
+func Helper() {}
+-- golden/a/a.go --
+package a
+-- golden/b/b.go --
+package b
+
+func Helper() {}
+-- golden/b/helper_test.go --
+package b_test
+
+func Helper() {}

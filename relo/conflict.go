@@ -86,6 +86,7 @@ func detectConflicts(cc *compileCtx) error {
 	// Check naming conflicts in target packages: every name placed into
 	// a directory must be free there once the whole plan has run.
 	type targetEntry struct {
+		pkgName  string
 		name     string
 		buildTag string
 		rr       *resolvedRelo
@@ -100,6 +101,7 @@ func detectConflicts(cc *compileCtx) error {
 			tag = rr.File.BuildTag
 		}
 		byTargetDir[rr.TargetDir] = append(byTargetDir[rr.TargetDir], targetEntry{
+			pkgName:  cc.targetPkgName(rr),
 			name:     rr.TargetName,
 			buildTag: tag,
 			rr:       rr,
@@ -107,12 +109,12 @@ func detectConflicts(cc *compileCtx) error {
 	}
 
 	// Check for inter-relo collisions: two different relos with the same
-	// TargetName going to the same directory.
+	// TargetName going to the same package.
 	for _, dir := range sortedKeys(byTargetDir) {
 		entries := byTargetDir[dir]
 		for i := range entries {
 			for j := i + 1; j < len(entries); j++ {
-				if entries[i].name != entries[j].name {
+				if entries[i].name != entries[j].name || entries[i].pkgName != entries[j].pkgName {
 					continue
 				}
 				if entries[i].rr.Group == entries[j].rr.Group {
@@ -132,7 +134,7 @@ func detectConflicts(cc *compileCtx) error {
 	finalDecls := make(map[[2]string]map[string][]finalDecl)
 	for _, dir := range sortedKeys(byTargetDir) {
 		for _, entry := range byTargetDir[dir] {
-			pkgName := cc.targetPkgName(entry.rr)
+			pkgName := entry.pkgName
 			if pkgName == "" {
 				continue
 			}
@@ -1157,9 +1159,10 @@ func checkFileScopeClashes(cc *compileCtx) error {
 			start, end token.Pos
 		}
 		var regions []region
+		pkgName := cc.targetPkgName(rr)
 		for _, path := range sortedKeys(ix.FilesByPath) {
 			f := ix.FilesByPath[path]
-			if filepath.Dir(path) != rr.TargetDir || cc.otherPackage(f.Syntax.Name.Name, rr.TargetDir) {
+			if filepath.Dir(path) != rr.TargetDir || f.Syntax.Name.Name != pkgName {
 				continue
 			}
 			for _, imp := range f.Syntax.Imports {

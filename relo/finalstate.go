@@ -67,6 +67,9 @@ type finalDecl struct {
 // targetPkgName returns the package clause of the file rr moves into,
 // or "" when its directory has no package yet.
 func (cc *compileCtx) targetPkgName(rr *resolvedRelo) string {
+	if rr.FromFileMove != nil {
+		return fileMovePackageName(cc, rr.TargetDir, rr.File)
+	}
 	if f := cc.ix.FilesByPath[rr.TargetFile]; f != nil {
 		return f.Syntax.Name.Name
 	}
