@@ -92,7 +92,14 @@ func (c *cmdCoverage) Execute(ctx context.Context) error {
 			ms = append(ms, m)
 		}
 		sort.Slice(ms, func(i, j int) bool { return ms[i].Name < ms[j].Name })
-		hits = append(hits, entryHit{grp: e, label: cg.label(e), loc: groupLoc(ix, absDir, e), methods: ms})
+		first := e.decls[0]
+		label := first.Name.Name
+		if first.Recv != nil {
+			label = mast.ReceiverTypeName(first.Recv) + "." + label
+		}
+		pos := physicalLocation(ix, absDir, first.Name)
+		loc := coverageLoc{File: pos.File, Line: pos.Line}
+		hits = append(hits, entryHit{grp: e.group, label: label, loc: loc, methods: ms})
 	}
 
 	// Entries from several packages can share a label.
@@ -204,16 +211,6 @@ type coverageLoc struct {
 	Name string `json:"name"`
 	File string `json:"file,omitempty"`
 	Line int    `json:"line,omitempty"`
-}
-
-func groupLoc(ix *mast.Index, absDir string, grp *mast.Group) coverageLoc {
-	loc := coverageLoc{Name: grp.Name}
-	def := grp.DefIdent()
-	if def != nil && def.File != nil {
-		pos := physicalLocation(ix, absDir, def.Ident)
-		loc.File, loc.Line = pos.File, pos.Line
-	}
-	return loc
 }
 
 func printCoverageByEntry(w io.Writer, r coverageResult) {
@@ -373,13 +370,19 @@ func resolveTargetMethods(ix *mast.Index, absDir, arg string) (*mast.Group, []*m
 	return grp, matched, item.Field, nil
 }
 
+type entryPoint struct {
+	group *mast.Group
+	decls []*ast.FuncDecl // only the variants selected by the entry specifiers
+}
+
 // collectEntries enumerates package-scope FuncDecls (functions and methods)
 // whose name and source match each user-supplied specifier, or, for
 // Type.Method, the methods of Type with that name. The source, name and
 // method parts may contain '*' and '?' globs.
-func collectEntries(ix *mast.Index, absDir string, args []string) ([]*mast.Group, error) {
-	seen := make(map[*mast.Group]bool)
-	var entries []*mast.Group
+func collectEntries(ix *mast.Index, absDir string, args []string) ([]*entryPoint, error) {
+	byGroup := make(map[*mast.Group]*entryPoint)
+	seen := make(map[*ast.FuncDecl]bool)
+	var entries []*entryPoint
 	for _, arg := range args {
 		item, err := rules.ParseItem(arg)
 		if err != nil {
@@ -423,11 +426,17 @@ func collectEntries(ix *mast.Index, absDir string, args []string) ([]*mast.Group
 						continue
 					}
 					g := ix.Group(fd.Name)
-					if g == nil || seen[g] {
+					if g == nil || seen[fd] {
 						continue
 					}
-					seen[g] = true
-					entries = append(entries, g)
+					seen[fd] = true
+					e := byGroup[g]
+					if e == nil {
+						e = &entryPoint{group: g}
+						byGroup[g] = e
+						entries = append(entries, e)
+					}
+					e.decls = append(e.decls, fd)
 				}
 			}
 		}
@@ -550,21 +559,22 @@ func collectTypeMethods(ix *mast.Index, typeGrp *mast.Group) []*mast.Group {
 // many entries share the AST inspection of the functions they pass.
 type callGraph struct {
 	ix    *mast.Index
-	funcs map[*ast.Ident]*ast.FuncDecl // declaration by its name ident
-	refs  map[*mast.Group][]*mast.Group
+	funcs map[*mast.Group][]*ast.FuncDecl
+	refs  map[*ast.FuncDecl][]*mast.Group
 }
 
 func newCallGraph(ix *mast.Index) *callGraph {
 	cg := &callGraph{
 		ix:    ix,
-		funcs: make(map[*ast.Ident]*ast.FuncDecl),
-		refs:  make(map[*mast.Group][]*mast.Group),
+		funcs: make(map[*mast.Group][]*ast.FuncDecl),
+		refs:  make(map[*ast.FuncDecl][]*mast.Group),
 	}
 	for _, pkg := range ix.Pkgs {
 		for _, file := range pkg.Files {
 			for _, decl := range file.Syntax.Decls {
 				if fd, ok := decl.(*ast.FuncDecl); ok {
-					cg.funcs[fd.Name] = fd
+					g := ix.Group(fd.Name)
+					cg.funcs[g] = append(cg.funcs[g], fd)
 				}
 			}
 		}
@@ -572,57 +582,36 @@ func newCallGraph(ix *mast.Index) *callGraph {
 	return cg
 }
 
-// refsOf returns the funcs and methods referenced from every
-// build-tag variant of the function g.
-func (cg *callGraph) refsOf(g *mast.Group) []*mast.Group {
-	if refs, ok := cg.refs[g]; ok {
+func (cg *callGraph) refsOf(fd *ast.FuncDecl) []*mast.Group {
+	if refs, ok := cg.refs[fd]; ok {
 		return refs
 	}
-	refs := []*mast.Group{}
+	var refs []*mast.Group
 	seen := make(map[*mast.Group]bool)
-	for _, id := range g.Idents {
-		fd := cg.funcs[id.Ident]
-		if id.Kind != mast.IdentDef || fd == nil {
-			continue
-		}
-		ast.Inspect(fd, func(n ast.Node) bool {
-			ident, ok := n.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			// Targets are methods and only funcs and methods are walked,
-			// so other references do not matter.
-			ref := cg.ix.Group(ident)
-			if ref != nil && (ref.Kind == mast.ObjectFunc || ref.Kind == mast.ObjectMethod) && !seen[ref] {
-				seen[ref] = true
-				refs = append(refs, ref)
-			}
+	ast.Inspect(fd, func(n ast.Node) bool {
+		ident, ok := n.(*ast.Ident)
+		if !ok {
 			return true
-		})
-	}
-	cg.refs[g] = refs
+		}
+		ref := cg.ix.Group(ident)
+		if ref != nil && (ref.Kind == mast.ObjectFunc || ref.Kind == mast.ObjectMethod) && !seen[ref] {
+			seen[ref] = true
+			refs = append(refs, ref)
+		}
+		return true
+	})
+	cg.refs[fd] = refs
 	return refs
 }
 
-// label names g as Type.Method when it is a method, else by its name.
-func (cg *callGraph) label(g *mast.Group) string {
-	if def := g.DefIdent(); def != nil {
-		if fd := cg.funcs[def.Ident]; fd != nil && fd.Recv != nil {
-			return mast.ReceiverTypeName(fd.Recv) + "." + g.Name
-		}
-	}
-	return g.Name
-}
-
-// reachableTargets returns the subset of targets that are transitively
-// reachable from start by walking the bodies of called functions and
-// methods.
-func (cg *callGraph) reachableTargets(start *mast.Group, targets map[*mast.Group]bool) map[*mast.Group]bool {
+// reachableTargets starts at the selected declarations. For transitively
+// called functions, include every build variant as before.
+func (cg *callGraph) reachableTargets(start *entryPoint, targets map[*mast.Group]bool) map[*mast.Group]bool {
 	visited := make(map[*mast.Group]bool)
 	result := make(map[*mast.Group]bool)
 
-	var visit func(g *mast.Group)
-	visit = func(g *mast.Group) {
+	var visit func(*mast.Group, []*ast.FuncDecl)
+	visit = func(g *mast.Group, decls []*ast.FuncDecl) {
 		if visited[g] {
 			return
 		}
@@ -630,16 +619,13 @@ func (cg *callGraph) reachableTargets(start *mast.Group, targets map[*mast.Group
 		if targets[g] {
 			result[g] = true
 		}
-		for _, ref := range cg.refsOf(g) {
-			if targets[ref] {
-				result[ref] = true
-			}
-			if ref.Kind == mast.ObjectFunc || ref.Kind == mast.ObjectMethod {
-				visit(ref)
+		for _, fd := range decls {
+			for _, ref := range cg.refsOf(fd) {
+				visit(ref, cg.funcs[ref])
 			}
 		}
 	}
 
-	visit(start)
+	visit(start.group, start.decls)
 	return result
 }

@@ -1,0 +1,31 @@
+exec gorelo coverage --for API run_windows.go:Run
+stdout '1 of 1 entries reach 1 of 2 methods'
+stdout 'Run.*Write'
+stdout 'run_windows.go:3'
+! stdout 'Run.*Read'
+
+exec gorelo coverage --for API Run
+stdout '1 of 1 entries reach 2 of 2 methods'
+
+exec gorelo coverage --for API run_linux.go:Run run_windows.go:Run
+stdout '1 of 1 entries reach 2 of 2 methods'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- api.go --
+package p
+
+type API interface {
+	Read()
+	Write()
+}
+-- run_linux.go --
+package p
+
+func Run(a API) { a.Read() }
+-- run_windows.go --
+package p
+
+func Run(a API) { a.Write() }
