@@ -81,11 +81,11 @@
 //   - Phase 8 (assemble): extract declarations from source files, build
 //     target files, apply renames and import edits, remove moved
 //     declarations from sources, and optionally generate //go:fix
-//     backward-compatibility stubs.
+//     backward-compatibility stubs. Drop removal sink edits before
+//     checking the import graph.
 //
 //   - Phase 8b (import cycles): rebuild the module's import graph from
 //     the assembled files and reject the plan if it contains a cycle.
-//     The edits that write the removal sink files are then dropped.
 //
 //   - Phase 8c (verify): type-check edited packages and their direct
 //     and indirect importers in the index. Check the host and build

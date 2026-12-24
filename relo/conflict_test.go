@@ -715,3 +715,19 @@ func TestInterfaceRenamePromotedMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestImportCycleIgnoresRemovedDecl(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"q/d.go": "package q\nimport \"example.com/m/r\"\nfunc Discard(){r.B()}\n",
+		"q/q.go": "package q\nfunc Keep(){}\nfunc Move(){ Keep() }\n",
+		"r/r.go": "package r\nfunc B(){}\n",
+	})
+	_, err := Compile(ix, []Relo{
+		{Ident: findDefIdentInIndex(ix, "Discard"), Remove: true},
+		{Ident: findDefIdentInIndex(ix, "Move"), MoveTo: filepath.Join(dir, "r", "r.go")},
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

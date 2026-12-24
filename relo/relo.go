@@ -229,10 +229,10 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 	if err := assemble(cc); err != nil {
 		return nil, err
 	}
+	dropRemovedFiles(cc.plan)
 	if err := checkImportCycles(cc); err != nil {
 		return nil, err
 	}
-	dropRemovedFiles(cc.plan)
 	recordOrigins(cc)
 	if !opts.NoVerify {
 		if err := Verify(ix, cc.plan); err != nil {
