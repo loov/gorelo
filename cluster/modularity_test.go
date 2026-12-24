@@ -121,8 +121,8 @@ func TestCommunityStats(t *testing.T) {
 		if st.Size != 2 {
 			t.Errorf("community %d: expected size 2, got %d", st.ID, st.Size)
 		}
-		if st.Cohesion <= 0 || st.Cohesion > 1 {
-			t.Errorf("community %d: cohesion %f out of range (0,1]", st.ID, st.Cohesion)
+		if want := []float64{6.0 / 7, 4.0 / 5}[st.ID]; math.Abs(st.Cohesion-want) > 1e-14 || math.IsNaN(st.Cohesion) {
+			t.Errorf("community %d: cohesion %f, want %f", st.ID, st.Cohesion, want)
 		}
 	}
 }

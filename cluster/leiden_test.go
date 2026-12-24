@@ -210,3 +210,25 @@ func TestRejectInvalidWeight(t *testing.T) {
 		}
 	}
 }
+
+func TestLargeWeights(t *testing.T) {
+	t.Parallel()
+	g := NewGraph(2)
+	g.AddEdge(0, 1, 1e308)
+	together := []int{0, 0}
+	if q := Modularity(g, together, 1); q != 0 {
+		t.Errorf("Q=%v, want 0", q)
+	}
+	if c := CommunityStats(g, together)[0].Cohesion; c != 1 {
+		t.Errorf("cohesion=%v, want 1", c)
+	}
+	if got := Leiden(g, 1, 1); !samePartition(got, together) {
+		t.Errorf("split pair: %v", got)
+	}
+	h := NewGraph(3)
+	h.AddEdge(0, 0, 9e307)
+	h.AddEdge(1, 2, 1e307)
+	if got := Leiden(h, 1, 1); !samePartition(got, []int{0, 1, 1}) {
+		t.Errorf("partition: %v", got)
+	}
+}

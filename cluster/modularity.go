@@ -21,6 +21,7 @@ func Modularity(g *Graph, communities []int, gamma float64) float64 {
 	if g.TotalWeight == 0 {
 		return 0
 	}
+	g = g.boundedWeights()
 	m := g.TotalWeight
 
 	// Compute per-community internal weight and degree sum.
@@ -63,7 +64,7 @@ func Modularity(g *Graph, communities []int, gamma float64) float64 {
 type CommunityStat struct {
 	ID       int
 	Size     int     // number of nodes
-	Cohesion float64 // internal edge weight / total incident weight
+	Cohesion float64 // fraction of weighted degree staying inside (internal edges count twice)
 	Nodes    []int   // node IDs
 }
 
@@ -84,13 +85,27 @@ func CommunityStats(g *Graph, communities []int) []CommunityStat {
 			nodeSet[n] = true
 		}
 
+		// Normalize per community so even a tiny disconnected component
+		// retains its cohesion in a graph with large weights.
+		var scale float64
+		for _, n := range nodes {
+			scale = max(scale, g.SelfLoops[n])
+			for _, e := range g.Adj[n] {
+				scale = max(scale, e.Weight)
+			}
+		}
+		if scale == 0 {
+			scale = 1
+		}
 		var internal, total float64
 		for _, n := range nodes {
-			total += g.Degree(n)
-			internal += 2 * g.SelfLoops[n]
+			loop := 2 * (g.SelfLoops[n] / scale)
+			total += loop
+			internal += loop
 			for _, e := range g.Adj[n] {
+				total += e.Weight / scale
 				if nodeSet[e.Target] {
-					internal += e.Weight
+					internal += e.Weight / scale
 				}
 			}
 		}

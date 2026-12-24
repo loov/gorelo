@@ -82,3 +82,21 @@ func (g *Graph) Degree(u int) float64 {
 
 // NumNodes returns the number of nodes.
 func (g *Graph) NumNodes() int { return len(g.Nodes) }
+
+// Degree sums can reach twice the total weight. Leave room for both
+// endpoints and rounding without changing the caller's edge weights.
+func (g *Graph) boundedWeights() *Graph {
+	if g.TotalWeight <= math.MaxFloat64/4 {
+		return g
+	}
+	scaled := NewGraph(g.NumNodes())
+	scaled.TotalWeight = g.TotalWeight / 4
+	for u, edges := range g.Adj {
+		scaled.SelfLoops[u] = g.SelfLoops[u] / 4
+		scaled.Adj[u] = make([]Edge, len(edges))
+		for i, e := range edges {
+			scaled.Adj[u][i] = Edge{Target: e.Target, Weight: e.Weight / 4}
+		}
+	}
+	return scaled
+}

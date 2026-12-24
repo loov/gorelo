@@ -1,10 +1,7 @@
 package cluster
 
 import (
-	"cmp"
-	"maps"
 	"math/rand/v2"
-	"slices"
 )
 
 // Leiden runs the Leiden community detection algorithm on g.
@@ -19,6 +16,7 @@ func Leiden(g *Graph, gamma float64, seed uint64) []int {
 	if g.NumNodes() == 0 {
 		return nil
 	}
+	g = g.boundedWeights()
 	rng := rand.New(rand.NewPCG(seed, 0))
 
 	// membership maps each original node to its node in the current level.
@@ -235,43 +233,17 @@ func aggregate(g *Graph, communities []int) (*Graph, []int) {
 		mapping[u] = commToAgg[c]
 	}
 
-	// Accumulate edge weights. Each edge u-v appears in Adj[u] and Adj[v],
-	// so we see it twice when iterating all nodes.
-	type edgeKey struct{ u, v int }
-	interWeights := make(map[edgeKey]float64)
-	selfWeights := make([]float64, numAgg)
-
-	for u := range g.Nodes {
-		au := mapping[u]
-		// Carry over self-loops from the original graph, doubled to
-		// match the internal edges that are seen from both endpoints.
-		selfWeights[au] += 2 * g.SelfLoops[u]
-		for _, e := range g.Adj[u] {
-			av := mapping[e.Target]
-			if au == av {
-				// Internal edge becomes self-loop (seen twice, halve later).
-				selfWeights[au] += e.Weight
-			} else {
-				k := edgeKey{min(au, av), max(au, av)}
-				interWeights[k] += e.Weight
+	// Visit each undirected edge once. AddEdge combines edges between
+	// the same pair of aggregate nodes and handles internal loops.
+	for u, edges := range g.Adj {
+		if w := g.SelfLoops[u]; w > 0 {
+			agg.AddEdge(mapping[u], mapping[u], w)
+		}
+		for _, e := range edges {
+			if u < e.Target {
+				agg.AddEdge(mapping[u], mapping[e.Target], e.Weight)
 			}
 		}
-	}
-
-	// Add self-loops (internal edges seen twice from both endpoints, halve).
-	for i, w := range selfWeights {
-		if w > 0 {
-			agg.AddEdge(i, i, w/2)
-		}
-	}
-
-	// Add inter-community edges (seen twice from both endpoints, halve).
-	// Sorted so the aggregated adjacency order does not depend on map order.
-	keys := slices.SortedFunc(maps.Keys(interWeights), func(a, b edgeKey) int {
-		return cmp.Or(cmp.Compare(a.u, b.u), cmp.Compare(a.v, b.v))
-	})
-	for _, k := range keys {
-		agg.AddEdge(k.u, k.v, interWeights[k]/2)
 	}
 
 	return agg, mapping
