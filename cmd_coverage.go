@@ -314,7 +314,7 @@ func countNonEmptyMethods(ms []coverageMethod) int {
 //
 // Globs in the type name or source qualifier are not accepted.
 func resolveTargetMethods(ix *mast.Index, absDir, arg string) (*mast.Group, []*mast.Group, string, error) {
-	item, err := rules.ParseItem(arg)
+	item, err := parseQueryItem(arg)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("parsing --for %q: %w", arg, err)
 	}
@@ -384,7 +384,7 @@ func collectEntries(ix *mast.Index, absDir string, args []string) ([]*entryPoint
 	seen := make(map[*ast.FuncDecl]bool)
 	var entries []*entryPoint
 	for _, arg := range args {
-		item, err := rules.ParseItem(arg)
+		item, err := parseQueryItem(arg)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", arg, err)
 		}

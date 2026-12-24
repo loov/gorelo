@@ -15,7 +15,6 @@ import (
 
 	"github.com/loov/gorelo/mast"
 	"github.com/loov/gorelo/relo"
-	"github.com/loov/gorelo/rules"
 )
 
 // cmdDeps shows what a declaration depends on.
@@ -87,7 +86,7 @@ type depsEntry struct {
 }
 
 func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) {
-	item, err := rules.ParseItem(arg)
+	item, err := parseQueryItem(arg)
 	if err != nil {
 		return depsResult{}, fmt.Errorf("parsing %q: %w", arg, err)
 	}

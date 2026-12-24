@@ -15,7 +15,6 @@ import (
 
 	"github.com/loov/gorelo/mast"
 	"github.com/loov/gorelo/relo"
-	"github.com/loov/gorelo/rules"
 )
 
 // cmdLs lists package-level declarations in the codebase.
@@ -126,7 +125,7 @@ func (f *lsFilter) match(ix *mast.Index, ident *ast.Ident) bool {
 func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error) {
 	f := &lsFilter{groups: make(map[*mast.Group]bool)}
 	for _, arg := range args {
-		item, err := rules.ParseItem(arg)
+		item, err := parseQueryItem(arg)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", arg, err)
 		}

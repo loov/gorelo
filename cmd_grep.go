@@ -15,7 +15,6 @@ import (
 
 	"github.com/loov/gorelo/mast"
 	"github.com/loov/gorelo/relo"
-	"github.com/loov/gorelo/rules"
 )
 
 // cmdGrep finds functions and methods whose source contains a given glob
@@ -272,12 +271,9 @@ type grepSpecs []grepSpec
 func parseGrepSpecs(ix *mast.Index, absDir string, args []string) (grepSpecs, error) {
 	var specs grepSpecs
 	for _, arg := range args {
-		item, err := rules.ParseItem(arg)
+		item, err := parseQueryItem(arg)
 		if err != nil {
 			return nil, fmt.Errorf("parsing %q: %w", arg, err)
-		}
-		if item.Rename != "" || item.FieldRename != "" || item.Detach || item.Remove || item.MethodOf != "" {
-			return nil, fmt.Errorf("grep specifier %q must not contain '=' or a rename/attach", arg)
 		}
 
 		// A scope selects a set, so a name matching several declarations

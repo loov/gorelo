@@ -98,7 +98,7 @@ func physicalLocation(ix *mast.Index, absDir string, id *ast.Ident) sourceLoc {
 }
 
 func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) {
-	item, err := rules.ParseItem(arg)
+	item, err := parseQueryItem(arg)
 	if err != nil {
 		return refsResult{}, fmt.Errorf("parsing %q: %w", arg, err)
 	}
@@ -222,4 +222,16 @@ func relPath(absDir, path string) string {
 		return path
 	}
 	return filepath.ToSlash(rel)
+}
+
+// parseQueryItem accepts a declaration selector without a relocation action.
+func parseQueryItem(arg string) (rules.Item, error) {
+	item, err := rules.ParseItem(arg)
+	if err != nil {
+		return rules.Item{}, err
+	}
+	if item.Rename != "" || item.FieldRename != "" || item.Detach || item.Remove || item.MethodOf != "" {
+		return rules.Item{}, fmt.Errorf("query specifier must not contain '='")
+	}
+	return item, nil
 }

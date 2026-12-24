@@ -1,0 +1,21 @@
+! exec gorelo refs F=-
+stderr 'must not contain'
+! exec gorelo deps F=Other
+stderr 'must not contain'
+! exec gorelo ls DB.M=Other
+stderr 'must not contain'
+! exec gorelo coverage --for DB=Other F
+stderr 'must not contain'
+! exec gorelo coverage --for DB F=Other
+stderr 'must not contain'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+
+type DB struct{}
+func (DB) M(){}
+func F(){ DB{}.M() }
