@@ -69,3 +69,15 @@ func TestFormatterArgs(t *testing.T) {
 		t.Fatal("oversized command accepted")
 	}
 }
+
+func TestFormatterApostrophes(t *testing.T) {
+	t.Parallel()
+	got, err := formatterArgs(`./O'Brien/gofmt -local=O'Brien 'O"Neil Tools' "O'Brien Tools"`)
+	want := []string{"./O'Brien/gofmt", "-local=O'Brien", `O"Neil Tools`, "O'Brien Tools"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("got %q, %v, want %q", got, err, want)
+	}
+	if _, err := formatterArgs(`gofmt -local='missing quote`); err == nil {
+		t.Error("accepted unterminated quoted value")
+	}
+}

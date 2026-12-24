@@ -242,7 +242,8 @@ func syntaxErrorFiles(ix *mast.Index) map[string]bool {
 }
 
 // formatterArgs groups quoted text without invoking a shell or treating
-// backslashes in Windows paths as escapes.
+// backslashes in Windows paths as escapes. A single quote starts a
+// quoted argument or flag value, but stays literal inside O'Brien.
 func formatterArgs(text string) ([]string, error) {
 	var args []string
 	for text = strings.TrimSpace(text); text != ""; text = strings.TrimSpace(text) {
@@ -256,7 +257,7 @@ func formatterArgs(text string) ([]string, error) {
 				} else {
 					word.WriteRune(c)
 				}
-			} else if c == '"' || c == '\'' {
+			} else if c == '"' || c == '\'' && (i == 0 || text[i-1] == '=') {
 				quote = c
 			} else if unicode.IsSpace(c) {
 				end = i
