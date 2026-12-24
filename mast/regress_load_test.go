@@ -183,11 +183,16 @@ func TestLoadPatternScope(t *testing.T) {
 		{".", []string{"m"}},
 		{"./p", []string{"m/p"}},
 		{"./p/...", []string{"m/p", "m/p/q"}},
+		{"./p...", []string{"m/p", "m/p/q"}}, {"./.../q", []string{"m/p/q"}},
+		{filepath.Join(dir, "p..."), []string{"m/p", "m/p/q"}},
 		{filepath.Join(dir, "p", "..."), []string{"m/p", "m/p/q"}},
 		{"./...", []string{"m", "m/b", "m/p", "m/p/q"}},
 		{"./nope", nil},
 	} {
-		ix, _ := mast.Load(&mast.Config{Dir: dir}, tt.pattern)
+		ix, err := mast.Load(&mast.Config{Dir: dir}, tt.pattern)
+		if err != nil {
+			t.Fatalf("Load(%q): %v", tt.pattern, err)
+		}
 		var got []string
 		for _, pkg := range ix.Pkgs {
 			got = append(got, pkg.Path)

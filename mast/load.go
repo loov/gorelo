@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -950,14 +951,14 @@ func (c *buildConfig) matches(o *buildConfig) bool {
 type walkRoot struct {
 	dir       string
 	recursive bool
+	match     *regexp.Regexp
 }
 
 // walkRoots returns the directories the filesystem patterns name, so the
 // missed-dir walk stays within them. "dir/..." covers dir and what lies
 // below; a plain directory pattern covers only that directory. A wildcard
-// elsewhere ("./a...", "./x/.../y") covers the whole directory before it,
-// which may load more than go list would. Import path patterns are not
-// walked.
+// elsewhere ("./a...", "./x/.../y") filters the walk by the full pattern.
+// Import path patterns are not walked.
 //
 // In a workspace "./..." also matches the member modules below the
 // directory, which the walk would skip as nested modules, so each member
@@ -975,12 +976,26 @@ func walkRoots(dir string, patterns []string, initial []*packages.Package) []wal
 			continue
 		}
 		r := walkRoot{dir: p}
+		var tail string
 		if i := strings.Index(p, "..."); i >= 0 {
-			r = walkRoot{dir: p[:strings.LastIndex(p[:i], "/")+1], recursive: true}
+			prefix := strings.LastIndex(p[:i], "/") + 1
+			r = walkRoot{dir: p[:prefix], recursive: true}
+			tail = p[prefix:]
 		}
 		r.dir = filepath.Clean(filepath.FromSlash(r.dir))
 		if !filepath.IsAbs(r.dir) {
 			r.dir = filepath.Join(dir, r.dir)
+		}
+		if tail != "" && tail != "..." {
+			// A final /... also matches the directory preceding it.
+			suffix := ""
+			if strings.HasSuffix(tail, "/...") {
+				tail = strings.TrimSuffix(tail, "/...")
+				suffix = "(/.*)?"
+			}
+			pattern := strings.ReplaceAll(regexp.QuoteMeta(tail), `\.\.\.`, ".*")
+			base := strings.TrimSuffix(filepath.ToSlash(r.dir), "/")
+			r.match = regexp.MustCompile("^" + regexp.QuoteMeta(base) + "/" + pattern + suffix + "$")
 		}
 		add(r)
 	}
@@ -991,8 +1006,8 @@ func walkRoots(dir string, patterns []string, initial []*packages.Package) []wal
 		}
 		for _, r := range roots {
 			if r.recursive && isWithin(m.Dir, r.dir) {
-				add(walkRoot{dir: m.Dir, recursive: true})
-				break
+				r.dir = m.Dir
+				add(r)
 			}
 		}
 	}
@@ -1047,7 +1062,9 @@ func discoverMissedDirs(roots []walkRoot, loadedDirs map[string]bool) []string {
 					return filepath.SkipDir
 				}
 			}
-			check(path)
+			if root.match == nil || root.match.MatchString(filepath.ToSlash(path)) {
+				check(path)
+			}
 			return nil
 		})
 	}
