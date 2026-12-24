@@ -1,0 +1,36 @@
+package cluster
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestAddEdgeAfterReorder(t *testing.T) {
+	t.Parallel()
+	for _, roundTrip := range []bool{false, true} {
+		g := NewGraph(3)
+		g.AddEdge(0, 2, 1)
+		g.AddEdge(0, 1, 1)
+		if roundTrip {
+			data, err := json.Marshal(g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g = new(Graph)
+			if err := json.Unmarshal(data, g); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			g.Adj[0][0], g.Adj[0][1] = g.Adj[0][1], g.Adj[0][0]
+		}
+		g.AddEdge(0, 2, 3)
+		if len(g.Adj[0]) != 2 || g.Adj[2][0].Weight != 4 {
+			t.Errorf("round trip %t: %v", roundTrip, g.Adj)
+		}
+		for _, e := range g.Adj[0] {
+			if e.Weight != g.Adj[e.Target][0].Weight {
+				t.Errorf("asymmetric edges: %v", g.Adj)
+			}
+		}
+	}
+}

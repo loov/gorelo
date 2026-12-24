@@ -5,7 +5,8 @@ import "math"
 // Graph is an undirected weighted graph for community detection.
 // Nodes are identified by dense integer IDs (0-based).
 // Self-loops are tracked separately and represent internal edge weight
-// in aggregated graphs.
+// in aggregated graphs. Callers may reorder adjacency lists. Use AddEdge
+// for changes to weights and endpoints.
 type Graph struct {
 	Nodes       []Node
 	Adj         [][]Edge  // Adj[i] = edges from node i (excludes self-loops)
@@ -57,10 +58,17 @@ func (g *Graph) AddEdge(u, v int, weight float64) {
 }
 
 func (g *Graph) addDirected(from, to int, weight float64) {
-	if g.edgeIndex == nil {
-		g.edgeIndex = make(map[[2]int]int)
-	}
 	key := [2]int{from, to}
+	i, found := g.edgeIndex[key]
+	if g.edgeIndex == nil || (found && (i >= len(g.Adj[from]) || g.Adj[from][i].Target != to)) {
+		// Rebuild after deserialization or an external adjacency sort.
+		g.edgeIndex = make(map[[2]int]int)
+		for u, edges := range g.Adj {
+			for j, e := range edges {
+				g.edgeIndex[[2]int{u, e.Target}] = j
+			}
+		}
+	}
 	if i, ok := g.edgeIndex[key]; ok {
 		g.Adj[from][i].Weight += weight
 		return
