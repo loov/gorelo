@@ -1,0 +1,40 @@
+@stubs
+Types=Typ
+Fun -> dest/d.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/dep/t.go --
+package dep
+
+type Types int
+-- input/src/s.go --
+package src
+
+import "example.com/test/dep"
+
+func Fun(x dep.Types) dep.Types { return x }
+-- golden/dep/t.go --
+package dep
+
+type Typ int
+-- golden/src/s.go --
+package src
+
+import (
+	"example.com/test/dep"
+	"example.com/test/dest"
+)
+
+//go:fix inline
+func Fun(x dep.Typ) dep.Typ { return dest.Fun(x) }
+-- golden/dest/d.go --
+package dest
+
+import (
+	"example.com/test/dep"
+)
+
+func Fun(x dep.Typ) dep.Typ { return x }

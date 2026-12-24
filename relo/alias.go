@@ -62,7 +62,6 @@ func checkGenericStubs(cc *compileCtx) error {
 // generateAliases generates //go:fix inline stubs for cross-package moves.
 func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) aliasResult {
 	var result aliasResult
-	fset := cc.ix.Fset
 	pkgQualifier := packageNameForImport(cc.ix, targetPath)
 	params, shadowed := stubParams(rrs)
 	for _, rr := range rrs {
@@ -91,9 +90,9 @@ func (cc *compileCtx) generateAliases(rrs []*resolvedRelo, targetPath string) al
 	for _, rr := range rrs {
 		switch rr.Group.Kind {
 		case mast.ObjectTypeName:
-			result.Stubs = append(result.Stubs, generateTypeAlias(rr, pkgQualifier, fset))
+			result.Stubs = append(result.Stubs, cc.generateTypeAlias(rr, pkgQualifier))
 		case mast.ObjectFunc:
-			result.Stubs = append(result.Stubs, generateFuncAlias(rr, pkgQualifier, fset, params[rr]))
+			result.Stubs = append(result.Stubs, cc.generateFuncAlias(rr, pkgQualifier, params[rr]))
 		case mast.ObjectConst:
 			result.Stubs = append(result.Stubs, fmt.Sprintf("//go:fix inline\nconst %s = %s.%s",
 				rr.Group.Name, pkgQualifier, rr.TargetName))
@@ -178,7 +177,7 @@ func stubTypeNames(fl *ast.FieldList, signature ast.Node, qualifier string) []st
 	return names
 }
 
-func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet) string {
+func (cc *compileCtx) generateTypeAlias(rr *resolvedRelo, targetPkgName string) string {
 	// Check for type parameters.
 	if gd, ok := rr.enclosingDecl().(*ast.GenDecl); ok {
 		for _, spec := range gd.Specs {
@@ -188,7 +187,7 @@ func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 			}
 			if ts.TypeParams != nil && len(ts.TypeParams.List) > 0 {
 				names := stubTypeNames(ts.TypeParams, ts, targetPkgName)
-				paramsDef := formatFieldList(ts.TypeParams, fset, names)
+				paramsDef := cc.formatFieldList(rr.File, ts.TypeParams, names)
 				paramsUse := strings.Join(names, ", ")
 				return fmt.Sprintf("//go:fix inline\ntype %s[%s] = %s.%s[%s]",
 					rr.Group.Name, paramsDef, targetPkgName, rr.TargetName, paramsUse)
@@ -199,7 +198,7 @@ func generateTypeAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 		rr.Group.Name, targetPkgName, rr.TargetName)
 }
 
-func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileSet, params []string) string {
+func (cc *compileCtx) generateFuncAlias(rr *resolvedRelo, targetPkgName string, params []string) string {
 	// A func is always declared by a FuncDecl.
 	fd := rr.enclosingDecl().(*ast.FuncDecl)
 
@@ -210,17 +209,17 @@ func generateFuncAlias(rr *resolvedRelo, targetPkgName string, fset *token.FileS
 
 	if fd.Type.TypeParams != nil && len(fd.Type.TypeParams.List) > 0 {
 		buf.WriteString("[")
-		buf.WriteString(formatFieldList(fd.Type.TypeParams, fset, typeNames))
+		buf.WriteString(cc.formatFieldList(rr.File, fd.Type.TypeParams, typeNames))
 		buf.WriteString("]")
 	}
 
 	buf.WriteString("(")
-	buf.WriteString(formatFieldList(fd.Type.Params, fset, params))
+	buf.WriteString(cc.formatFieldList(rr.File, fd.Type.Params, params))
 	buf.WriteString(")")
 
 	hasResults := fd.Type.Results != nil && len(fd.Type.Results.List) > 0
 	if hasResults {
-		results := formatFieldList(fd.Type.Results, fset, nil)
+		results := cc.formatFieldList(rr.File, fd.Type.Results, nil)
 		if len(fd.Type.Results.List) > 1 || (len(fd.Type.Results.List) == 1 && len(fd.Type.Results.List[0].Names) > 0) {
 			buf.WriteString(" (")
 			buf.WriteString(results)
@@ -273,10 +272,10 @@ func fieldNames(fl *ast.FieldList) []string {
 	return names
 }
 
-func formatFieldList(fl *ast.FieldList, fset *token.FileSet, params []string) string {
+func (cc *compileCtx) formatFieldList(file *mast.File, fl *ast.FieldList, params []string) string {
 	var parts []string
 	for _, field := range fl.List {
-		text := nodeString(field.Type, fset)
+		text := cc.stubType(file, field.Type)
 		if len(params) > 0 {
 			n := max(1, len(field.Names))
 			text = strings.Join(params[:n], ", ") + " " + text
@@ -291,6 +290,38 @@ func formatFieldList(fl *ast.FieldList, fset *token.FileSet, params []string) st
 		parts = append(parts, text)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// stubType keeps the source file's qualifiers and applies renames to
+// a copy of the signature. A moved type with its own stub is still
+// available under its original name.
+func (cc *compileCtx) stubType(file *mast.File, expr ast.Expr) string {
+	tf := cc.ix.Fset.File(expr.Pos())
+	src := fileContent(file)
+	var buf strings.Builder
+	start := tf.Offset(expr.Pos())
+	for n := range ast.Preorder(expr) {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		g := cc.ix.Group(id)
+		name := cc.targetNames[g]
+		if name == "" || name == id.Name {
+			continue
+		}
+		if rr := cc.relocationFor(g, file); rr != nil && cc.hasStub(rr) {
+			continue
+		}
+		buf.Write(src[start:tf.Offset(id.Pos())])
+		buf.WriteString(name)
+		start = tf.Offset(id.End())
+	}
+	if buf.Len() == 0 {
+		return nodeString(expr, cc.ix.Fset)
+	}
+	buf.Write(src[start:tf.Offset(expr.End())])
+	return buf.String()
 }
 
 // nodeString prints a node of a parsed file. Such a node always
