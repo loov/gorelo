@@ -257,7 +257,7 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 	}
 	// An external test file keeps a distinct package at the destination.
 	// It can import the directory's own package without a self-import.
-	otherPackage := rr.FromFileMove != nil && cc.otherPackage(fileMovePackageName(cc, targetDir, rr.File), targetDir)
+	otherPackage := cc.otherPackage(cc.targetPkgName(rr), targetDir)
 	if otherPackage {
 		sw.targetImportPath = ""
 	}
