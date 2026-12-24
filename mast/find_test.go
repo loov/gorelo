@@ -466,3 +466,15 @@ var Q = &struct{ Z int }{}
 		}
 	}
 }
+
+func TestFindFieldDefAnonymousPointer(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"x.go": "package m\ntype T struct { TLS (*struct{ Cert (struct{ Key int }) }) }\nvar V (*struct{ Key int })\n",
+	})
+	for typ, path := range map[string]string{"T": "TLS.Cert.Key", "V": "Key"} {
+		if id := ix.FindFieldDef(typ, path, ""); id == nil || id.Name != "Key" {
+			t.Errorf("%s.%s = %v, want Key", typ, path, id)
+		}
+	}
+}

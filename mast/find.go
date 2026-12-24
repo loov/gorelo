@@ -176,11 +176,7 @@ func (ix *Index) FindFieldDefs(typeName, fieldPath, source string) []Def {
 							continue
 						}
 						// Check explicit type: var V struct{...} or *struct{...}
-						typ := s.Type
-						if star, ok := typ.(*ast.StarExpr); ok {
-							typ = star.X
-						}
-						if id := ix.findFieldByPath(typ, fieldPath); id != nil {
+						if id := ix.findFieldByPath(s.Type, fieldPath); id != nil {
 							fields.add(ix, Def{Ident: id, File: file})
 						}
 						// Check composite literal: var V = struct{...}{...} or &struct{...}{...}
@@ -274,6 +270,14 @@ func (ix *Index) findFieldByPath(expr ast.Expr, fieldPath string) *ast.Ident {
 
 	current := expr
 	for i, part := range parts {
+		current = ast.Unparen(current)
+		if ptr, ok := current.(*ast.StarExpr); ok {
+			st, ok := ast.Unparen(ptr.X).(*ast.StructType)
+			if !ok {
+				return nil
+			}
+			current = st
+		}
 		switch t := current.(type) {
 		case *ast.StructType:
 			if t.Fields == nil {
