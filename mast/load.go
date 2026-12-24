@@ -452,6 +452,7 @@ func passFor(passes []*typePass, c *buildConfig) *typePass {
 // bind a selector to the wrong promoted method even if it reports no errors.
 // Only link identifiers after choosing the relevant dependency variants.
 func checkPasses(ix *Index, depPkgs map[string]*types.Package) {
+	ix.fields = newFieldOwnerCache(ix)
 	for _, path := range passOrder(ix.passes) {
 		var out []*typePass
 		for _, p := range ix.passes[path] {
@@ -461,6 +462,7 @@ func checkPasses(ix *Index, depPkgs map[string]*types.Package) {
 		ix.passes[path] = out
 	}
 	ix.passes = nil
+	ix.fields = nil
 }
 
 // passOrder returns the paths of passes with each package after the

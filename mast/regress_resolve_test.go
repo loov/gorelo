@@ -1,6 +1,9 @@
 package mast_test
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // TestFieldOwnerIgnoresNamedFieldTypes verifies that a struct field keeps
 // its declaring type as owner even when another struct has a field of
@@ -8,9 +11,10 @@ import "testing"
 func TestFieldOwnerIgnoresNamedFieldTypes(t *testing.T) {
 	t.Parallel()
 	ix := loadModule(t, map[string]string{
-		"a/a.go":         "package a\n\ntype Config struct{ Host string }\n",
-		"a/a_windows.go": "package a\n\ntype zz struct{ c Config }\n",
-		"b/b.go":         "package b\n\nimport \"m/a\"\n\nfunc H(c a.Config) string { return c.Host }\n",
+		"a/a.go":            "package a\n\ntype Config struct{ Host string }\n",
+		"a/a_windows.go":    "package a\n\ntype zz struct{ c Config }\n",
+		"a/aliases_test.go": "package a\ntype Y Config\ntype Z = Config\n",
+		"b/b.go":            "package b\n\nimport \"m/a\"\n\nfunc H(c a.Config) string { return c.Host }\n",
 	})
 	def := groupAt(t, ix, "a/a.go", "Host", 0)
 	use := groupAt(t, ix, "b/b.go", "Host", 0)
@@ -232,5 +236,33 @@ func TestExternalTestsDoNotMergeWithSibling(t *testing.T) {
 	}
 	if real != groupAt(t, ix, "external_test.go", "F", 1) {
 		t.Error("external test import missed the sibling package")
+	}
+}
+func TestAnonymousAliasOwner(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"shared.go":    "package m\ntype A = struct { X int }\n",
+		"t_linux.go":   "package m\nvar Z A\nvar _ = Z.X\n",
+		"t_windows.go": "package m\nvar Z struct{ X int }\n",
+	})
+	a := groupAt(t, ix, "shared.go", "X", 0)
+	if a != groupAt(t, ix, "t_linux.go", "X", 0) {
+		t.Error("use lost its declaring alias")
+	}
+	if a == groupAt(t, ix, "t_windows.go", "X", 0) {
+		t.Error("alias merged with an unrelated field")
+	}
+}
+
+func TestNestedAliasOwner(t *testing.T) {
+	t.Parallel()
+	src := "package m\ntype A0 = struct{ Value int }\n"
+	for i := 1; i <= 25; i++ {
+		src += fmt.Sprintf("type A%d = struct { L,R *A%d }\n", i, i-1)
+	}
+	src += "var Root A25\nvar _ = A0{}.Value\n"
+	ix := loadModule(t, map[string]string{"dag.go": src})
+	if groupAt(t, ix, "dag.go", "Value", 0) != groupAt(t, ix, "dag.go", "Value", 1) {
+		t.Error("unexpected field group")
 	}
 }

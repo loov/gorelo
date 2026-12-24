@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -52,7 +53,7 @@ func resolveInfo(ix *Index, info *types.Info, astFiles []*ast.File, fileMap map[
 	// Build a map from Sel ident to its package qualifier ident
 	// for expressions like pkg.Name.
 	qualifiers := buildQualifierMap(info, astFiles)
-	fields := newFieldOwnerCache()
+	fields := ix.fields
 
 	for sel, qual := range qualifiers {
 		if _, ok := info.Uses[sel]; ok {
@@ -436,6 +437,7 @@ func isLocalScope(obj types.Object) bool {
 // sorts) for every field lookup.
 type fieldOwnerCache struct {
 	byScope map[*types.Scope]map[fieldKey]string
+	derived map[token.Pos]bool
 }
 
 type fieldKey struct {
@@ -443,8 +445,28 @@ type fieldKey struct {
 	name string
 }
 
-func newFieldOwnerCache() *fieldOwnerCache {
-	return &fieldOwnerCache{byScope: map[*types.Scope]map[fieldKey]string{}}
+func newFieldOwnerCache(ix *Index) *fieldOwnerCache {
+	// Both "type Y Config" and "type Z = Config" share Config's fields
+	// in go/types. Only the original declaration owns those fields.
+	c := &fieldOwnerCache{byScope: map[*types.Scope]map[fieldKey]string{}, derived: map[token.Pos]bool{}}
+	for _, pkg := range slices.Concat(ix.Pkgs, ix.Foreign) {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Syntax.Decls {
+				gd, ok := decl.(*ast.GenDecl)
+				if !ok || gd.Tok != token.TYPE {
+					continue
+				}
+				for _, spec := range gd.Specs {
+					ts := spec.(*ast.TypeSpec)
+					switch ast.Unparen(ts.Type).(type) {
+					case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
+						c.derived[ts.Name.Pos()] = true
+					}
+				}
+			}
+		}
+	}
+	return c
 }
 
 func (c *fieldOwnerCache) lookup(field types.Object) string {
@@ -464,7 +486,9 @@ func (c *fieldOwnerCache) lookup(field types.Object) string {
 		// members, so the walk stops at them.
 		var walk func(owner string, t types.Type)
 		walk = func(owner string, t types.Type) {
-			switch t := types.Unalias(t).(type) {
+			// Descending through aliases both steals the declaring owner
+			// and expands shared subtrees once per path.
+			switch t := t.(type) {
 			case *types.Struct:
 				for f := range t.Fields() {
 					m[fieldKey{pos: f.Pos(), name: f.Name()}] = owner
@@ -500,7 +524,9 @@ func (c *fieldOwnerCache) lookup(field types.Object) string {
 		for _, name := range scope.Names() {
 			switch obj := scope.Lookup(name).(type) {
 			case *types.TypeName:
-				walk(name, obj.Type().Underlying())
+				if !c.derived[obj.Pos()] {
+					walk(name, obj.Type().Underlying())
+				}
 				if named, ok := obj.Type().(*types.Named); ok {
 					for fn := range named.Methods() {
 						walk(name+"."+fn.Name(), fn.Type())

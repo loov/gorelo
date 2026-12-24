@@ -124,14 +124,12 @@
 // constraint-partitioned code with suppressed errors), the linking is
 // ambiguous.
 //
-// Fields in anonymous (unnamed) struct types use position-based keys,
-// so they form isolated groups that cannot be merged across build
-// constraint partitions. Named struct fields are keyed by the owning
-// type name, found by scanning the package scope; if the owner cannot
-// be determined (e.g. fields from generic type instantiations), the
-// field falls back to a position-based key. Position-based keys are
-// stable within a single load but are not meaningful across separate
-// invocations.
+// Members of anonymous types reachable from package-level declarations
+// use an owner path, such as Config.Items[] for the struct elements
+// of a slice field. Named types own their members even when an alias
+// or another defined type shares the same underlying struct. Members
+// without a known owner fall back to a position-based key, stable
+// within a single load only.
 //
 // Import aliases are treated as file-scoped (each gets a position-based
 // key) to prevent merging two files' aliases for different packages

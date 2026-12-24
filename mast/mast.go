@@ -40,6 +40,7 @@ type Index struct {
 	embeddedFields map[*ast.Ident]objectKey
 	// passes holds the planned and checked passes by path during loading.
 	passes map[string][]*typePass
+	fields *fieldOwnerCache // shared by all passes during loading
 	// methodSels holds, for the Sel ident of each selector that
 	// selects a method, how the selector reaches it.
 	methodSels map[*ast.Ident]*MethodSel
