@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 
 	"testing"
 )
@@ -50,5 +51,21 @@ func TestIsInlineRule(t *testing.T) {
 		if !isInlineRule(arg) {
 			t.Errorf("%q should be an inline rule", arg)
 		}
+	}
+}
+
+func TestFormatterArgs(t *testing.T) {
+	t.Parallel()
+	got, err := formatterArgs(`"C:\Go Tools\fmt" -w -local='my module'`)
+	if err != nil || !slices.Equal(got, []string{`C:\Go Tools\fmt`, "-w", "-local=my module"}) {
+		t.Fatalf("%q %v", got, err)
+	}
+	paths := []string{"a.go", "b.go", "c.go"}
+	batches, err := formatterBatches([]string{"fmt"}, paths, 20)
+	if err != nil || len(batches) != 2 || len(batches[0]) != 2 || !slices.Equal(slices.Concat(batches...), paths) {
+		t.Fatalf("%v %v", batches, err)
+	}
+	if _, err := formatterBatches([]string{"fmt"}, paths, 12); err == nil {
+		t.Fatal("oversized command accepted")
 	}
 }

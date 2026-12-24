@@ -1,3 +1,9 @@
+! exec gorelo check '@fmt "incomplete' 'Other=Renamed'
+stderr 'unterminated quote'
+! exec gorelo apply '@fmt "missing formatter"' 'Other=Renamed'
+stderr 'missing formatter'
+grep 'func Other' a.go
+
 # Unknown directives and unparseable values are errors, not ignored.
 ! exec gorelo check '@stub' 'Other=Renamed'
 stderr 'unknown directive @stub'

@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/zeebo/clingy"
 
@@ -123,13 +125,15 @@ func (c *cmdApply) runRelo(ctx context.Context) error {
 	}
 	reloOpts := &relo.Options{NoVerify: c.noVerify, Stubs: stubs}
 	var fmtCmd string
+	var formatter []string
 	for _, d := range merged.Directives {
 		switch d.Key {
 		case "stubs":
 			continue
 		case "fmt":
-			if strings.TrimSpace(d.Value) == "" {
-				return fmt.Errorf("@fmt needs a formatter command")
+			formatter, err = formatterArgs(d.Value)
+			if err != nil {
+				return err
 			}
 			fmtCmd = d.Value
 		default:
@@ -168,6 +172,27 @@ func (c *cmdApply) runRelo(ctx context.Context) error {
 		}
 	}
 
+	var batches [][]string
+	if len(formatter) > 0 {
+		var paths []string
+		for _, edit := range plan.Edits {
+			if !edit.IsDelete {
+				paths = append(paths, edit.Path)
+			}
+		}
+		if len(paths) > 0 {
+			formatter[0], err = exec.LookPath(formatter[0])
+			if err != nil {
+				return fmt.Errorf("@fmt: %w", err)
+			}
+			// Leave space for quoting and escaping on Windows.
+			batches, err = formatterBatches(formatter, paths, 15*1024)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
 	// Dry run or verbose: print plan summary.
 	if c.dryRun || c.verbose {
 		// check prints the plan as its output; apply -v reports it on
@@ -191,18 +216,11 @@ func (c *cmdApply) runRelo(ctx context.Context) error {
 		return fmt.Errorf("applying plan: %w", err)
 	}
 
-	// Run formatter if configured.
-	if fmtCmd != "" {
-		var paths []string
-		for _, edit := range plan.Edits {
-			if !edit.IsDelete {
-				paths = append(paths, edit.Path)
-			}
-		}
-		if len(paths) > 0 {
-			if err := runFormatter(fmtCmd, paths, stdout, stderr); err != nil {
-				return fmt.Errorf("edits were written, but formatter %q failed: %w", fmtCmd, err)
-			}
+	for _, batch := range batches {
+		cmd := exec.Command(formatter[0], append(slices.Clone(formatter[1:]), batch...)...)
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("edits were written, but formatter %q failed: %w", fmtCmd, err)
 		}
 	}
 
@@ -223,19 +241,63 @@ func syntaxErrorFiles(ix *mast.Index) map[string]bool {
 	return files
 }
 
-// runFormatter splits the command string and runs it with the given file paths appended.
-func runFormatter(cmdStr string, paths []string, stdout, stderr io.Writer) error {
-	parts := strings.Fields(cmdStr)
-	if len(parts) == 0 {
-		return nil
+// formatterArgs groups quoted text without invoking a shell or treating
+// backslashes in Windows paths as escapes.
+func formatterArgs(text string) ([]string, error) {
+	var args []string
+	for text = strings.TrimSpace(text); text != ""; text = strings.TrimSpace(text) {
+		var word strings.Builder
+		var quote rune
+		end := len(text)
+		for i, c := range text {
+			if quote != 0 {
+				if c == quote {
+					quote = 0
+				} else {
+					word.WriteRune(c)
+				}
+			} else if c == '"' || c == '\'' {
+				quote = c
+			} else if unicode.IsSpace(c) {
+				end = i
+				break
+			} else {
+				word.WriteRune(c)
+			}
+		}
+		if quote != 0 {
+			return nil, fmt.Errorf("@fmt: unterminated quote")
+		}
+		args = append(args, word.String())
+		text = text[end:]
 	}
-	args := make([]string, 0, len(parts)-1+len(paths))
-	args = append(args, parts[1:]...)
-	args = append(args, paths...)
-	cmd := exec.Command(parts[0], args...)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	return cmd.Run()
+	if len(args) == 0 || args[0] == "" {
+		return nil, fmt.Errorf("@fmt needs a formatter command")
+	}
+	return args, nil
+}
+
+func formatterBatches(command, paths []string, limit int) ([][]string, error) {
+	for _, arg := range command {
+		limit -= len(arg) + 3
+	}
+	var batches [][]string
+	start, remaining := 0, limit
+	for i, path := range paths {
+		size := len(path) + 3
+		if size > limit {
+			return nil, fmt.Errorf("@fmt command too long for %q", path)
+		}
+		if size > remaining {
+			batches = append(batches, paths[start:i])
+			start, remaining = i, limit
+		}
+		remaining -= size
+	}
+	if start < len(paths) {
+		batches = append(batches, paths[start:])
+	}
+	return batches, nil
 }
 
 func editAction(edit relo.FileEdit) string {

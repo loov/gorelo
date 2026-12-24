@@ -229,6 +229,10 @@ Directives start with `@` and configure processing behavior:
 @stubs=true             # generate //go:fix backward-compat stubs
 ```
 
+Quote formatter paths or arguments containing spaces, for example
+`@fmt "Go Tools/myfmt" -w`. Gorelo passes arguments directly to the
+program and may run it in batches for large changes.
+
 `@stubs` alone means `@stubs=true`. Any other directive, a `@stubs`
 value that is not a boolean, or an `@fmt` without a command is an error.
 
