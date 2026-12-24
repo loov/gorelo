@@ -333,9 +333,18 @@ func TestVerifyDirectoryReadError(t *testing.T) {
 	if _, err := buildConfigs([]string{path}, nil); err == nil {
 		t.Fatal("buildConfigs ignored directory read error")
 	}
-	plan := &Plan{Edits: []FileEdit{{Path: filepath.Join(path, "old.go"), IsDelete: true}}}
-	if err := Verify(&mast.Index{}, plan); err == nil {
-		t.Fatal("Verify ignored directory read error")
+	for _, dir := range []string{path, filepath.Join(path, "child")} {
+		plan := &Plan{Edits: []FileEdit{{Path: filepath.Join(dir, "old.go"), IsDelete: true}}}
+		if err := Verify(&mast.Index{}, plan); err == nil {
+			t.Errorf("Verify ignored directory read error for %q", dir)
+		}
+	}
+
+	dir := filepath.Join(filepath.Dir(path), "new", "pkg")
+	overlay := map[string][]byte{filepath.Join(dir, "new.go"): []byte("package pkg\n")}
+	names, before, err := goFileNames(dir, overlay)
+	if err != nil || before || len(names) != 1 || names[0] != "new.go" {
+		t.Fatalf("new package directory: got %v, %v, %v", names, before, err)
 	}
 }
 

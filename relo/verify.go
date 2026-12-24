@@ -595,11 +595,25 @@ func goFileNames(dir string, overlay map[string][]byte) (names []string, before 
 		}
 	}
 	// A move can introduce a package in a new directory.
-	if err != nil && !(os.IsNotExist(err) && len(names) != 0) {
+	if err != nil && !(os.IsNotExist(err) && len(names) != 0 && missingPackageDir(dir)) {
 		return nil, false, err
 	}
 	slices.Sort(names)
 	return slices.Compact(names), before, nil
+}
+
+// On Windows ReadDir can report a missing path when a component is a
+// regular file. Only allow a new package below an existing directory.
+func missingPackageDir(dir string) bool {
+	for path := dir; ; path = filepath.Dir(path) {
+		info, err := os.Stat(path)
+		if err == nil {
+			return path != dir && info.IsDir()
+		}
+		if !os.IsNotExist(err) || filepath.Dir(path) == path {
+			return false
+		}
+	}
 }
 
 var (
