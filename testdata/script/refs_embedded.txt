@@ -4,10 +4,12 @@ stdout 'type +Server'
 
 # Type.Name finds an embedded field and lists its selector and key uses.
 exec gorelo refs 'Server.Base'
-stdout '^Server\.Base  \(type, server\.go:3\)'
-stdout '^  server\.go:6:2$'
+stdout '^Server\.Base  \(field, server\.go:6\)'
 stdout '^  server\.go:9:16$'
 stdout '^  server\.go:10:11$'
+! stdout 'server.go:9:22'
+! stdout 'server.go:12:'
+! stdout 'server.go:13:'
 
 ! exec gorelo deps Server.Base
 stderr 'not fields'
@@ -27,3 +29,6 @@ type Server struct {
 
 var s = Server{Base: Base{}}
 var _ = s.Base.X
+
+var Other Base
+type Another struct{ Base }

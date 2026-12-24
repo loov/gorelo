@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/ast"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -128,12 +127,31 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 	}
 	kind := grp.Kind
 	uses := grp.Idents
-	// Without an indexed type declaration the field itself is the only
-	// local definition. Other uses of the imported type do not name it.
-	if item.Field != "" && kind == mast.ObjectTypeName && len(defs) == 0 {
+	// An embedded name denotes the type in the syntax tree. The query
+	// selects the field owned by this declaration in each build.
+	if item.Field != "" && kind == mast.ObjectTypeName {
 		kind = mast.ObjectField
-		defs = append(defs, physicalLocation(ix, absDir, id))
-		uses = nil
+		defs, uses = nil, nil
+		file := ix.FilesByPath[ix.Fset.File(id.Pos()).Name()]
+		owner := ix.Group(ownerIdent(file.Syntax, id, item.Name))
+		if owner == nil {
+			return refsResult{}, fmt.Errorf("no owner for %q", arg)
+		}
+		seen := make(map[*mast.Group]bool)
+		for _, decl := range owner.Idents {
+			if decl.Kind != mast.IdentDef || decl.File == nil {
+				continue
+			}
+			field := ix.FindFieldDef(item.Name, item.Field, decl.File.Path)
+			if field == nil || ix.Group(field) != grp {
+				continue
+			}
+			defs = append(defs, physicalLocation(ix, absDir, field))
+			if fg := ix.EmbeddedFieldGroup(field); fg != nil && !seen[fg] {
+				uses = append(uses, fg.Idents...)
+				seen[fg] = true
+			}
+		}
 	}
 	sortLocs(defs)
 	var defFile string
@@ -147,11 +165,6 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		name = item.Name + "." + item.Field
 	}
 
-	// Collect use locations. An embedded field shares the type's group;
-	// its keys and selectors live in separate def-less field groups.
-	if fg := ix.EmbeddedFieldGroup(id); item.Field != "" && fg != nil {
-		uses = append(slices.Clip(uses), fg.Idents...)
-	}
 	refs := []sourceLoc{}
 	for _, ident := range uses {
 		if ident.Kind != mast.IdentUse || ident.File == nil {

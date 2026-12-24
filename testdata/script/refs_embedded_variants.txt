@@ -1,0 +1,19 @@
+exec gorelo refs Server.Time
+stdout 'field, a_linux.go:3, a_windows.go:3'
+stdout 'a.go:2:'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a_linux.go --
+package m
+import "time"
+type Server struct{ time.Time }
+-- a_windows.go --
+package m
+import "time"
+type Server struct{ time.Time }
+-- a.go --
+package m
+var _ = Server{}.Time
