@@ -51,6 +51,7 @@ func Leiden(g *Graph, gamma float64, seed uint64) []int {
 		g, communities = agg, compact(aggCommunities)
 	}
 
+	communities = connectedParts(g, communities)
 	result := make([]int, len(membership))
 	for i, u := range membership {
 		result[i] = communities[u]
@@ -277,4 +278,30 @@ func compact(communities []int) []int {
 // underflow a squared weight in the modularity gain.
 func moveGain(weight, degree, community, total, gamma float64) float64 {
 	return weight/total - gamma*(degree/total)*(community/total)/2
+}
+
+// A local move can remove the bridge between two parts of a community.
+// Refined nodes are connected, so a traversal at the final level suffices.
+func connectedParts(g *Graph, communities []int) []int {
+	parts := make([]int, len(communities))
+	var stack []int
+	for root, c := range communities {
+		if parts[root] != 0 {
+			continue
+		}
+		parts[root] = root + 1
+		stack = append(stack, root)
+		for len(stack) > 0 {
+			u := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for _, e := range g.Adj[u] {
+				v := e.Target
+				if parts[v] == 0 && communities[v] == c {
+					parts[v] = root + 1
+					stack = append(stack, v)
+				}
+			}
+		}
+	}
+	return parts
 }

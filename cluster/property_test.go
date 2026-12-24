@@ -75,3 +75,18 @@ func TestLeiden_CommunitiesConnected(t *testing.T) {
 		}
 	})
 }
+
+// A bridge leaves two disconnected stars behind. The gain from
+// separating them is smaller than the local move tolerance.
+func TestLeidenDisconnectedStars(t *testing.T) {
+	t.Parallel()
+	p := rand.New(rand.NewPCG(1, 0)).Perm(10)
+	g := NewGraph(10)
+	for _, e := range [][3]int{{0, 8, 3}, {1, 8, 3}, {0, 2, 2}, {0, 4, 2}, {1, 3, 2}, {1, 5, 2}, {8, 6, 8}, {8, 7, 8}, {6, 7, 40}, {6, 6, 40000000}, {9, 9, 60000000}} {
+		g.AddEdge(p[e[0]], p[e[1]], float64(e[2]))
+	}
+	c := Leiden(g, 1, 1)
+	if c[p[0]] == c[p[1]] && c[p[8]] != c[p[0]] {
+		t.Fatalf("disconnected stars: %v", c)
+	}
+}
