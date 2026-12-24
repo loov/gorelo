@@ -1,0 +1,15 @@
+S.F=!
+@error multi-valued argument
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+type S struct{}
+
+func (s S) F(x,y int) {}
+func pair() (int, int) { return 1, 2 }
+func run(s S) { s.F(pair()) }

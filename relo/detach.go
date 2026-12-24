@@ -18,7 +18,7 @@ import (
 // methods). Declaration edits land in the shared edits Plan; call-site
 // edits are emitted onto the same Plan. For cross-file moves, the decl
 // edits sit inside the moved span and ride along with the enclosing
-// Move (or carryPlanInSpans for file-move targets).
+// Move (the whole-file Move for file-move targets).
 //
 // A declaration with build-tag variants has one resolvedRelo per
 // variant, but they share the call sites, which are rewritten once.
@@ -367,6 +367,10 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 		case !ms.Expr && call == nil:
 			return fmt.Errorf("cannot detach %q: method value %s at %v; wrap it in a function literal first",
 				rr.Group.Name, nodeString(sel, fset), fset.Position(sel.Pos()))
+		}
+
+		if (!ms.Expr || len(ms.Path) > 0) && hasTupleArgument(ix, call) {
+			return fmt.Errorf("cannot detach %q: split the multi-valued argument at %v into separate arguments first", rr.Group.Name, fset.Position(call.Pos()))
 		}
 
 		selStart := fset.Position(sel.Sel.Pos()).Offset
@@ -758,6 +762,9 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 			return fmt.Errorf("cannot attach %q: missing receiver at %v", rr.Group.Name, fset.Position(call.Pos()))
 		}
 
+		if hasTupleArgument(ix, call) {
+			return fmt.Errorf("cannot attach %q: split the multi-valued argument at %v into separate arguments first", rr.Group.Name, fset.Position(call.Pos()))
+		}
 		recv, parens := attachRecvExpr(ix, parents, call.Args[0])
 		if recv == nil {
 			return fmt.Errorf("cannot attach %q: the call at %v passes an untyped constant as the receiver",
@@ -804,6 +811,16 @@ func attachCallSites(cc *compileCtx, rr *resolvedRelo, recvType ast.Expr, recvPa
 		moveReceiver(edits, tf, recv, remove, identStart, prefix, suffix, "attach-argument")
 	}
 	return nil
+}
+
+// A multi-valued call only expands when it is the entire argument
+// list. Moving a receiver into or out of that list would break it.
+func hasTupleArgument(ix *mast.Index, call *ast.CallExpr) bool {
+	if len(call.Args) != 1 {
+		return false
+	}
+	arg, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr)
+	return ok && ix.MultiValueCall(arg)
 }
 
 // attachRecvExpr returns the selector operand and whether it needs
