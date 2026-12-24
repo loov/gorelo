@@ -60,6 +60,12 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 
 	// --json emits a single array holding one object per package.
 	jsonResults := []any{}
+	used := make(map[string]bool)
+	if c.rulesOut {
+		for file := range ix.FilesByPath {
+			used[strings.ToLower(relPath(absDir, file))] = true
+		}
+	}
 	first := true
 	for _, pkg := range pkgs {
 		g, methods := buildGraph(ix, absDir, pkg)
@@ -121,7 +127,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 					qualifier = rel + "/."
 				}
 			}
-			c.writeRules(w, qualifier, g, stats)
+			c.writeRules(w, qualifier, g, stats, used)
 			continue
 		}
 
@@ -543,9 +549,8 @@ func (c *cmdCluster) jsonResult(pkg *mast.Package, g *cluster.Graph, stats []clu
 
 // writeRules emits gorelo move rule syntax, prefixing each name with
 // qualifier.
-func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat) {
+func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat, used map[string]bool) {
 	clusterNum := 0
-	used := make(map[string]bool)
 	for _, st := range stats {
 		if st.Size < 2 {
 			continue
@@ -565,11 +570,20 @@ func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph,
 		}
 		name, _, _ := strings.Cut(main.label, ".")
 		base := strings.ToLower(name)
-		targetFile := path.Join(path.Dir(main.file), base+".go")
-		if used[targetFile] { // Store and store lower to the same name
-			targetFile = path.Join(path.Dir(main.file), base+"_"+strconv.Itoa(clusterNum)+".go")
+		// A declaration name must not make a file ignored, test-only
+		// or restricted to one platform.
+		if strings.HasPrefix(base, "_") {
+			base = "cluster" + base
 		}
-		used[targetFile] = true
+		if isTestFile(base+".go") || mast.BuildTag(base+".go", nil) != "" || !filepath.IsLocal(base+".go") {
+			base += "_cluster"
+		}
+		dir := path.Dir(main.file)
+		targetFile := path.Join(dir, base+".go")
+		for n := clusterNum; used[strings.ToLower(targetFile)]; n++ {
+			targetFile = path.Join(dir, base+"_"+strconv.Itoa(n)+".go")
+		}
+		used[strings.ToLower(targetFile)] = true
 
 		fmt.Fprintf(w, "# Cluster %d (cohesion: %.2f)\n", clusterNum, st.Cohesion)
 		fmt.Fprintf(w, "%s <-\n", targetFile)

@@ -1,0 +1,22 @@
+exec gorelo cluster --rules
+stdout -count=1 '^store_3\.go <-$'
+stdout -count=1 '^store\.go <-$'
+stdout -count=1 '^store_4\.go <-$'
+cp stdout split.rules
+exec gorelo check split.rules
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+
+type Store_3 struct{ a A }
+type A struct{}
+
+type Store struct{ b B }
+type B struct{}
+
+type store struct{ c C }
+type C struct{}

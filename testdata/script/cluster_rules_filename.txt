@@ -1,0 +1,26 @@
+exec gorelo cluster --rules
+! stdout '^store\.go <-$'
+! stdout '^_helper\.go <-$'
+! stdout '^foo_test\.go <-$'
+! stdout '^foo_linux\.go <-$'
+cp stdout split.rules
+exec gorelo check split.rules
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- store.go --
+package m
+
+type Store struct{ a A }
+type A struct{}
+
+type _Helper struct{ b B }
+type B struct{}
+
+type Foo_test struct{ c C }
+type C struct{}
+
+type Foo_linux struct{ d D }
+type D struct{}
