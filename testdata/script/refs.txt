@@ -1,3 +1,6 @@
+exec gorelo refs --json NewServer
+stdout '"refs": \[\]'
+
 # Show references to a type.
 exec gorelo refs Server
 stdout 'Server.*type.*server\.go'

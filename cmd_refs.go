@@ -144,7 +144,7 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 	if fg := ix.EmbeddedFieldGroup(id); item.Field != "" && fg != nil {
 		uses = append(slices.Clip(uses), fg.Idents...)
 	}
-	var refs []sourceLoc
+	refs := []sourceLoc{}
 	for _, ident := range uses {
 		if ident.Kind != mast.IdentUse || ident.File == nil {
 			continue
