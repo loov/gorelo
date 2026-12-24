@@ -515,9 +515,9 @@ func checkUnexportingRenames(cc *compileCtx) error {
 // methods, so such a type would silently stop implementing the
 // interface where it is only checked at run time.
 //
-// The match is by name: it ignores signatures, receiver kinds, embedded
-// interfaces and promoted methods, so it can refuse a rename that would
-// have been safe.
+// The match is by name. It ignores signatures, receiver kinds, embedded
+// interface requirements and ambiguity between promoted methods, so it
+// can refuse a rename that would have been safe.
 func checkInterfaceMethodRenames(cc *compileCtx) error {
 	var methods map[string][]*ast.Ident // "pkg.Type" -> method names
 	for _, rr := range cc.resolved {
@@ -537,31 +537,23 @@ func checkInterfaceMethodRenames(cc *compileCtx) error {
 		}
 
 		if methods == nil {
+			var embeds embedIndex
+			embeds.init(cc)
 			methods = make(map[string][]*ast.Ident)
-			for _, path := range sortedKeys(cc.ix.FilesByPath) {
-				file := cc.ix.FilesByPath[path]
-				if file.Pkg == nil {
-					continue
-				}
-				for _, decl := range file.Syntax.Decls {
-					if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil {
-						key := file.Pkg.Path + "." + mast.ReceiverTypeName(fd.Recv)
-						methods[key] = append(methods[key], fd.Name)
-					}
+			for typ, info := range embeds.types {
+				if !info.isInterface {
+					methods[typ.Pkg+"."+typ.Name] = embeds.methodSet(cc.ix, typ)
 				}
 			}
 		}
 
 		var impls []string
 		for _, key := range sortedKeys(methods) {
-			if !token.IsExported(rr.Group.Name) && key[:strings.LastIndex(key, ".")] != rr.Group.Pkg {
-				continue
-			}
 			var match *ast.Ident
 			found := 0
 			for _, name := range need {
 				for _, id := range methods[key] {
-					if id.Name == name {
+					if id.Name == name && (token.IsExported(name) || cc.ix.Group(id).Pkg == rr.Group.Pkg) {
 						found++
 						if name == rr.Group.Name {
 							match = id
@@ -698,8 +690,33 @@ type embedIndex struct {
 }
 
 type typeMembers struct {
-	members []*ast.Ident // fields, embedded field names, methods
-	embeds  []*mast.Group
+	isInterface bool
+	members     []*ast.Ident // fields, embedded field names, methods
+	embeds      []*mast.Group
+}
+
+// methodSet lists methods in breadth-first order, so a direct method
+// takes precedence over a promoted method of the same name.
+func (ei *embedIndex) methodSet(ix *mast.Index, typ *mast.Group) []*ast.Ident {
+	var methods []*ast.Ident
+	seen := make(map[*mast.Group]bool)
+	queue := []*mast.Group{typ}
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		info := ei.types[t]
+		if seen[t] || info == nil {
+			continue
+		}
+		seen[t] = true
+		for _, id := range info.members {
+			if g := ix.Group(id); g != nil && g.Kind == mast.ObjectMethod {
+				methods = append(methods, id)
+			}
+		}
+		queue = append(queue, info.embeds...)
+	}
+	return methods
 }
 
 func (ei *embedIndex) init(cc *compileCtx) {
@@ -754,6 +771,7 @@ func (ei *embedIndex) init(cc *compileCtx) {
 					continue
 				}
 				tm := get(grp)
+				tm.isInterface = !isStruct
 				for _, f := range list.List {
 					if len(f.Names) > 0 {
 						tm.members = append(tm.members, f.Names...)

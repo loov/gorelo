@@ -681,3 +681,23 @@ func TestFinalNameAfterAttach(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInterfaceRenamePromotedMethod(t *testing.T) {
+	t.Parallel()
+	for _, decl := range []string{
+		"type T struct{ U }; func (T) M() {}; type U int; func (U) N() {}",
+		"type T struct{ *U; V }; type U int; func (U) N() {}; type V int; func (V) M() {}",
+	} {
+		ix := loadTestIndex(t, map[string]string{
+			"t.go": "package p\ntype I interface{ M(); N() }\n" + decl + "\nfunc F(t T) bool { _,ok := any(t).(I); return ok }\n",
+		})
+		rename := Relo{Ident: findIdentInIndex(ix, "M"), Rename: "Changed"}
+		if _, err := Compile(ix, []Relo{rename}, nil, nil); !errContains(err, "implementing types: example.com/testpkg.T") {
+			t.Errorf("%s: got %v, want missed implementation", decl, err)
+		}
+		impl := Relo{Ident: findDefIdentInIndex(ix, "M"), Rename: "Changed"}
+		if _, err := Compile(ix, []Relo{rename, impl}, nil, nil); err != nil {
+			t.Errorf("%s: renaming together: %v", decl, err)
+		}
+	}
+}
