@@ -1,10 +1,14 @@
 package relo
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/build"
 	"go/build/constraint"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -35,11 +39,9 @@ func Verify(ix *mast.Index, plan *Plan) error {
 
 	overlay := make(map[string][]byte)
 	dirs := make(map[string]bool)
-	edited := make(map[string]bool)
 	deleted := make(map[string]bool)
 	for _, fe := range plan.Edits {
 		dirs[filepath.Dir(fe.Path)] = true
-		edited[fe.Path] = true
 		if fe.IsDelete {
 			deleted[fe.Path] = true
 			// An overlay cannot remove a file; one excluded by its
@@ -120,7 +122,7 @@ func Verify(ix *mast.Index, plan *Plan) error {
 			if err != nil {
 				return err
 			}
-			reports[i], loadReports[i] = splitErrors(moduleDir, c, newErrors(before, after, edited))
+			reports[i], loadReports[i] = splitErrors(moduleDir, c, newErrors(ix, before, after, plan))
 			return nil
 		})
 	}
@@ -155,36 +157,168 @@ func splitErrors(moduleDir string, c buildConfig, errs []packages.Error) (typeEr
 	return typeErrs, loadErrs
 }
 
-// newErrors returns the errors in after that before does not have.
-// Lines shift with the edits, so errors match by file and message.
-// Moved code takes its errors to another file, so an error left over
-// in an edited file may also match one with the same message in any
-// other edited file.
-func newErrors(before, after []packages.Error, edited map[string]bool) []packages.Error {
-	type key struct{ file, msg string }
-	seen := make(map[key]int)
-	for _, e := range before {
-		seen[key{errFile(e.Pos), e.Msg}]++
+// declOrigin identifies a top-level declaration across moves, renames
+// and line number changes. Multiple init functions share a name.
+type declOrigin struct {
+	source      string
+	first, last token.Position
+	name        string
+	order       int
+}
+
+// recordOrigins records both retained and incoming declarations so
+// an old diagnostic cannot hide the same error in another function.
+func recordOrigins(cc *compileCtx) {
+	byPath := make(map[string]*FileEdit)
+	for i := range cc.plan.Edits {
+		edit := &cc.plan.Edits[i]
+		byPath[edit.Path] = edit
 	}
-	var rest []packages.Error
-	for _, e := range after {
-		k := key{errFile(e.Pos), e.Msg}
-		if seen[k] > 0 {
-			seen[k]--
+	for path := range byPath {
+		file := cc.ix.FilesByPath[path]
+		if file == nil {
 			continue
 		}
-		rest = append(rest, e)
-	}
-	moved := make(map[string]int)
-	for k, n := range seen {
-		if edited[k.file] {
-			moved[k.msg] += n
+		for _, decl := range file.Syntax.Decls {
+			for _, id := range topLevelDefIdents(decl) {
+				rr := cc.byDef[definition{cc.ix.Group(id), file}]
+				target, name, order := path, memberName(cc, id), 0
+				recv := ""
+				if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil && len(fd.Recv.List) > 0 {
+					if typ := embeddedTypeIdent(fd.Recv.List[0].Type); typ != nil {
+						recv = memberName(cc, typ)
+					}
+				}
+				if rr != nil {
+					if isRemoval(rr) {
+						continue
+					}
+					target, name = rr.TargetFile, rr.TargetName
+					if rr.Relo.Detach {
+						recv = ""
+					} else if rr.Relo.MethodOf != "" {
+						recv = rr.Relo.MethodOf
+					}
+					if rr.FromFileMove != nil {
+						order = 1
+					} else if rr.isCrossFileMove() {
+						order = 2
+					}
+				}
+				edit := byPath[target]
+				if edit == nil || edit.IsDelete {
+					continue
+				}
+				if recv != "" {
+					name = recv + "." + name
+				}
+				first, last := declRange(cc.ix.Fset, decl, id)
+				edit.origins = append(edit.origins, declOrigin{path, first, last, name, order})
+			}
 		}
 	}
+	// Match assembly order: retained code, whole files, then
+	// extractions ordered by source path and offset.
+	for _, edit := range byPath {
+		slices.SortFunc(edit.origins, func(a, b declOrigin) int {
+			return cmp.Or(cmp.Compare(a.order, b.order), strings.Compare(a.source, b.source), cmp.Compare(a.first.Offset, b.first.Offset))
+		})
+	}
+}
+
+// A grouped declaration may move one spec at a time.
+func declRange(fset *token.FileSet, decl ast.Decl, id *ast.Ident) (token.Position, token.Position) {
+	var node ast.Node = decl
+	if gd, ok := decl.(*ast.GenDecl); ok {
+		if spec := findSpecForIdent(gd, id); spec != nil {
+			node = spec
+		}
+	}
+	return fset.PositionFor(node.Pos(), false), fset.PositionFor(node.End(), false)
+}
+
+type diagnosticRange struct {
+	first, last token.Position
+	origin      *declOrigin
+}
+
+func diagnosticRanges(plan *Plan) (old, next map[string][]diagnosticRange) {
+	old, next = make(map[string][]diagnosticRange), make(map[string][]diagnosticRange)
+	for _, edit := range plan.Edits {
+		if len(edit.origins) == 0 {
+			continue
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, edit.Path, edit.Content, parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		byName := make(map[string][]*declOrigin)
+		for i := range edit.origins {
+			m := &edit.origins[i]
+			byName[m.name] = append(byName[m.name], m)
+			old[m.source] = append(old[m.source], diagnosticRange{m.first, m.last, m})
+		}
+		for _, decl := range file.Decls {
+			prefix := ""
+			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil {
+				prefix = mast.ReceiverTypeName(fd.Recv) + "."
+			}
+			for _, id := range topLevelDefIdents(decl) {
+				name := prefix + id.Name
+				if origins := byName[name]; len(origins) > 0 {
+					first, last := declRange(fset, decl, id)
+					next[edit.Path] = append(next[edit.Path], diagnosticRange{first, last, origins[0]})
+					byName[name] = origins[1:]
+				}
+			}
+		}
+	}
+	return old, next
+}
+
+// newErrors matches diagnostics within a declaration even when the
+// declaration changes name, file or position.
+func newErrors(ix *mast.Index, before, after []packages.Error, plan *Plan) []packages.Error {
+	if len(before) == 0 {
+		return after
+	}
+	// Hand-built plans lack Compile's declaration metadata. Infer
+	// retained names from the index without modifying the caller's plan.
+	if !slices.ContainsFunc(plan.Edits, func(e FileEdit) bool { return e.origins != nil }) {
+		plan = &Plan{Edits: slices.Clone(plan.Edits)}
+		recordOrigins(&compileCtx{ix: ix, plan: plan})
+	}
+	type key struct {
+		file, msg string
+		origin    *declOrigin
+	}
+	old, next := diagnosticRanges(plan)
+	errorKey := func(e packages.Error, moves map[string][]diagnosticRange) key {
+		file, line, col := errLocation(e.Pos)
+		for _, m := range moves[file] {
+			if line < m.first.Line || line > m.last.Line {
+				continue
+			}
+			if col == 0 || (line != m.first.Line || col >= m.first.Column) && (line != m.last.Line || col < m.last.Column) {
+				return key{msg: e.Msg, origin: m.origin}
+			}
+		}
+		// Unedited files keep their original positions.
+		if len(moves[file]) == 0 {
+			file = e.Pos
+		}
+		return key{file: file, msg: e.Msg}
+	}
+	seen := make(map[key]int)
+	for _, e := range before {
+		seen[errorKey(e, old)]++
+	}
 	var report []packages.Error
-	for _, e := range rest {
-		if edited[errFile(e.Pos)] && moved[e.Msg] > 0 {
-			moved[e.Msg]--
+	for _, e := range after {
+		k := errorKey(e, next)
+		if seen[k] > 0 {
+			seen[k]--
 			continue
 		}
 		report = append(report, e)
@@ -192,19 +326,21 @@ func newErrors(before, after []packages.Error, edited map[string]bool) []package
 	return report
 }
 
-// errFile strips the line and column from an error position.
-func errFile(pos string) string {
+// errLocation splits file:line[:column], preserving Windows drive letters.
+func errLocation(pos string) (string, int, int) {
+	var line, col int
 	for range 2 {
 		i := strings.LastIndexByte(pos, ':')
 		if i < 0 {
 			break
 		}
-		if _, err := strconv.Atoi(pos[i+1:]); err != nil {
+		n, err := strconv.Atoi(pos[i+1:])
+		if err != nil {
 			break
 		}
-		pos = pos[:i]
+		col, line, pos = line, n, pos[:i]
 	}
-	return pos
+	return pos, line, col
 }
 
 // typeErrors loads patterns with the given build configuration and

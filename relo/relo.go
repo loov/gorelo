@@ -42,7 +42,8 @@ type FileEdit struct {
 	IsDelete bool
 	Content  string
 
-	orig []byte // content the edit was computed from; Apply refuses a file that differs
+	origins []declOrigin // declaration origins for matching pre-existing errors in Verify
+	orig    []byte       // content the edit was computed from; Apply refuses a file that differs
 }
 
 // Options controls optional behaviors of Compile.
@@ -232,6 +233,7 @@ func Compile(ix *mast.Index, relos []Relo, fileMoves []FileMove, opts *Options) 
 		return nil, err
 	}
 	dropRemovedFiles(cc.plan)
+	recordOrigins(cc)
 	if !opts.NoVerify {
 		if err := Verify(ix, cc.plan); err != nil {
 			return nil, err

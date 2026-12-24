@@ -115,6 +115,9 @@ func TestVerifyReportsNewErrorWithOldMessage(t *testing.T) {
 	plan := &Plan{Edits: []FileEdit{
 		{Path: filepath.Join(dir, "a", "a.go"), Content: "package a\n\nfunc F2() {}\n"},
 		{Path: filepath.Join(dir, "old", "a", "a.go"), Content: "package a\n\nfunc F() {}\n"},
+		// Editing both consumers does not move the broken reference.
+		{Path: filepath.Join(dir, "c", "c.go"), Content: "package c\n\nimport \"example.com/m/a\"\n\nvar _ = a.F // edited\n"},
+		{Path: filepath.Join(dir, "c", "bad.go"), Content: "package c\n\nimport \"example.com/m/old/a\"\n\nvar _ = a.F // edited\n"},
 	}}
 	err := Verify(ix, plan)
 	if !errContains(err, filepath.Join("c", "c.go")+":5:") {
@@ -275,5 +278,80 @@ func TestApplyRefusesFileChangedAfterCompile(t *testing.T) {
 	}
 	if string(got) != edited {
 		t.Errorf("file was overwritten:\n%s", got)
+	}
+}
+
+func TestVerifyMovedError(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a.go": "package p\nfunc Broken() { missing() }\n",
+		"b.go": "package p\nfunc Other() {}\n",
+	})
+	plan, err := Compile(ix, []Relo{{
+		Ident: findDefIdentInIndex(ix, "Broken"), Rename: "Moved", MoveTo: filepath.Join(dir, "b.go"),
+	}}, nil, &Options{NoVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(ix, plan); err != nil {
+		t.Fatalf("existing error in moved declaration: %v", err)
+	}
+	for i := range plan.Edits {
+		edit := &plan.Edits[i]
+		if filepath.Base(edit.Path) == "b.go" {
+			edit.Content = "package p\nfunc Other() { missing() }\nfunc Moved() {}\n"
+		}
+	}
+	if err := Verify(ix, plan); !errContains(err, "undefined: missing") {
+		t.Fatalf("got %v, want new error outside moved declaration", err)
+	}
+}
+
+func TestVerifyMovedInitErrors(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a.go":   "package p\nfunc init() { missingA() }\n",
+		"b.go":   "package p\nfunc init() { missingB() }\n",
+		"out.go": "package p\nfunc init() { missingOut() }\n",
+	})
+	out := filepath.Join(dir, "out.go")
+	var rs []Relo
+	for _, name := range []string{"b.go", "a.go"} {
+		id := ix.FilesByPath[filepath.Join(dir, name)].Syntax.Decls[0].(*ast.FuncDecl).Name
+		rs = append(rs, Relo{Ident: id, MoveTo: out})
+	}
+	plan, err := Compile(ix, rs, nil, &Options{NoVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(ix, plan); err != nil {
+		t.Errorf("existing errors in init functions: %v", err)
+	}
+	for i := range plan.Edits {
+		edit := &plan.Edits[i]
+		if edit.Path == out {
+			edit.Content = strings.NewReplacer("missingA", "missingB", "missingB", "missingA").Replace(edit.Content)
+		}
+	}
+	if err := Verify(ix, plan); !errContains(err, "undefined: missingA") {
+		t.Fatalf("got %v, want new error in second moved init", err)
+	}
+}
+
+func TestVerifyErrorChangesFunctions(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a.go": "package p\nfunc Bad() { missing() }\nfunc Good() {}\n",
+	})
+	plan := &Plan{Edits: []FileEdit{{
+		Path:    filepath.Join(dir, "a.go"),
+		Content: "package p\nfunc Bad() {}\nfunc Good() { missing() }\n",
+	}}}
+	if err := Verify(ix, plan); !errContains(err, "undefined: missing") {
+		t.Fatalf("got %v, want new error in Good", err)
+	}
+	_, err := Compile(ix, []Relo{{Ident: findDefIdentInIndex(ix, "Bad"), Rename: "Broken"}}, nil, nil)
+	if err != nil {
+		t.Fatalf("existing error in renamed function: %v", err)
 	}
 }
