@@ -715,3 +715,17 @@ func TestAssemble_ApplyErrorIsReturned(t *testing.T) {
 		t.Fatal("expected error from out-of-range edit")
 	}
 }
+
+func TestPruneShadowedImport(t *testing.T) {
+	t.Parallel()
+	for _, used := range []bool{false, true} {
+		src := "package p\nimport \"fmt\"\nfunc F(fmt struct{X int}) { _ = fmt.X }\n"
+		if used {
+			src += "func G(){fmt.Println()}\n"
+		}
+		got := removeUnusedImportsText(src, importPruning{prunable: map[string]bool{"fmt": true}})
+		if strings.Contains(got, "\"fmt\"") != used {
+			t.Errorf("used=%v: %s", used, got)
+		}
+	}
+}

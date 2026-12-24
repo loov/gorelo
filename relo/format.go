@@ -151,14 +151,14 @@ func removeUnusedImportsText(src string, p importPruning) string {
 		return src
 	}
 
-	usedPkgs := make(map[string]bool)
+	selectors := make(map[string][]token.Pos)
 	ast.Inspect(file, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
 		if ident, ok := sel.X.(*ast.Ident); ok {
-			usedPkgs[ident.Name] = true
+			selectors[ident.Name] = append(selectors[ident.Name], ident.Pos())
 		}
 		return true
 	})
@@ -189,7 +189,21 @@ func removeUnusedImportsText(src string, p importPruning) string {
 		if localName == "_" || localName == "." {
 			continue
 		}
-		if !usedPkgs[localName] {
+		// A selector on a local variable does not keep an import alive.
+		positions := selectors[localName]
+		if len(positions) > 0 {
+			scopes := localScopes(file, localName, nil)
+			positions = slices.DeleteFunc(positions, func(pos token.Pos) bool {
+				for _, scope := range scopes {
+					if scope.start <= pos && pos < scope.end {
+						return true
+					}
+				}
+				return false
+			})
+			selectors[localName] = positions
+		}
+		if len(positions) == 0 {
 			unused[imp] = true
 		}
 	}
