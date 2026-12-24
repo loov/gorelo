@@ -266,7 +266,7 @@ go install github.com/loov/gorelo/cmd/mast-browser@latest
 mast-browser -dir . -listen 127.0.0.1:8080
 ```
 
-Click any identifier to highlight all references in the same rename group.
+Click a tracked identifier to highlight all references in the same rename group.
 
 ## Contributing
 

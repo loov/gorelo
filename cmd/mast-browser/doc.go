@@ -3,7 +3,7 @@
 //
 // It loads all packages under a directory (including all build
 // constraints and test files), then presents the source in a browser.
-// Clicking any identifier highlights every occurrence that belongs to
+// Clicking a tracked identifier highlights every occurrence that belongs to
 // the same rename group and opens a side panel showing all references
 // with surrounding context.
 //

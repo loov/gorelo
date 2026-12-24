@@ -79,11 +79,13 @@ function onIdentActivate(e) {
 	if (!el) return;
 
 	var gid = el.getAttribute("data-group");
-	if (!gid || gid === activeGroupId) {
+	if (!gid) return;
+	if (gid === activeGroupId) {
 		closeRefsPanel();
 	} else {
 		openerIdent = el;
 		openRefsPanel(gid);
+		if (e.type === "keydown") document.getElementById("refs-close").focus();
 	}
 }
 

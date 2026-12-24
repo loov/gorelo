@@ -304,11 +304,11 @@ body {
 
 /* --- file — source idents --- */
 .ident {
-	cursor: pointer;
+	&[data-group] { cursor: pointer; }
 	border-radius: var(--radius-1);
 
-	&:hover,
-	&:focus-visible {
+	&[data-group]:hover,
+	&[data-group]:focus-visible {
 		outline: var(--border-size-1) solid var(--text-dim);
 	}
 	&.def {

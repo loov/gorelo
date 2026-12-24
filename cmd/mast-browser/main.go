@@ -397,7 +397,7 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 				cls += " qualifier"
 			}
 			if sp.group > 0 {
-				fmt.Fprintf(&sb, `<span class="%s" data-group="%d" tabindex="0"`, cls, sp.group)
+				fmt.Fprintf(&sb, `<span class="%s" data-group="%d" tabindex="0" role="button"`, cls, sp.group)
 				if sp.qualified != 0 {
 					fmt.Fprintf(&sb, ` data-qualified="%d"`, sp.qualified)
 				}
