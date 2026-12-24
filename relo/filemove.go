@@ -98,7 +98,7 @@ func expandFileMoves(ix *mast.Index, moves []FileMove, userRelos []Relo) ([]Relo
 		if r.MoveTo == "" {
 			r.MoveTo = info.move.To
 		}
-		skipIdent[r.Ident] = true
+		skipIdent[def.Ident] = true
 	}
 
 	// Synthesize a Relo per top-level decl, skipping any ident already
