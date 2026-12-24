@@ -146,3 +146,20 @@ func TestFromRulesDottedAttach(t *testing.T) {
 		}
 	}
 }
+
+func TestFromRules_EmbeddedField(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadFromRulesIndex(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.21\n",
+		"a.go":   "package m\ntype Inner struct{}\ntype Outer struct{Inner}\n",
+	})
+	for _, rule := range []string{"Outer.Inner -> x.go", "Outer.Inner=New"} {
+		f, err := rules.Parse("test", []byte(rule))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = relo.FromRules(ix, f.Rules, dir); err == nil || !strings.Contains(err.Error(), "embedded field") {
+			t.Errorf("%s: %v", rule, err)
+		}
+	}
+}

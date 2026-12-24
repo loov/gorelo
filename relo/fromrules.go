@@ -91,6 +91,9 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 					}
 					continue
 				}
+				if grp := ix.Group(id); grp != nil && grp.Kind == mast.ObjectTypeName {
+					return nil, nil, fmt.Errorf("%s.%s is an embedded field; name the embedded type directly", item.Name, item.Field)
+				}
 				r.Ident = id
 				r.Rename = item.FieldRename
 				r.Remove = item.Remove
