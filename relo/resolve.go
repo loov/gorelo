@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -281,11 +282,9 @@ type definition struct {
 // synthesize adds methods for moved types and generates warnings.
 func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*resolvedRelo, plan *Plan) ([]*resolvedRelo, error) {
 	movedTypes := make(map[string]*mast.Group)
-	movedNames := make(map[string]bool)
 	movedPkgs := make(map[string]bool)
 	for _, rr := range resolved {
 		key := rr.Group.Pkg + "." + rr.Group.Name
-		movedNames[key] = true
 		if rr.Group.Kind == mast.ObjectTypeName {
 			movedTypes[key] = rr.Group
 			movedPkgs[rr.Group.Pkg] = true
@@ -423,14 +422,27 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 		// behind; FindDefs falls back to methods, which are not
 		// constructors.
 		ctorName := "New" + typ.Name
-		if movedNames[typ.Pkg+"."+ctorName] {
+		defs := ix.FindDefs(ctorName, typ.Pkg)
+		if len(defs) == 0 || defs[0].Recv != "" {
 			continue
 		}
-		if defs := ix.FindDefs(ctorName, typ.Pkg); len(defs) == 0 || defs[0].Recv != "" {
+		ctor := ix.Group(defs[0].Ident)
+		if ctor == nil {
 			continue
 		}
 		for _, id := range typ.Idents {
-			if rr := seen[definition{typ, id.File}]; id.Kind == mast.IdentDef && rr != nil && rr.isCrossPackageMove() {
+			rr := seen[definition{typ, id.File}]
+			if id.Kind != mast.IdentDef || rr == nil || !rr.isCrossPackageMove() {
+				continue
+			}
+			leftBehind := slices.ContainsFunc(ctor.Idents, func(def *mast.Ident) bool {
+				if def.Kind != mast.IdentDef || !constraintsMayOverlap(id.File.BuildTag, def.File.BuildTag) {
+					return false
+				}
+				move := seen[definition{ctor, def.File}]
+				return move == nil || (!isRemoval(move) && move.TargetDir != rr.TargetDir)
+			})
+			if leftBehind {
 				plan.Warnings.addAtf(rr, ix, "constructor %q exists but is not being moved with type %q", ctorName, typ.Name)
 				break
 			}

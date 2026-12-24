@@ -783,3 +783,33 @@ func TestResolve_DetachAttachInitMainWarnings(t *testing.T) {
 		})
 	}
 }
+
+func TestConstructorDestination(t *testing.T) {
+	t.Parallel()
+	ix := loadTestIndex(t, map[string]string{
+		"t.go": "package p\ntype T int\nfunc NewT() T {return 1}\n",
+	})
+	dir := filepath.Dir(ix.Pkgs[0].Files[0].Path)
+	dst := filepath.Join(dir, "sub", "t.go")
+	for _, tc := range []struct {
+		to   string
+		warn bool
+	}{
+		{"", true},
+		{filepath.Join(dir, "ctor.go"), true},
+		{filepath.Join(dir, "elsewhere", "ctor.go"), true},
+		{filepath.Join(dir, "sub", "ctor.go"), false},
+	} {
+		plan := &Plan{}
+		_, err := resolveTest(ix, plan, []Relo{
+			{Ident: findDefIdentInIndex(ix, "T"), MoveTo: dst},
+			{Ident: findDefIdentInIndex(ix, "NewT"), Rename: "MakeT", MoveTo: tc.to},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := hasWarning(plan, "constructor"); got != tc.warn {
+			t.Errorf("constructor to %q: warning = %v, want %v", tc.to, got, tc.warn)
+		}
+	}
+}
