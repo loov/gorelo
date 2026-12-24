@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/loov/gorelo/mast"
@@ -810,6 +811,66 @@ func TestConstructorDestination(t *testing.T) {
 		}
 		if got := hasWarning(plan, "constructor"); got != tc.warn {
 			t.Errorf("constructor to %q: warning = %v, want %v", tc.to, got, tc.warn)
+		}
+	}
+}
+
+func TestSharedMethodFollowsAllVariants(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/yes.go":    "//go:build feature\n\npackage a\ntype Shared struct{}\n",
+		"a/no.go":     "//go:build !feature\n\npackage a\ntype Shared struct{}\n",
+		"a/common.go": "package a\nfunc (Shared) Hello(){}\n",
+	})
+	var moves []Relo
+	for _, file := range []string{"yes.go", "no.go"} {
+		f := ix.FilesByPath[filepath.Join(dir, "a", file)]
+		moves = append(moves, Relo{Ident: findIdentByName(f.Syntax, "Shared"), MoveTo: filepath.Join(dir, "b", file)})
+	}
+	plan, err := Compile(ix, moves, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range plan.Edits {
+		if edit.Path == filepath.Join(dir, "b", "common.go") && strings.Contains(edit.Content, "func (Shared) Hello()") && !strings.Contains(edit.Content, "go:build") {
+			return
+		}
+	}
+	t.Fatal("missing unconditional method in b/common.go")
+}
+
+func TestRemoveReceiverVariants(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a_linux.go":   "package a\ntype T struct{}\n",
+		"a_windows.go": "package a\ntype T struct{}\n",
+		"shared.go":    "package a\nfunc(T) M(){}\nfunc Stay(){}\n",
+	})
+	var rs []Relo
+	for _, p := range []string{"a_linux.go", "a_windows.go"} {
+		f := ix.FilesByPath[filepath.Join(dir, p)]
+		rs = append(rs, Relo{Ident: findIdentByName(f.Syntax, "T"), Remove: true})
+	}
+	if _, err := Compile(ix, rs[:1], nil, &Options{NoVerify: true}); err == nil {
+		t.Error("one variant must not remove the shared method")
+	}
+	plan, err := Compile(ix, rs, nil, &Options{NoVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Edits) != 3 {
+		t.Fatalf("expected shared method to be removed: %+v", plan.Edits)
+	}
+}
+
+func TestRemoveTypeRenameMethod(t *testing.T) {
+	t.Parallel()
+	ix, _ := loadVerifyModule(t, map[string]string{"a.go": "package a\ntype T int\nfunc(T) M(){}\n"})
+	a := Relo{Ident: findDefIdentInIndex(ix, "T"), Remove: true}
+	b := Relo{Ident: findDefIdentInIndex(ix, "M"), Rename: "N"}
+	for _, rs := range [][]Relo{{a, b}, {b, a}} {
+		if _, err := Compile(ix, rs, nil, nil); !errContains(err, "removed") {
+			t.Errorf("got %v", err)
 		}
 	}
 }

@@ -310,7 +310,11 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 					continue
 				}
 				// A shared method must not follow an arbitrary variant.
-				typeRelo := seen[definition{typ, variantDef(typ, file)}]
+				variant := variantDef(typ, file)
+				typeRelo := seen[definition{typ, variant}]
+				if variant == nil {
+					typeRelo = sharedRelocation(typ, seen, nil)
+				}
 				if typeRelo == nil || !typeRelo.isCrossFileMove() || (typeRelo.FromFileMove != nil && !typeRelo.isCrossPackageMove()) {
 					continue
 				}
@@ -340,7 +344,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 				// cross-package move puts it in a file of the same
 				// name beside the target, which keeps the constraint.
 				targetFile := typeRelo.TargetFile
-				if typeRelo.File != nil && file.BuildTag != "" && file.BuildTag != typeRelo.File.BuildTag && !isRemoval(typeRelo) {
+				if typeRelo.File != nil && file.BuildTag != typeRelo.File.BuildTag && !isRemoval(typeRelo) {
 					if filepath.Dir(file.Path) == typeRelo.TargetDir {
 						continue
 					}
@@ -369,6 +373,9 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 				}
 
 				if existing != nil {
+					if isRemoval(typeRelo) && existing.Relo.Rename != "" {
+						return nil, fmt.Errorf("cannot rename %s.%s: receiver type is removed", recvType, grp.Name)
+					}
 					existing.TargetFile = targetFile
 					existing.Relo.MoveTo = targetFile
 					initResolvedDirs(existing)
@@ -569,19 +576,28 @@ func (cc *compileCtx) relocationFor(grp *mast.Group, file *mast.File) *resolvedR
 	if def := variantDef(grp, file); def != nil {
 		return cc.byDef[definition{grp, def}]
 	}
-	// mast also links uses across disjoint tags. With no unique match,
-	// follow a move only when the entire group shares it.
+	shared := sharedRelocation(grp, cc.byDef, cc.hasStub)
+	if shared != nil && isRemoval(shared) {
+		return nil
+	}
+	return shared
+}
+
+// sharedRelocation follows a move only when all definitions agree.
+// Callers use stubs to decide whether to rewrite references. Methods
+// follow their receiver even when some variants leave stubs behind.
+func sharedRelocation(grp *mast.Group, byDef map[definition]*resolvedRelo, hasStub func(*resolvedRelo) bool) *resolvedRelo {
 	var shared *resolvedRelo
 	for _, id := range grp.Idents {
 		if id.Kind != mast.IdentDef || id.File == nil {
 			continue
 		}
-		rr := cc.byDef[definition{grp, id.File}]
-		if rr == nil || isRemoval(rr) {
+		rr := byDef[definition{grp, id.File}]
+		if rr == nil {
 			return nil
 		}
-		if shared != nil && (shared.TargetDir != rr.TargetDir ||
-			shared.targetKind() != rr.targetKind() || cc.hasStub(shared) != cc.hasStub(rr)) {
+		if shared != nil && (isRemoval(shared) != isRemoval(rr) || shared.TargetDir != rr.TargetDir ||
+			shared.targetKind() != rr.targetKind() || hasStub != nil && hasStub(shared) != hasStub(rr)) {
 			return nil
 		}
 		shared = rr
