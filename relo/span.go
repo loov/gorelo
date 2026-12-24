@@ -234,10 +234,19 @@ func declByteRange(fset *token.FileSet, decl ast.Node, doc *ast.CommentGroup, fi
 	startOff := fset.Position(start).Offset
 	endOff := fset.Position(end).Offset
 
-	// Take a trailing line comment along with the declaration.
-	if i := endOff; i < len(src) {
+	// Include comments beginning on the same line, even when a
+	// block comment continues across a CRLF boundary.
+	for i := endOff; i < len(src); {
+
 		for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
 			i++
+		}
+		if bytes.HasPrefix(src[i:], []byte("/*")) {
+			if j := bytes.Index(src[i+2:], []byte("*/")); j >= 0 {
+				i += j + 4
+				endOff = i
+				continue
+			}
 		}
 		if bytes.HasPrefix(src[i:], []byte("//")) {
 			for i < len(src) && src[i] != '\n' && src[i] != '\r' {
@@ -245,6 +254,7 @@ func declByteRange(fset *token.FileSet, decl ast.Node, doc *ast.CommentGroup, fi
 			}
 			endOff = i
 		}
+		break
 	}
 
 	// Extend end to include trailing newlines.

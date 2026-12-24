@@ -445,3 +445,14 @@ func TestByteRange_CRLF(t *testing.T) {
 		t.Errorf("specByteRange = %q, want %q", got, want)
 	}
 }
+
+func TestDeclTrailingBlockComments(t *testing.T) {
+	t.Parallel()
+	want := "func F() {} /* first */ /* second\r\nline */\r\n"
+	src := "package p\r\n" + want + "// G doc\r\nfunc G(){}\r\n"
+	syntax, fset := parseSource(t, src)
+	start, end := declByteRange(fset, syntax.Decls[0], nil, &mast.File{Src: []byte(src), Syntax: syntax})
+	if got := src[start:end]; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
