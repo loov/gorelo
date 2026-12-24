@@ -839,6 +839,28 @@ func TestSharedMethodFollowsAllVariants(t *testing.T) {
 	t.Fatal("missing unconditional method in b/common.go")
 }
 
+func TestSameModuleThroughSymlink(t *testing.T) {
+	t.Parallel()
+	_, dir := loadVerifyModule(t, map[string]string{"a/a.go": "package a\nfunc F(){}\n"})
+	src := filepath.Join(dir, "a", "a.go")
+	for _, tt := range []struct {
+		name, target string
+		outside      bool
+	}{
+		{"inside", filepath.Dir(src), false},
+		{"outside", t.TempDir(), true},
+	} {
+		link := filepath.Join(dir, tt.name)
+		if err := os.Symlink(tt.target, link); err != nil {
+			t.Skip("symlinks not supported:", err)
+		}
+		err := checkSameModule(src, filepath.Join(link, "new", "b.go"))
+		if (err != nil) != tt.outside {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+	}
+}
+
 func TestRemoveReceiverVariants(t *testing.T) {
 	t.Parallel()
 	ix, dir := loadVerifyModule(t, map[string]string{

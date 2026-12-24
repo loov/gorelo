@@ -651,6 +651,20 @@ func absMoveTo(p string) string {
 // moduleRoot returns the directory holding the nearest go.mod at or above
 // dir, or "" when there is none.
 func moduleRoot(dir string) string {
+	// The destination may be new. Start at its nearest existing
+	// ancestor so a symlink cannot hide a move outside the module.
+	for {
+		physical, err := filepath.EvalSymlinks(dir)
+		if err == nil {
+			dir = physical
+			break
+		}
+		parent := filepath.Dir(dir)
+		if !os.IsNotExist(err) || parent == dir {
+			return ""
+		}
+		dir = parent
+	}
 	for {
 		if mast.ReadModulePath(dir) != "" {
 			return dir
