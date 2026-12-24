@@ -1,20 +1,20 @@
 # With several packages declaring the same names, --rules qualifies each
 # name with its package, so check can tell them apart.
 exec gorelo cluster --rules
-stdout '^    \./\.Store$'
-stdout '^    \./p\.Store$'
-stdout '^    \./p\.Server\.Stop$'
+stdout '^    \./\.:Store$'
+stdout '^    \./p:Store$'
+stdout '^    \./p:Server\.Stop$'
 cp stdout split.rules
 exec gorelo check split.rules
 stdout 'move +type +Store +a\.go -> store\.go'
 stdout 'move +type +Store +p/a\.go -> p/store\.go'
 stdout 'move +method +Stop +p/more\.go -> p/server\.go'
 
-# From a subdirectory the parent package is spelled "../.".
+# From a subdirectory the parent package is spelled "./..:".
 cd p
 exec gorelo cluster --rules ..
-stdout '^    \.\./\.Store$'
-stdout '^    \./\.Store$'
+stdout '^    \./\.\.:Store$'
+stdout '^    \./\.:Store$'
 cp stdout split.rules
 exec gorelo check split.rules
 stdout 'move +type +Store +\.\./a\.go -> \.\./store\.go'
@@ -52,3 +52,10 @@ type Config struct{ Port int }
 package p
 
 func (s *Server) Stop() { _ = s.cfg }
+-- foo.v2-beta/a.go --
+package foo
+
+type First struct{ A Second }
+type Second struct{}
+type Third struct{ B Fourth }
+type Fourth struct{}

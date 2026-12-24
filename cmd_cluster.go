@@ -120,12 +120,8 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 			qualifier := ""
 			if len(ix.Pkgs) > 1 {
 				rel := relPath(absDir, packageDir(pkg))
-				qualifier = "./" + rel + "."
-				// "." and ".." need a "/" before the name's "." so
-				// rules do not read "./..." or "./...Store".
-				if rel == "." || strings.HasSuffix(rel, "..") {
-					qualifier = rel + "/."
-				}
+				// A colon keeps dots in the last directory component literal.
+				qualifier = "./" + rel + ":"
 			}
 			c.writeRules(w, qualifier, g, stats, used)
 			continue
