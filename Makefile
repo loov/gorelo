@@ -32,7 +32,7 @@ $(STATICCHECK_TARGETS): staticcheck/%:
 
 .PHONY: deadcode
 deadcode:
-	@out=$$(deadcode -test ./...); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
+	@out=$$(deadcode -test ./...) || exit $$?; if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
 .PHONY: quickcheck
 quickcheck: deadcode
