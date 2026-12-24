@@ -79,7 +79,7 @@ func detachMethod(cc *compileCtx, rr *resolvedRelo, callSites bool) error {
 		return fmt.Errorf("cannot detach %q: cannot find method declaration", rr.Group.Name)
 	}
 
-	typeParams, err := detachTypeParams(ix, rr, fd)
+	typeParams, err := detachTypeParams(cc, rr, fd)
 	if err != nil {
 		return err
 	}
@@ -207,7 +207,8 @@ func fieldListTypes(fl *ast.FieldList) []ast.Expr {
 // Apply[string](l, f), with the receiver's type arguments inferred from
 // the receiver argument. Returns an error when the receiver type
 // parameters cannot be reconstructed.
-func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl) (string, error) {
+func detachTypeParams(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) (string, error) {
+	ix := cc.ix
 	var parts []string
 	if tp := fd.Type.TypeParams; tp != nil && len(tp.List) > 0 {
 		parts = append(parts, formatTypeParams(tp, ix.Fset))
@@ -239,13 +240,13 @@ func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl) (strin
 				rename[g] = id.Name
 			}
 		}
-		src := fileContent(ix.Group(recvType).DefIdent().File)
+		source := ix.Group(recvType).DefIdent().File
 		for i, a := range args {
-			// Constraint text is copied from the type declaration;
-			// constraints naming imports or unexported identifiers of
-			// the source package are not re-qualified for
-			// cross-package targets.
-			parts = append(parts, a.(*ast.Ident).Name+" "+renameIdents(ix, src, constraints[i], rename))
+			text, err := copiedConstraint(cc, rr, source, constraints[i], rename)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, a.(*ast.Ident).Name+" "+text)
 		}
 	}
 	if len(parts) == 0 {
@@ -254,26 +255,31 @@ func detachTypeParams(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl) (strin
 	return "[" + strings.Join(parts, ", ") + "]", nil
 }
 
-// renameIdents returns the source text of node with the idents of the
-// groups in rename replaced by their new names.
-func renameIdents(ix *mast.Index, src []byte, node ast.Node, rename map[*mast.Group]string) string {
-	tf := ix.Fset.File(node.Pos())
-	start, end := tf.Offset(node.Pos()), tf.Offset(node.End())
-	var out []byte
-	last := start
-	ast.Inspect(node, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		if name, ok := rename[ix.Group(id)]; ok {
-			off := tf.Offset(id.Pos())
-			out = append(append(out, src[last:off]...), name...)
-			last = off + len(id.Name)
+// copiedConstraint rewrites a copy of the constraint for the detached
+// function. Share the destination's imports, but keep the edits separate
+// because the type declaration retains its own parameter names.
+func copiedConstraint(cc *compileCtx, rr *resolvedRelo, source *mast.File, expr ast.Expr, rename map[*mast.Group]string) (string, error) {
+	tf := cc.ix.Fset.File(expr.Pos())
+	s := &span{File: source, Start: tf.Offset(expr.Pos()), End: tf.Offset(expr.End())}
+	copyCtx := *cc
+	copyCtx.edits = &ed.Plan{RejectNestedEdits: true}
+	move := *rr
+	move.File = source
+	rewriteSpanQualifiers(&copyCtx, &move, s, "detach-constraint")
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if name, ok := rename[cc.ix.Group(id)]; ok {
+				emitEdit(copyCtx.edits, source.Path, tf.Offset(id.Pos()), tf.Offset(id.End()), name, "detach-type-parameter")
+			}
 		}
 		return true
 	})
-	return string(append(out, src[last:end]...))
+	// Every edit lies in the constraint, so its start offset is unchanged.
+	out, err := copyCtx.edits.Apply(map[string][]byte{source.Path: fileContent(source)[:s.End]})
+	if err != nil {
+		return "", fmt.Errorf("copying receiver constraint: %w", err)
+	}
+	return string(out[source.Path][s.Start:]), nil
 }
 
 func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typeParams string, edits *ed.Plan) {

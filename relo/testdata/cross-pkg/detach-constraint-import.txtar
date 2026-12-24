@@ -1,0 +1,35 @@
+Box.Unbox=! -> dest/value.go
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/src/type.go --
+package src
+
+import "cmp"
+
+type Box[T cmp.Ordered, U Key] struct{ V T }
+
+type Key interface{ ~int }
+-- input/src/value.go --
+package src
+
+func (b Box[X, Y]) Unbox() X { return b.V }
+-- golden/src/type.go --
+package src
+
+import "cmp"
+
+type Box[T cmp.Ordered, U Key] struct{ V T }
+
+type Key interface{ ~int }
+-- golden/dest/value.go --
+package dest
+
+import (
+	"cmp"
+	"example.com/pkg/src"
+)
+
+func Unbox[X cmp.Ordered, Y src.Key](b src.Box[X, Y]) X { return b.V }
