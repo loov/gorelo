@@ -1,6 +1,7 @@
 package mast_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -1022,5 +1023,23 @@ func TestVarAndConstDeclsHaveNamedGroups(t *testing.T) {
 		if grp.Name != name {
 			t.Errorf("expected group name %s, got %s", name, grp.Name)
 		}
+	}
+}
+
+// This dependency is absent from the host package on every platform.
+// Only the second load of imports seen during parsing can resolve F.
+func TestTagOnlyMissingDep(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"base.go":    "package m\n",
+		"variant.go": "//go:build extra\n\npackage m\nimport \"m/dep\"\nvar _=dep.T{}.F\n",
+		"dep/dep.go": "package dep\ntype T struct{F int}\n",
+	})
+	ix, err := mast.Load(&mast.Config{Dir: dir, Env: append(os.Environ(), "GOFLAGS=-tags=")}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := groupAt(t, ix, "variant.go", "F", 0); g.Kind != mast.ObjectField || g.Pkg != "m/dep" {
+		t.Errorf("want m/dep field F, got %v", g)
 	}
 }

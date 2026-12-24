@@ -128,18 +128,24 @@ func TestReceiverVariable(t *testing.T) {
 	funcU := findIdentsInFile(ix, "u", "funcs.go")
 	scopingU := findIdentsInFunc(ix, "u", "scoping.go", "Rename")
 	if len(funcU) == 0 || len(scopingU) == 0 {
-		t.Skip("receiver variable idents not found in both files")
+		t.Fatal("receiver variable idents not found in both files")
 	}
 
 	funcUGroups := map[*mast.Group]bool{}
 	for _, id := range funcU {
-		if g := ix.Group(id); g != nil {
-			funcUGroups[g] = true
+		g := ix.Group(id)
+		if g == nil {
+			t.Fatalf("untracked receiver at %v", ix.Fset.Position(id.Pos()))
 		}
+		funcUGroups[g] = true
 	}
 
 	for _, id := range scopingU {
-		if g := ix.Group(id); g != nil && funcUGroups[g] {
+		g := ix.Group(id)
+		if g == nil {
+			t.Fatalf("untracked receiver at %v", ix.Fset.Position(id.Pos()))
+		}
+		if funcUGroups[g] {
 			t.Error("receiver 'u' in funcs.go and scoping.go should be in separate groups")
 			break
 		}
