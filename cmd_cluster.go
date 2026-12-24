@@ -62,7 +62,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 	jsonResults := []any{}
 	first := true
 	for _, pkg := range pkgs {
-		g, nodeGroups := buildGraph(ix, absDir, pkg)
+		g, methods := buildGraph(ix, absDir, pkg)
 		if g.NumNodes() < 2 {
 			if c.jsonOutput {
 				jsonResults = append(jsonResults, c.jsonResult(pkg, g, nil, 0))
@@ -137,7 +137,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 			continue
 		}
 
-		c.writeText(w, ix, pkg, g, nodeGroups, stats, modularity, absDir)
+		c.writeText(w, pkg, g, methods, stats, modularity, absDir)
 	}
 
 	if c.jsonOutput {
@@ -148,7 +148,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 	return nil
 }
 
-func (c *cmdCluster) writeText(w io.Writer, ix *mast.Index, pkg *mast.Package, g *cluster.Graph, nodeGroups map[int]*mast.Group, stats []cluster.CommunityStat, modularity float64, absDir string) {
+func (c *cmdCluster) writeText(w io.Writer, pkg *mast.Package, g *cluster.Graph, methods map[int][]methodInfo, stats []cluster.CommunityStat, modularity float64, absDir string) {
 	totalEdges := 0
 	for _, adj := range g.Adj {
 		totalEdges += len(adj)
@@ -174,13 +174,8 @@ func (c *cmdCluster) writeText(w io.Writer, ix *mast.Index, pkg *mast.Package, g
 		// Show methods under their type. Only same-file methods are merged
 		// into the type's node; the others are listed as their own nodes.
 		for _, nodeID := range st.Nodes {
-			grp := nodeGroups[nodeID]
-			if grp == nil || grp.Kind != mast.ObjectTypeName {
-				continue
-			}
-			methods := collectMethods(ix, grp, absDir)
-			for _, m := range methods {
-				fmt.Fprintf(w, "    %-7s %-30s %s:%d\n", "method", grp.Name+"."+m.name, m.file, m.line)
+			for _, m := range methods[nodeID] {
+				fmt.Fprintf(w, "    %-7s %-30s %s:%d\n", "method", g.Nodes[nodeID].Label+"."+m.name, m.file, m.line)
 			}
 		}
 		fmt.Fprintln(w)
@@ -299,44 +294,10 @@ func methodWithType(typ, method *mast.Group) bool {
 	return true
 }
 
-func collectMethods(ix *mast.Index, typeGrp *mast.Group, absDir string) []methodInfo {
-	var methods []methodInfo
-	for _, pkg := range ix.Pkgs {
-		for _, file := range pkg.Files {
-			for _, decl := range file.Syntax.Decls {
-				fd, ok := decl.(*ast.FuncDecl)
-				if !ok || fd.Recv == nil {
-					continue
-				}
-				if mast.ReceiverTypeName(fd.Recv) != typeGrp.Name {
-					continue
-				}
-				methodGrp := ix.Group(fd.Name)
-				if methodGrp == nil || methodGrp.Pkg != typeGrp.Pkg || isTestFile(file.Path) || !methodWithType(typeGrp, methodGrp) {
-					continue
-				}
-				pos := physicalLocation(ix, absDir, fd.Name)
-				methods = append(methods, methodInfo{
-					name: fd.Name.Name,
-					file: pos.File,
-					line: pos.Line,
-				})
-			}
-		}
-	}
-	sort.SliceStable(methods, func(i, j int) bool {
-		if methods[i].file != methods[j].file {
-			return methods[i].file < methods[j].file
-		}
-		return methods[i].line < methods[j].line
-	})
-	return methods
-}
-
 // buildGraph creates a weighted intra-package dependency graph.
 // Only declarations within pkg become nodes. References to other packages
 // are ignored, keeping the analysis focused on internal structure.
-func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Graph, map[int]*mast.Group) {
+func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Graph, map[int][]methodInfo) {
 	type nodeInfo struct {
 		id    int
 		group *mast.Group
@@ -484,12 +445,27 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 		}
 	}
 
-	nodeGroups := make(map[int]*mast.Group, len(nodes))
+	// The type node already holds every method merged into it.
+	methods := make(map[int][]methodInfo)
 	for _, ni := range nodes {
-		nodeGroups[ni.id] = ni.group
+		if ni.kind != "type" {
+			continue
+		}
+		for _, decl := range ni.declNodes {
+			if fd, ok := decl.(*ast.FuncDecl); ok {
+				pos := physicalLocation(ix, absDir, fd.Name)
+				methods[ni.id] = append(methods[ni.id], methodInfo{name: fd.Name.Name, file: pos.File, line: pos.Line})
+			}
+		}
+		ms := methods[ni.id]
+		sort.SliceStable(ms, func(i, j int) bool {
+			if ms[i].file != ms[j].file {
+				return ms[i].file < ms[j].file
+			}
+			return ms[i].line < ms[j].line
+		})
 	}
-
-	return g, nodeGroups
+	return g, methods
 }
 
 func isTestFile(path string) bool {

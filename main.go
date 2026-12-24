@@ -197,7 +197,7 @@ Examples:
   gorelo grep 'recover()' 'DB.*'       # restrict to methods of type DB
 
   gorelo cluster               # suggest groupings for every package
-  gorelo cluster ./pkg         # one package (directory or import path)
+  gorelo cluster ./pkg         # package and descendants (directory or import path)
   gorelo cluster --gamma 2     # higher gamma, more and smaller clusters
   gorelo cluster --rules ./pkg # print the groupings as move rules
 
