@@ -109,6 +109,11 @@ func (a *assembler) gatherInputs() (inputs, originals map[string][]byte, err err
 	inputs = make(map[string][]byte, len(inputPaths))
 	originals = make(map[string][]byte, len(inputPaths))
 	for path := range inputPaths {
+		// File moves are create-only. Never adopt a destination that
+		// appeared after expansion as an original we may overwrite.
+		if _, ok := a.moveSource[path]; ok {
+			continue
+		}
 		if f := a.ix.FilesByPath[path]; f != nil {
 			inputs[path] = f.Src
 			originals[path] = f.Src
@@ -125,9 +130,6 @@ func (a *assembler) gatherInputs() (inputs, originals map[string][]byte, err err
 		// lands after it. File-move targets start empty because the
 		// whole-file Move carries the complete content including the
 		// package clause.
-		if _, ok := a.moveSource[path]; ok {
-			continue
-		}
 		if rrs, ok := a.byTarget[path]; ok {
 			inputs[path] = []byte(buildTargetPreamble(a.compileCtx, rrs))
 		}
