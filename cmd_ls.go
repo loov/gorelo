@@ -206,8 +206,8 @@ type lsEntry struct {
 	Refs     *int     `json:"refs,omitempty"`
 	Deps     []string `json:"deps,omitempty"`
 
-	ident  *ast.Ident // defining ident, not serialized
-	syntax *ast.File  // file declaring ident, not serialized
+	ident *ast.Ident // defining ident, not serialized
+	node  ast.Node   // declaration or per-name spec for dependency queries
 }
 
 func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
@@ -225,10 +225,10 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
 					entry := lsEntry{
-						Name:   d.Name.Name,
-						Kind:   "func",
-						ident:  d.Name,
-						syntax: file.Syntax,
+						Name:  d.Name.Name,
+						Kind:  "func",
+						ident: d.Name,
+						node:  d,
 					}
 					if d.Recv != nil {
 						entry.Kind = "method"
@@ -246,6 +246,12 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 						continue
 					}
 					kind := genDeclKind(d.Tok)
+					deps := make(map[*ast.Ident]ast.Spec)
+					if d.Tok != token.TYPE {
+						for name, spec := range namedSpecs(d) {
+							deps[name] = spec
+						}
+					}
 					singleSpec := len(d.Specs) == 1
 					for _, spec := range d.Specs {
 						switch s := spec.(type) {
@@ -253,7 +259,7 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 							if !filter.match(ix, s.Name) {
 								continue
 							}
-							entry := lsEntry{Name: s.Name.Name, Kind: kind, ident: s.Name, syntax: file.Syntax}
+							entry := lsEntry{Name: s.Name.Name, Kind: kind, ident: s.Name, node: s}
 							if singleSpec {
 								entry.Line, entry.EndLine = declLines(ix.Fset, d, d.Doc)
 							} else {
@@ -266,7 +272,7 @@ func collectDecls(ix *mast.Index, absDir string, filter *lsFilter) []lsFile {
 								if !filter.match(ix, name) {
 									continue
 								}
-								entry := lsEntry{Name: name.Name, Kind: kind, ident: name, syntax: file.Syntax}
+								entry := lsEntry{Name: name.Name, Kind: kind, ident: name, node: deps[name]}
 								if singleSpec {
 									entry.Line, entry.EndLine = declLines(ix.Fset, d, d.Doc)
 								} else {
@@ -321,13 +327,7 @@ func enrichDecls(ix *mast.Index, files []lsFile, detail lsDetail) {
 			}
 
 			if detail.deps {
-				// Look in the entry's own file: build-tag variants share a
-				// group but each has its own declaration.
-				node := findDeclNode(d.syntax, d.ident)
-				if node == nil {
-					continue
-				}
-				d.Deps = collectDeclDeps(ix, node, grp)
+				d.Deps = collectDeclDeps(ix, d.node, grp)
 			}
 		}
 	}
