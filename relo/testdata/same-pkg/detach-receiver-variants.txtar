@@ -1,0 +1,39 @@
+a_linux.go:S#Start=!
+a_other.go:S#Start=!
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/s.go --
+package pkg
+
+type S struct{}
+-- input/a_linux.go --
+package pkg
+
+func (s *S) Start() {}
+func run(s S)       { s.Start() }
+-- input/a_other.go --
+//go:build !linux
+
+package pkg
+
+func (s S) Start() {}
+func run(s S)      { s.Start() }
+-- golden/s.go --
+package pkg
+
+type S struct{}
+-- golden/a_linux.go --
+package pkg
+
+func Start(s *S) {}
+func run(s S)    { Start(&s) }
+-- golden/a_other.go --
+//go:build !linux
+
+package pkg
+
+func Start(s S) {}
+func run(s S)   { Start(s) }

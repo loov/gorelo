@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	ed "github.com/loov/gorelo/edit"
+	"github.com/loov/gorelo/internal/buildtags"
 	"github.com/loov/gorelo/mast"
 )
 
@@ -336,7 +337,24 @@ func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typePar
 func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 	ix, edits, imports := cc.ix, cc.edits, cc.imports
 	sameSrcPkg := !rr.isCrossPackageMove() && rr.File != nil
-	_, ptrRecv := fd.Recv.List[0].Type.(*ast.StarExpr)
+	// A shared call has one argument list. Only definitions whose
+	// constraints overlap it can determine its receiver shape.
+	type variantShape struct {
+		tag     string
+		pointer bool
+	}
+	var variants []variantShape
+	for _, id := range rr.Group.Idents {
+		if id.Kind == mast.IdentDef && id.File != nil {
+			other := cc.byDef[definition{rr.Group, id.File}]
+			decl, ok := other.enclosingDecl().(*ast.FuncDecl)
+			if !ok || decl.Recv == nil {
+				return fmt.Errorf("cannot detach %q: missing method declaration in %s", rr.Group.Name, id.File.Path)
+			}
+			_, ptr := ast.Unparen(decl.Recv.List[0].Type).(*ast.StarExpr)
+			variants = append(variants, variantShape{id.File.BuildTag, ptr})
+		}
+	}
 
 	parents := make(parentsCache)
 	for _, id := range rr.Group.Idents {
@@ -346,6 +364,20 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 		sel, call := enclosingCallExpr(parents.of(id.File.Syntax), id.Ident)
 		if sel == nil {
 			continue
+		}
+
+		_, ptrRecv := ast.Unparen(fd.Recv.List[0].Type).(*ast.StarExpr)
+		if len(variants) > 1 {
+			found := false
+			for _, variant := range variants {
+				if !buildtags.Overlap(id.File.BuildTag, variant.tag) {
+					continue
+				}
+				if found && variant.pointer != ptrRecv {
+					return fmt.Errorf("cannot detach %q at %v: receiver differs across build variants", rr.Group.Name, ix.Fset.Position(id.Ident.Pos()))
+				}
+				ptrRecv, found = variant.pointer, true
+			}
 		}
 
 		filePath := id.File.Path
