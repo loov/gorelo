@@ -63,7 +63,7 @@ func TestHandleFileServesLoadedSource(t *testing.T) {
 	}
 }
 
-func loadTestServer(t *testing.T, src string) *server {
+func loadTestServer(t testing.TB, src string) *server {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -248,4 +248,19 @@ func TestQualifierGroups(t *testing.T) {
 		}
 	}
 	t.Fatal("missing import group")
+}
+
+func BenchmarkGroupLongLine(b *testing.B) {
+	s := loadTestServer(b, "package m\nfunc Foo(){}\nfunc F(){"+strings.Repeat("Foo();", 4000)+"}\n")
+	for g, id := range s.groupIDs {
+		if g.Name != "Foo" {
+			continue
+		}
+		req := httptest.NewRequest(http.MethodGet, "/group?id="+strconv.Itoa(id), nil)
+		for b.Loop() {
+			s.handleGroup(httptest.NewRecorder(), req)
+		}
+		return
+	}
+	b.Fatal("missing Foo")
 }

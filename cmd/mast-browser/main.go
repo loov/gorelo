@@ -487,10 +487,10 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 
 	// Collect idents grouped by file path.
 	type identInfo struct {
-		line int
-		col  int // 1-based UTF-16 column
-		len  int // length in UTF-16 code units
-		kind string
+		line   int
+		offset int // byte offset in the line
+		len    int // length in UTF-16 code units
+		kind   string
 	}
 	byFile := map[string][]identInfo{} // absolute path → idents
 	filePkg := map[string]string{}     // absolute path → package path
@@ -515,10 +515,10 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		byFile[path] = append(byFile[path], identInfo{
-			line: pos.Line,
-			col:  utf16Len(lineText[:min(max(pos.Column-1, 0), len(lineText))]) + 1,
-			len:  utf16Len(ident.Ident.Name),
-			kind: kind,
+			line:   pos.Line,
+			offset: min(max(pos.Column-1, 0), len(lineText)),
+			len:    utf16Len(ident.Ident.Name),
+			kind:   kind,
 		})
 	}
 
@@ -530,7 +530,12 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 
 	for _, path := range fileOrder {
 		idents := byFile[path]
-		sort.Slice(idents, func(i, j int) bool { return idents[i].line < idents[j].line })
+		sort.Slice(idents, func(i, j int) bool {
+			if idents[i].line != idents[j].line {
+				return idents[i].line < idents[j].line
+			}
+			return idents[i].offset < idents[j].offset
+		})
 		fileLines := s.fileLines[path]
 
 		// Merge overlapping context ranges.
@@ -538,7 +543,14 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 		var cur *groupSnippet
 		curEnd := 0 // exclusive 0-based end of current snippet
 
+		// Convert each prefix once, even on long lines with many references.
+		var line, offset, col int
 		for _, id := range idents {
+			if line != id.line {
+				line, offset, col = id.line, 0, 1
+			}
+			col += utf16Len(fileLines[line-1][offset:id.offset])
+			offset = id.offset
 			start := max(id.line-1-contextRadius, 0)
 			end := min(id.line-1+contextRadius+1, len(fileLines))
 
@@ -559,7 +571,7 @@ func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
 				}
 				curEnd = end
 			}
-			cur.Highlights = append(cur.Highlights, groupHighlight{Line: id.line, Col: id.col, Len: id.len, Kind: id.kind})
+			cur.Highlights = append(cur.Highlights, groupHighlight{Line: id.line, Col: col, Len: id.len, Kind: id.kind})
 		}
 		if cur != nil {
 			gf.Snippets = append(gf.Snippets, *cur)
