@@ -1,6 +1,7 @@
 package mast_test
 
 import (
+	"go/scanner"
 	"os"
 	"path/filepath"
 	"slices"
@@ -328,4 +329,21 @@ func TestDiscoverPkgNameSkipsIgnoreConjunction(t *testing.T) {
 	if !hasPkg(ix, "m/p") {
 		t.Error("m/p not loaded")
 	}
+}
+
+func TestSyntaxErrorPhysicalLocation(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"broken.go": "package m\n//line other.go:42\nvar A = )\n",
+	})
+	for _, err := range ix.Errors {
+		if list, ok := err.(scanner.ErrorList); ok {
+			pos := list[0].Pos
+			if filepath.Base(pos.Filename) != "broken.go" || pos.Line != 3 {
+				t.Errorf("syntax error reported at %v, want broken.go:3", pos)
+			}
+			return
+		}
+	}
+	t.Fatalf("no syntax errors in %v", ix.Errors)
 }

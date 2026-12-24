@@ -6,6 +6,7 @@ import (
 	"go/build"
 	"go/build/constraint"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"maps"
@@ -199,6 +200,14 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 
 		f, parseErr := parser.ParseFile(ix.Fset, path, src, parser.ParseComments)
 		if parseErr != nil {
+			// Callers use syntax errors to identify files unsafe to edit.
+			// A //line directive can redirect the parser to another file.
+			if list, ok := parseErr.(scanner.ErrorList); ok && f != nil && f.FileStart.IsValid() {
+				tf := ix.Fset.File(f.FileStart)
+				for _, e := range list {
+					e.Pos = tf.PositionFor(tf.Pos(e.Pos.Offset), false)
+				}
+			}
 			errs = append(errs, parseErr)
 			// Without a package clause (an empty file) there is
 			// nothing to load.
