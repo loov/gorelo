@@ -7,6 +7,27 @@ import (
 	ed "github.com/loov/gorelo/edit"
 )
 
+// movedDeclarations visits each source span once. A const block
+// moving as a unit has a resolvedRelo for every name but takes one
+// qualifier pass and one Move.
+func (cc *compileCtx) movedDeclarations(yield func(*resolvedRelo, *span) bool) {
+	seen := make(map[ed.Span]bool)
+	for _, rr := range cc.resolved {
+		s := cc.spans[rr]
+		if s == nil || !rr.isCrossFileMove() {
+			continue
+		}
+		key := ed.Span{Path: rr.File.Path, Start: s.Start, End: s.End}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if !yield(rr, s) {
+			return
+		}
+	}
+}
+
 // rewriteAllCrossFileQualifiers rewrites qualifier references inside
 // every cross-file-moved span in a single pass: renames, cross-target
 // package qualifications, self-import removals and import-alias
@@ -16,14 +37,7 @@ import (
 // install them in the destination file. Per-decl extractions and file
 // moves share this loop; only the Move emission differs.
 func rewriteAllCrossFileQualifiers(cc *compileCtx) {
-	for _, rr := range cc.resolved {
-		if !rr.isCrossFileMove() || rr.File == nil {
-			continue
-		}
-		s := cc.spans[rr]
-		if s == nil {
-			continue
-		}
+	for rr, s := range cc.movedDeclarations {
 		origin := "extract"
 		if rr.FromFileMove != nil {
 			origin = "filemove"
@@ -37,29 +51,11 @@ func rewriteAllCrossFileQualifiers(cc *compileCtx) {
 // is wrapped and separated correctly. File-move-synthesized relos are
 // skipped; emitFileMoveEdits moves their whole file.
 func emitCrossFileExtraction(cc *compileCtx) {
-	spans, edits := cc.spans, cc.edits
-	type spanKey struct {
-		path       string
-		start, end int
-	}
-	emittedSpan := make(map[spanKey]bool)
-
-	for _, rr := range cc.resolved {
-		if !rr.isCrossFileMove() || rr.File == nil || rr.FromFileMove != nil {
-			continue
-		}
-		s := spans[rr]
-		if s == nil {
+	for rr, s := range cc.movedDeclarations {
+		if rr.FromFileMove != nil {
 			continue
 		}
 		srcPath := rr.File.Path
-
-		key := spanKey{srcPath, s.Start, s.End}
-		if emittedSpan[key] {
-			continue
-		}
-		emittedSpan[key] = true
-
 		var opts ed.MoveOptions
 		if s.IsGrouped {
 			opts.GroupKeyword = s.Keyword
@@ -73,7 +69,7 @@ func emitCrossFileExtraction(cc *compileCtx) {
 		} else {
 			opts.GroupRender = goItemRenderer()
 		}
-		edits.Move(
+		cc.edits.Move(
 			ed.Span{Path: srcPath, Start: s.Start, End: s.End},
 			ed.Anchor{Path: rr.TargetFile, Offset: -1},
 			opts,
