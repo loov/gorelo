@@ -1,0 +1,14 @@
+exec gorelo deps F
+! stdout 'method'
+exec gorelo deps G
+stdout 'I.M'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+func F(x interface{ M() }) {x.M()}
+type I interface{ M() }
+func G(x I) { x.M() }

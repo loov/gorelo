@@ -169,12 +169,19 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 // import names, labels and fields do not.
 func packageReference(ix *mast.Index, id *ast.Ident) *mast.Group {
 	g := ix.Group(id)
-	if g == nil || g.FindIdent(id, mast.IdentUse) == nil {
+	if g == nil || ix.IdentUse(id) == nil {
 		return nil
 	}
 	switch g.Kind {
-	case mast.ObjectFunc, mast.ObjectMethod:
+	case mast.ObjectFunc:
 		return g
+	case mast.ObjectMethod:
+		// Methods of local and inline interfaces have no declaration
+		// that a dependency query can select independently.
+		def := g.DefIdent()
+		if def != nil && def.File != nil && (g.IsPackageScope() || ownerIdent(def.File.Syntax, def.Ident, "") != nil) {
+			return g
+		}
 	case mast.ObjectTypeName, mast.ObjectVar, mast.ObjectConst:
 		if g.IsPackageScope() {
 			return g
