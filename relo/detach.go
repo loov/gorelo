@@ -604,7 +604,7 @@ func attachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvPar
 	}
 
 	tf := fset.File(fd.Pos())
-	remove := ed.Span{Path: path, Start: tf.Offset(fd.Type.Params.Opening) + 1, End: tf.Offset(firstField.End())}
+	remove := ed.Span{Path: path, Start: tf.Offset(fd.Type.Params.Opening) + 1, End: tf.Offset(fd.Type.Params.Closing)}
 	if len(fd.Type.Params.List) > 1 {
 		remove.End = tf.Offset(fd.Type.Params.List[1].Pos())
 	}
