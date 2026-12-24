@@ -650,3 +650,20 @@ func TestFinalNameInExternalTestPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFinalMethodNameFreed(t *testing.T) {
+	t.Parallel()
+	ix := loadTestIndex(t, map[string]string{
+		"t.go": "package p\ntype T int\nfunc (T) Old() {}\nfunc (T) New() {}\n",
+	})
+	old := findDefIdentInIndex(ix, "Old")
+	for _, vacate := range []Relo{{Ident: old, Remove: true}, {Ident: old, Detach: true}} {
+		_, err := Compile(ix, []Relo{
+			vacate,
+			{Ident: findDefIdentInIndex(ix, "New"), Rename: "Old"},
+		}, nil, nil)
+		if err != nil {
+			t.Errorf("detach=%v: %v", vacate.Detach, err)
+		}
+	}
+}

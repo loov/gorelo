@@ -652,9 +652,19 @@ func checkPromotedCollisions(cc *compileCtx, ei *embedIndex, rr *resolvedRelo, o
 	return nil
 }
 
-// memberName returns the name a member ident has after the run.
+// memberName returns the name a member has after the run, or "" if
+// it no longer belongs to the type.
 func memberName(cc *compileCtx, id *ast.Ident) string {
-	return cmp.Or(cc.targetNames[cc.ix.Group(id)], id.Name)
+	grp := cc.ix.Group(id)
+	if grp != nil && grp.Kind == mast.ObjectMethod {
+		if def := grp.FindIdent(id, mast.IdentDef); def != nil {
+			rr := cc.byDef[definition{grp, def.File}]
+			if rr != nil && (isRemoval(rr) || rr.Relo.Detach) {
+				return ""
+			}
+		}
+	}
+	return cmp.Or(cc.targetNames[grp], id.Name)
 }
 
 // findTypeGroup returns the group of the type named name declared in pkg.
