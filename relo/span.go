@@ -84,7 +84,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 			Decl: decl,
 		}
 
-		if rr.isCrossFileMove() && declSharesLine(ix.Fset, rr.File.Syntax, decl) {
+		if rr.FromFileMove == nil && rr.isCrossFileMove() && declSharesLine(ix.Fset, rr.File.Syntax, decl) {
 			return nil, fmt.Errorf("cannot move %q: its declaration shares a line with another declaration; put each declaration on its own line",
 				rr.Group.Name)
 		}
@@ -106,7 +106,7 @@ func computeSpans(cc *compileCtx) (map[*resolvedRelo]*span, error) {
 				s.Spec = spec
 				s.IsGrouped = true
 				s.Keyword = d.Tok.String()
-				if rr.isCrossFileMove() && specSharesLine(ix.Fset, d, spec) {
+				if rr.FromFileMove == nil && rr.isCrossFileMove() && specSharesLine(ix.Fset, d, spec) {
 					return nil, fmt.Errorf("cannot move %q: its spec shares a line with other parts of its %s block; put each spec on its own line",
 						rr.Group.Name, d.Tok)
 				}

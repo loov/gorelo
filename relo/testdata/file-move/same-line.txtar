@@ -1,0 +1,18 @@
+# The whole file moves, including declarations and specs sharing a line.
+
+a.go -> b.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/a.go --
+package m
+
+var X int; var Y int
+var (_ = X; Z = Y)
+-- golden/b.go --
+package m
+
+var X int; var Y int
+var (_ = X; Z = Y)
