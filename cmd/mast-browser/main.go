@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -197,24 +198,26 @@ func (s *server) handler(listen string) http.Handler {
 }
 
 type server struct {
-	ix        *mast.Index
-	dir       string
-	groupIDs  map[*mast.Group]int
-	groups    map[int]*mast.Group
-	idents    map[*ast.Ident]*mast.Ident
-	files     map[string]*mast.File // relative path → file
-	fileLines map[string][]string   // absolute path → lines
+	generation string
+	ix         *mast.Index
+	dir        string
+	groupIDs   map[*mast.Group]int
+	groups     map[int]*mast.Group
+	idents     map[*ast.Ident]*mast.Ident
+	files      map[string]*mast.File // relative path → file
+	fileLines  map[string][]string   // absolute path → lines
 }
 
 func newServer(ix *mast.Index, dir string) *server {
 	s := &server{
-		ix:        ix,
-		dir:       dir,
-		groupIDs:  map[*mast.Group]int{},
-		groups:    map[int]*mast.Group{},
-		idents:    map[*ast.Ident]*mast.Ident{},
-		files:     map[string]*mast.File{},
-		fileLines: map[string][]string{},
+		generation: rand.Text(),
+		ix:         ix,
+		dir:        dir,
+		groupIDs:   map[*mast.Group]int{},
+		groups:     map[int]*mast.Group{},
+		idents:     map[*ast.Ident]*mast.Ident{},
+		files:      map[string]*mast.File{},
+		fileLines:  map[string][]string{},
 	}
 	// Assign stable global IDs to every group, in source order.
 	nextID := 1
@@ -425,11 +428,13 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := struct {
-		Title string
-		Lines []sourceLine
+		Generation string
+		Title      string
+		Lines      []sourceLine
 	}{
-		Title: relPath,
-		Lines: lines,
+		Generation: s.generation,
+		Title:      relPath,
+		Lines:      lines,
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -469,6 +474,10 @@ type groupResponse struct {
 }
 
 func (s *server) handleGroup(w http.ResponseWriter, r *http.Request) {
+	if gen := r.URL.Query().Get("generation"); gen != "" && gen != s.generation {
+		http.Error(w, "index changed, reload the page", http.StatusConflict)
+		return
+	}
 	idStr := r.URL.Query().Get("id")
 	if idStr == "" {
 		http.Error(w, "missing id parameter", http.StatusBadRequest)

@@ -344,3 +344,19 @@ func TestPhysicalLines(t *testing.T) {
 		t.Fatalf("got %d lines", got)
 	}
 }
+
+func TestStaleGroup(t *testing.T) {
+	t.Parallel()
+	a := loadTestServer(t, "package m\nvar A int\n")
+	b := loadTestServer(t, "package m\nvar B int\n")
+	w := httptest.NewRecorder()
+	a.handleFile(w, httptest.NewRequest("GET", "/file?path=a.go", nil))
+	if !strings.Contains(w.Body.String(), a.generation) {
+		t.Fatal("missing generation")
+	}
+	w = httptest.NewRecorder()
+	b.handleGroup(w, httptest.NewRequest("GET", "/group?id=1&generation="+a.generation, nil))
+	if w.Code != http.StatusConflict {
+		t.Fatal(w.Code)
+	}
+}

@@ -22,8 +22,9 @@ function openRefsPanel(gid) {
 	refsBody.textContent = "";
 	refsTitle.textContent = "Loading references...";
 	showRefsPanel();
-	fetch("/group?id=" + encodeURIComponent(gid))
+	fetch("/group?id=" + encodeURIComponent(gid) + "&generation=" + document.body.dataset.generation)
 		.then(function (r) {
+			if (r.status === 409) throw new Error("Index changed. Reload the page to see current references.");
 			if (!r.ok) throw new Error("/group: " + r.status + " " + r.statusText);
 			return r.json();
 		})
