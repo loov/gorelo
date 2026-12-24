@@ -12,10 +12,11 @@ import (
 // for changes to weights and endpoints.
 type Graph struct {
 	Nodes       []Node
-	Adj         [][]Edge  // Adj[i] = edges from node i (excludes self-loops)
+	Adj         Adjacency // Adj[i] = edges from node i (excludes self-loops)
 	SelfLoops   []float64 // self-loop weight per node
 	TotalWeight float64   // sum of all edge weights including self-loops (each counted once)
 
+	indexed   *[]Edge        // first row of the adjacency table indexed below
 	edgeIndex map[[2]int]int // (from, to) -> index in Adj[from], built by AddEdge
 }
 
@@ -69,8 +70,9 @@ func (g *Graph) AddEdge(u, v int, weight float64) {
 func (g *Graph) addDirected(from, to int, weight float64) {
 	key := [2]int{from, to}
 	i, found := g.edgeIndex[key]
-	if g.edgeIndex == nil || (found && (i >= len(g.Adj[from]) || g.Adj[from][i].Target != to)) {
+	if g.indexed != &g.Adj[0] || (found && (i >= len(g.Adj[from]) || g.Adj[from][i].Target != to)) {
 		// Rebuild after deserialization or an external adjacency sort.
+		g.indexed = &g.Adj[0]
 		g.edgeIndex = make(map[[2]int]int)
 		for u, edges := range g.Adj {
 			for j, e := range edges {
@@ -118,10 +120,16 @@ func (g *Graph) boundedWeights() *Graph {
 	return scaled
 }
 
-// UnmarshalJSON invalidates cached adjacency offsets even when decoding
-// into an existing graph or when decoding fails partway through.
-func (g *Graph) UnmarshalJSON(data []byte) error {
-	type graph Graph
-	g.edgeIndex = nil
-	return json.Unmarshal(data, (*graph)(g))
+// Adjacency holds the outgoing edges for each node.
+type Adjacency [][]Edge
+
+// UnmarshalJSON replaces the table so AddEdge can detect stale offsets.
+// A decoder on Graph itself would hijack decoding of embedding structs.
+func (a *Adjacency) UnmarshalJSON(data []byte) error {
+	var rows [][]Edge
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return err
+	}
+	*a = rows
+	return nil
 }

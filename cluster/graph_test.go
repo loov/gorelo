@@ -64,3 +64,29 @@ func TestDecodeOverPopulatedGraph(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedGraphJSON(t *testing.T) {
+	t.Parallel()
+	type saved struct {
+		Graph
+		Name string
+	}
+	src := saved{*NewGraph(3), "example"}
+	src.AddEdge(0, 2, 2)
+	data, err := json.Marshal(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := saved{Graph: *NewGraph(3)}
+	dst.AddEdge(0, 1, 1)
+	if err := json.Unmarshal(data, &dst); err != nil {
+		t.Fatal(err)
+	}
+	if dst.Name != src.Name {
+		t.Errorf("name = %q, want %q", dst.Name, src.Name)
+	}
+	dst.AddEdge(0, 2, 3)
+	if len(dst.Adj[0]) != 1 || dst.Adj[0][0].Weight != 5 {
+		t.Errorf("stale adjacency index: %v", dst.Adj)
+	}
+}
