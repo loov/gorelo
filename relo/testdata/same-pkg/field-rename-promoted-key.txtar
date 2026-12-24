@@ -3,6 +3,8 @@
 
 Object#name=Name
 
+@warn renaming field "name" to "Name" makes it exported
+
 -- input/go.mod --
 module example.com/pkg
 

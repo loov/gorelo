@@ -159,3 +159,18 @@ func TestExplicitJSONName(t *testing.T) {
 		}
 	}
 }
+
+func TestFieldVisibilityWarning(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ from, to, change string }{{"secret", "Secret", "makes it exported"}, {"Port", "port", "makes it unexported"}} {
+		ix := loadTestIndex(t, map[string]string{"a.go": "package p\ntype Cfg struct{ " + tc.from + " string `json:\"key\"` }\n"})
+		id := ix.FindFieldDef("Cfg", tc.from, "")
+		plan, err := Compile(ix, []Relo{{Ident: id, Rename: tc.to}}, nil, &Options{NoVerify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasWarning(plan, tc.change) {
+			t.Errorf("%s to %s: missing warning about %q in %v", tc.from, tc.to, tc.change, plan.Warnings)
+		}
+	}
+}

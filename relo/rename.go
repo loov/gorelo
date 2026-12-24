@@ -99,9 +99,8 @@ var wellKnownMethods = map[string]string{
 // warnRuntimeVisibleRenames warns about renames, detaches and attaches
 // that compile but can change behavior through reflection or dynamic
 // interface checks: a method that gains or loses the name of a standard
-// interface method, and a renamed exported struct field without a json
-// tag, whose name encoders such as encoding/json use. Build variants
-// share a group and warn once.
+// interface method, and a field whose visibility or implicit JSON
+// name changes. Build variants share a group and warn once.
 func warnRuntimeVisibleRenames(cc *compileCtx) {
 	seen := make(map[*mast.Group]bool)
 	for _, rr := range cc.resolved {
@@ -143,6 +142,15 @@ func warnRuntimeVisibleRenames(cc *compileCtx) {
 					"%s: the type may start satisfying %s, which is often checked at run time", what, gained)
 			}
 		case rr.Group.Kind == mast.ObjectField:
+			if token.IsExported(oldName) != token.IsExported(newName) {
+				visibility := "unexported"
+				if token.IsExported(newName) {
+					visibility = "exported"
+				}
+				cc.plan.Warnings.addAtf(rr, cc.ix,
+					"renaming field %q to %q makes it %s and may change reflection-based encodings such as encoding/json", oldName, newName, visibility)
+				continue
+			}
 			if !token.IsExported(oldName) {
 				continue
 			}

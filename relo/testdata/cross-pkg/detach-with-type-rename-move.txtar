@@ -9,6 +9,8 @@ webtest/session.go <-
     frontendSession=Session
     frontendSession#token=Token
 
+@warn renaming field "token" to "Token" makes it exported
+
 -- input/go.mod --
 module example.com/test
 

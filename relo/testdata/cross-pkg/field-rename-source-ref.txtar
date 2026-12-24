@@ -3,6 +3,8 @@
 
 Foo Foo#name=Name -> pkg1/foo.go
 
+@warn renaming field "name" to "Name" makes it exported
+
 -- input/go.mod --
 module example.com/test
 

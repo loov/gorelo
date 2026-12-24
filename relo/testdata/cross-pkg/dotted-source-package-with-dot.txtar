@@ -7,6 +7,8 @@
 
 @warn changes its name in reflection-based encodings
 
+@warn renaming field "kind" to "Kind" makes it exported
+
 -- input/go.mod --
 module example.com/test
 

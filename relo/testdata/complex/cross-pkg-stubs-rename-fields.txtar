@@ -8,6 +8,9 @@
 @stubs
 config=Config config#host=Host config#port=Port newConfig=NewConfig -> dst/config.go
 
+@warn renaming field "host" to "Host" makes it exported
+@warn renaming field "port" to "Port" makes it exported
+
 -- input/go.mod --
 module example.com/test
 

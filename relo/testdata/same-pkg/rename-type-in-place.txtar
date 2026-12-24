@@ -5,6 +5,9 @@ conn=Connection conn#dial=Dial conn#addr=Addr -> connection.go
 conn#host=Host
 conn#port=Port
 
+@warn renaming field "host" to "Host" makes it exported
+@warn renaming field "port" to "Port" makes it exported
+
 -- input/go.mod --
 module example.com/pkg
 
