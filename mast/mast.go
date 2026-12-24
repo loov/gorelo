@@ -53,6 +53,9 @@ type MethodSel struct {
 	// Path names the embedded fields that x.M goes through to reach
 	// a promoted method: o.M promoted from o's embedded T is ["T"].
 	Path []string
+	// PathGroups holds the embedded type name group for each step in Path.
+	// An untracked step has a nil entry.
+	PathGroups []*Group
 	// PtrOperand reports whether x, followed through Path, has a
 	// pointer type. For a method expression it reports whether the
 	// type is a pointer type.
@@ -60,7 +63,8 @@ type MethodSel struct {
 }
 
 // MethodSel returns how the selector whose Sel is sel reaches its
-// method, or nil when sel does not select a method.
+// method, or nil when sel does not select a method or the selection
+// differs between builds.
 func (ix *Index) MethodSel(sel *ast.Ident) *MethodSel {
 	return ix.methodSels[sel]
 }

@@ -99,9 +99,9 @@ func F(t T, p *T, v V) {
 	})
 	ids := identsIn(t, ix, "a.go", "M")
 	want := []mast.MethodSel{
-		{},                             // t.M()
-		{PtrOperand: true},             // p.M()
-		{Path: []string{"U", "T"}},     // v.M() through *U, then T
+		{},                 // t.M()
+		{PtrOperand: true}, // p.M()
+		{Path: []string{"U", "T"}, PathGroups: []*mast.Group{groupAt(t, ix, "a.go", "U", 0), groupAt(t, ix, "a.go", "T", 0)}}, // v.M() through *U, then T
 		{Expr: true},                   // T.M
 		{Expr: true, PtrOperand: true}, // (*T).M
 		{},                             // t.M
@@ -119,5 +119,29 @@ func F(t T, p *T, v V) {
 		if !reflect.DeepEqual(*got, want[i]) {
 			t.Errorf("use %d: MethodSel = %+v, want %+v", i, *got, want[i])
 		}
+	}
+}
+
+func TestMethodSelInconsistentPromotion(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"shared.go":    "package m\ntype T struct{}\nfunc (T) M(){}\nfunc Call(o O){o.M()}\n",
+		"t_linux.go":   "package m\ntype O struct{ T }\n",
+		"t_windows.go": "package m\ntype O struct{ *T }\n",
+	})
+	if got := ix.MethodSel(identsIn(t, ix, "shared.go", "M")[1]); got != nil {
+		t.Fatalf("inconsistent promotion yielded %+v", got)
+	}
+}
+
+func TestMethodSelFunctionField(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"shared.go": "package m\nfunc Call(t T){t.M()}\n",
+		"a.go":      "//go:build feature\n\npackage m\ntype T struct{}\nfunc(T) M(){}\n",
+		"b.go":      "//go:build !feature\n\npackage m\ntype T struct{ M func() }\n",
+	})
+	if got := ix.MethodSel(identsIn(t, ix, "shared.go", "M")[0]); got != nil {
+		t.Errorf("method selection for a call that can also use a field: %+v", got)
 	}
 }

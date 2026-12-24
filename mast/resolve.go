@@ -110,8 +110,18 @@ func resolveInfo(ix *Index, info *types.Info, astFiles []*ast.File, fileMap map[
 	// go/types records every selector's Sel in Uses too; Selections
 	// adds only how a method is reached.
 	for sel, selection := range info.Selections {
-		if selection.Kind() != types.FieldVal && ix.methodSels[sel.Sel] == nil {
-			ix.methodSels[sel.Sel] = methodSelFor(selection)
+		if selection.Kind() == types.FieldVal {
+			// A function-valued field in another build prevents detaching this call.
+			ix.methodSels[sel.Sel] = nil
+			continue
+		}
+		next := methodSelFor(ix, selection)
+		prev, seen := ix.methodSels[sel.Sel]
+		if !seen {
+			ix.methodSels[sel.Sel] = next
+		} else if prev != nil && (prev.Expr != next.Expr || prev.PtrOperand != next.PtrOperand || !slices.Equal(prev.Path, next.Path) || !slices.Equal(prev.PathGroups, next.PathGroups)) {
+			// One call site cannot be rewritten two different ways.
+			ix.methodSels[sel.Sel] = nil
 		}
 	}
 
@@ -644,7 +654,7 @@ func receiverScope(recv types.Type, method *types.Func) string {
 }
 
 // methodSelFor describes a method value or method expression selection.
-func methodSelFor(selection *types.Selection) *MethodSel {
+func methodSelFor(ix *Index, selection *types.Selection) *MethodSel {
 	ms := &MethodSel{Expr: selection.Kind() == types.MethodExpr}
 	t := selection.Recv()
 	idx := selection.Index()
@@ -658,6 +668,11 @@ func methodSelFor(selection *types.Selection) *MethodSel {
 		}
 		f := st.Field(i)
 		ms.Path = append(ms.Path, f.Name())
+		var group *Group
+		if typ := embeddedTypeName(f.Type()); typ != nil && !shouldSkip(typ) {
+			group = ix.groupsByKey[objectKeyFor(typ, ix.fields)]
+		}
+		ms.PathGroups = append(ms.PathGroups, group)
 		t = f.Type()
 	}
 	_, ms.PtrOperand = types.Unalias(t).(*types.Pointer)
