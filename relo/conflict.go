@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -918,22 +919,29 @@ func embeddedTypeIdent(expr ast.Expr) *ast.Ident {
 func checkImportCycles(cc *compileCtx) error {
 	type fileState struct {
 		dir     string
+		tag     string
 		syntax  *ast.File
 		content string
 	}
 	files := make(map[string]fileState)
 	for path, f := range cc.ix.FilesByPath {
-		files[path] = fileState{dir: filepath.Dir(path), syntax: f.Syntax}
+		files[path] = fileState{dir: filepath.Dir(path), tag: f.BuildTag, syntax: f.Syntax}
 	}
 	for _, fe := range cc.plan.Edits {
 		if fe.IsDelete {
 			delete(files, fe.Path)
 			continue
 		}
-		files[fe.Path] = fileState{dir: filepath.Dir(fe.Path), content: fe.Content}
+		files[fe.Path] = fileState{dir: filepath.Dir(fe.Path), tag: mast.BuildTag(fe.Path, []byte(fe.Content)), content: fe.Content}
 	}
 
-	graph := make(map[string]map[string]bool)
+	type edge struct {
+		from, to string
+		tag      string
+		test     bool
+	}
+	var edges []edge
+	all := make(importGraph)
 	for _, path := range sortedKeys(files) {
 		fs := files[path]
 		syntax := fs.syntax
@@ -953,14 +961,80 @@ func checkImportCycles(cc *compileCtx) error {
 		if from == "" {
 			continue
 		}
-		if graph[from] == nil {
-			graph[from] = make(map[string]bool)
-		}
 		for _, imp := range syntax.Imports {
-			graph[from][importPath(imp)] = true
+			to := importPath(imp)
+			all.add(from, to)
+			edges = append(edges, edge{from, to, fs.tag, isTestFile(path)})
 		}
 	}
 
+	// Most modules are acyclic even with all files included. Only
+	// enumerate configurations when the combined graph has a cycle.
+	if all.check() == nil {
+		return nil
+	}
+	var exprs []constraint.Expr
+	index := make(map[string]int)
+	for _, e := range edges {
+		if _, ok := index[e.tag]; ok || e.tag == "" || all[e.to] == nil {
+			continue
+		}
+		expr, err := constraint.Parse("//go:build " + e.tag)
+		if err != nil {
+			return err
+		}
+		index[e.tag] = len(exprs)
+		exprs = append(exprs, expr)
+	}
+	configs, err := configsForTags(exprs)
+	if err != nil {
+		return err
+	}
+	for _, cfg := range configs {
+		if len(cfg.selection) != len(exprs) {
+			continue // the user's extra host build has no explicit selection
+		}
+		graph, tests := make(importGraph), make(importGraph)
+		for _, e := range edges {
+			if all[e.to] == nil || e.tag != "" && cfg.selection[index[e.tag]] == 0 {
+				continue
+			}
+			if e.test {
+				tests.add(e.from, e.to)
+			} else {
+				graph.add(e.from, e.to)
+			}
+		}
+		if err := graph.check(); err != nil {
+			return err
+		}
+		// In-package tests see their own test files, but imported
+		// packages contribute only their ordinary files.
+		for _, pkg := range sortedKeys(tests) {
+			ordinary := graph[pkg]
+			for dep := range ordinary {
+				tests.add(pkg, dep)
+			}
+			graph[pkg] = tests[pkg]
+			if err := graph.check(pkg); err != nil {
+				return err
+			}
+			graph[pkg] = ordinary
+		}
+	}
+	return nil
+}
+
+type importGraph map[string]map[string]bool
+
+func (graph importGraph) add(from, to string) {
+	if graph[from] == nil {
+		graph[from] = make(map[string]bool)
+	}
+	graph[from][to] = true
+}
+
+func (graph importGraph) check(roots ...string) error {
 	const (
 		unvisited = iota
 		active
@@ -990,7 +1064,10 @@ func checkImportCycles(cc *compileCtx) error {
 		state[pkg] = done
 		return nil
 	}
-	for _, pkg := range sortedKeys(graph) {
+	if len(roots) == 0 {
+		roots = sortedKeys(graph)
+	}
+	for _, pkg := range roots {
 		if state[pkg] != unvisited {
 			continue
 		}

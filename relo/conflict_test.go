@@ -550,6 +550,15 @@ func TestCheckImportCycles(t *testing.T) {
 	}
 	a := FileEdit{Path: filepath.Join(dir, "a", "a.go"), Content: "package a\n\nimport _ \"example.com/m/b\"\n"}
 	b := FileEdit{Path: filepath.Join(dir, "b", "b.go"), Content: "package b\n\nimport _ \"example.com/m/a\"\n"}
+	linux, windows := a, b
+	linux.Path = filepath.Join(dir, "a", "a_linux.go")
+	windows.Path = filepath.Join(dir, "b", "b_windows.go")
+	debug, release := a, b
+	debug.Content = "//go:build debug && !race\n\n" + a.Content
+	release.Content = "//go:build !debug\n\n" + b.Content
+	at, bt := a, b
+	at.Path = filepath.Join(dir, "a", "a_test.go")
+	bt.Path = filepath.Join(dir, "b", "b_test.go")
 	broken := FileEdit{Path: filepath.Join(dir, "c", "c.go"), Content: "package c\n\nimport (\n"}
 
 	tests := []struct {
@@ -558,6 +567,11 @@ func TestCheckImportCycles(t *testing.T) {
 		wantErr string
 	}{
 		{"no cycle", []FileEdit{a}, ""},
+		{"separate platforms", []FileEdit{linux, windows}, ""},
+		{"separate tags", []FileEdit{debug, release}, ""},
+		{"separate tests", []FileEdit{at, bt}, ""},
+		{"one platform", []FileEdit{linux, b}, "import cycle not allowed"},
+		{"in-package test", []FileEdit{at, b}, "import cycle not allowed"},
 		{"cycle", []FileEdit{a, b}, "import cycle not allowed: example.com/m/a -> example.com/m/b -> example.com/m/a"},
 		{"unparsable edit", []FileEdit{a, broken}, "planned edit does not parse"},
 	}

@@ -293,6 +293,7 @@ type buildConfig struct {
 	goos, goarch string
 	tags         []string
 	cgo          bool
+	selection    string // active constraints in the order passed to configsForTags
 }
 
 // env returns the environment additions that select c.
@@ -349,6 +350,10 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 			exprs = append(exprs, expr)
 		}
 	}
+	return configsForTags(exprs)
+}
+
+func configsForTags(exprs []constraint.Expr) ([]buildConfig, error) {
 	platforms, tags := buildtags.Variables(exprs)
 	tags = slices.DeleteFunc(tags, func(t string) bool { return t == "ignore" })
 	if len(tags) > buildtags.MaxCustomTags {
@@ -396,6 +401,7 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 					if len(configs) == 0 {
 						c = buildConfig{} // run with the user's host settings
 					}
+					c.selection = key
 					configs = append(configs, c)
 				}
 			}
