@@ -182,7 +182,7 @@ the whole module):
 gorelo grep 'ctx.Done()'             # anywhere in the module
 gorelo grep 'http.*Handler'          # '*' spans any text
 gorelo grep 'panic(|recover('        # '|' matches any alternative
-gorelo grep 'panic(' ./pkg.*         # only declarations in ./pkg
+gorelo grep 'panic(' './pkg.*'       # only declarations in ./pkg
 gorelo grep 'recover()' file.go      # only a file (suffix match)
 gorelo grep 'ctx' 'Handle*'          # only decls whose name matches
 gorelo grep 'recover()' 'DB.*'       # only methods of type DB
@@ -216,10 +216,10 @@ gorelo grep 'recover()' DB           # bare type name expands to DB.*
   Add a rename to export first: `oldName=NewName -> dst/file.go`.
 - **File-move target must not exist.** To merge into an existing file,
   use per-declaration rules.
-- **Build tags are unified.** The same name in `_linux.go` and
-  `_windows.go` is one rename group, so a rename covers every platform.
-  A move takes every build-tag copy unless a file source
-  (`server_linux.go:Server`) picks one.
+- **Build variants share a rename.** A rename covers every platform.
+  A move selects one definition. To move both Linux and Windows copies,
+  write separate rules for `server_linux.go:Server` and
+  `server_windows.go:Server` with different destination files.
 - **Default rule file.** `gorelo apply` with no args reads
   `gorelo.rules` from the working directory. Pass the file explicitly
   when scripting.
