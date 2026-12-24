@@ -223,6 +223,10 @@ func filterPackages(ix *mast.Index, absDir string, args []string) ([]*mast.Packa
 		if !filepath.IsAbs(dirPrefix) {
 			dirPrefix = filepath.Join(absDir, dirPrefix)
 		}
+		dirPrefix = filepath.Clean(dirPrefix)
+		if real, err := filepath.EvalSymlinks(dirPrefix); err == nil {
+			dirPrefix = real
+		}
 		matched := false
 		for _, pkg := range ix.Pkgs {
 			dir := packageDir(pkg)

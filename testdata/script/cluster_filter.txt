@@ -14,6 +14,11 @@ stdout '^package p '
 stdout '^package p/sub '
 stdout '^package q '
 
+exec gorelo cluster $WORK/p/
+stdout '^package p '
+stdout '^package p/sub '
+! stdout '^package q '
+
 # An argument that matches no package is an error.
 ! exec gorelo cluster example.com/m/nope
 stderr 'no packages match "example.com/m/nope"'
