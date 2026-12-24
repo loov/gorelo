@@ -1,0 +1,21 @@
+exec gorelo refs Server.Time
+stdout '^Server\.Time  \(field, server\.go:5\)'
+stdout '^  server\.go:7:16$'
+stdout '^  server\.go:8:11$'
+! stdout 'server\.go:6:'
+! exec gorelo deps Server.Time
+stderr 'not fields'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- server.go --
+package m
+
+import "time"
+
+type Server struct{ time.Time }
+var Other time.Time
+var s = Server{Time: Other}
+var _ = s.Time

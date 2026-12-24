@@ -9,6 +9,9 @@ stdout '^  server\.go:6:2$'
 stdout '^  server\.go:9:16$'
 stdout '^  server\.go:10:11$'
 
+! exec gorelo deps Server.Base
+stderr 'not fields'
+
 -- go.mod --
 module example.com/test
 

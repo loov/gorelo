@@ -126,6 +126,15 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 		}
 		defs = append(defs, physicalLocation(ix, absDir, ident.Ident))
 	}
+	kind := grp.Kind
+	uses := grp.Idents
+	// Without an indexed type declaration the field itself is the only
+	// local definition. Other uses of the imported type do not name it.
+	if item.Field != "" && kind == mast.ObjectTypeName && len(defs) == 0 {
+		kind = mast.ObjectField
+		defs = append(defs, physicalLocation(ix, absDir, id))
+		uses = nil
+	}
 	sortLocs(defs)
 	var defFile string
 	var defLine int
@@ -140,7 +149,6 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 
 	// Collect use locations. An embedded field shares the type's group;
 	// its keys and selectors live in separate def-less field groups.
-	uses := grp.Idents
 	if fg := ix.EmbeddedFieldGroup(id); item.Field != "" && fg != nil {
 		uses = append(slices.Clip(uses), fg.Idents...)
 	}
@@ -156,7 +164,7 @@ func resolveRefs(ix *mast.Index, absDir string, arg string) (refsResult, error) 
 
 	return refsResult{
 		Name:    name,
-		Kind:    objectKindString(grp.Kind),
+		Kind:    objectKindString(kind),
 		DefFile: defFile,
 		DefLine: defLine,
 		Defs:    defs,

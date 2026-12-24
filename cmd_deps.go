@@ -106,6 +106,11 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 		return depsResult{}, fmt.Errorf("no group for %q", arg)
 	}
 
+	nodes := declNodes(grp)
+	if len(nodes) == 0 || (item.Field != "" && grp.Kind == mast.ObjectTypeName) {
+		return depsResult{}, fmt.Errorf("deps works on declarations and methods, not fields or interface methods: %q", arg)
+	}
+
 	// Report the variant the specifier named, e.g. file_linux.go:Name.
 	defIdent := grp.FindIdent(id, mast.IdentDef)
 	if defIdent == nil {
@@ -113,11 +118,6 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 	}
 	if defIdent == nil || defIdent.File == nil {
 		return depsResult{}, fmt.Errorf("no definition found for %q", arg)
-	}
-
-	nodes := declNodes(grp)
-	if len(nodes) == 0 {
-		return depsResult{}, fmt.Errorf("deps works on declarations and methods, not fields or interface methods: %q", arg)
 	}
 
 	// Walk the declarations of every build-tag variant and collect
