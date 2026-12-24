@@ -1139,7 +1139,7 @@ func packageScopeDecl(pkg *mast.Package, name string) token.Pos {
 func checkFileScopeClashes(cc *compileCtx) error {
 	ix := cc.ix
 	for _, rr := range cc.resolved {
-		if rr.File == nil || (rr.TargetName == rr.Group.Name && !rr.isCrossPackageMove()) {
+		if rr.File == nil || (rr.TargetName == rr.Group.Name && !rr.isCrossPackageMove() && !rr.Relo.Detach) {
 			continue
 		}
 		switch rr.targetKind() {

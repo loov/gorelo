@@ -620,3 +620,18 @@ func f() {
 		}
 	}
 }
+
+func TestDetachShadowsBuiltin(t *testing.T) {
+	t.Parallel()
+	ix := loadTestIndex(t, map[string]string{
+		"t.go": `package p
+type T []int
+func (t T) len() int { return 42 }
+func Count(t T) int { return len(t) }
+`,
+	})
+	_, err := Compile(ix, []Relo{{Ident: findDefIdentInIndex(ix, "len"), Detach: true}}, nil, nil)
+	if !errContains(err, "would shadow the predeclared") {
+		t.Fatalf("detach len: got %v, want builtin collision", err)
+	}
+}
