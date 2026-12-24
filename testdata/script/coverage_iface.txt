@@ -1,3 +1,6 @@
+exec gorelo ls IDB.Get
+stdout 'type +IDB'
+
 # Interface methods are enumerated from the interface body.
 exec gorelo coverage -for IDB 'Test*'
 stdout 'IDB.*2 of 2 entries reach 2 of 2 methods'

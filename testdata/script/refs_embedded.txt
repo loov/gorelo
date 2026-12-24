@@ -1,3 +1,7 @@
+exec gorelo ls Server.Base
+stdout 'type +Server'
+! stdout 'type +Base'
+
 # Type.Name finds an embedded field and lists its selector and key uses.
 exec gorelo refs 'Server.Base'
 stdout '^Server\.Base  \(type, server\.go:3\)'

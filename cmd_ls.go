@@ -142,14 +142,14 @@ func buildFilter(ix *mast.Index, absDir string, args []string) (*lsFilter, error
 		if grp == nil {
 			return nil, fmt.Errorf("no group for %q", arg)
 		}
-		if item.Field != "" && grp.Kind != mast.ObjectMethod {
-			// A field is not a top-level declaration; show the type or
-			// variable that declares it.
-			var owner *ast.Ident
-			if def := grp.FindIdent(id, mast.IdentDef); def != nil && def.File != nil {
-				owner = ownerIdent(def.File.Syntax, id)
+		if item.Field != "" && (grp.Kind != mast.ObjectMethod || !grp.IsPackageScope()) {
+			// Fields and interface methods belong to the enclosing type or
+			// variable. An embedded field is a use of the embedded type.
+			file := ix.FilesByPath[ix.Fset.File(id.Pos()).Name()]
+			if file == nil {
+				return nil, fmt.Errorf("no source file for %q", arg)
 			}
-			if grp = ix.Group(owner); grp == nil {
+			if grp = ix.Group(ownerIdent(file.Syntax, id)); grp == nil {
 				return nil, fmt.Errorf("no declaration owns %q", arg)
 			}
 		}
