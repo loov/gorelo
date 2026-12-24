@@ -1,0 +1,20 @@
+# The target's import of C would hide Plain in builds without cgo.
+
+Plain -> cgo.go
+
+@error cannot move "Plain" from "plain.go" (build constraint "") into "cgo.go" (build constraint "cgo")
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/plain.go --
+package m
+
+func Plain() {}
+-- input/cgo.go --
+package m
+
+import "C"
+
+func Other() {}

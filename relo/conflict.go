@@ -37,13 +37,17 @@ func checkConstraints(cc *compileCtx) error {
 			tag, ok := tags[target]
 			if !ok {
 				if f := cc.ix.FilesByPath[target]; f != nil {
-					tag = declBuildTag(f)
+					tag = f.BuildTag
 				} else {
 					tag = mast.BuildTag(target, []byte(buildTargetPreamble(cc, rrs)))
 				}
 				tags[target] = tag
 			}
-			if err := compatibleTarget(rr.Group.Name, rr.File, declBuildTag(rr.File), target, tag); err != nil {
+			srcTag := rr.File.BuildTag
+			if srcTag != tag {
+				srcTag = declBuildTag(rr.File)
+			}
+			if err := compatibleTarget(rr.Group.Name, rr.File, srcTag, target, tag); err != nil {
 				return err
 			}
 		}
