@@ -945,3 +945,23 @@ func TestGroupRendererOrder(t *testing.T) {
 	}
 	checkApply(t, &p, map[string][]byte{"a": []byte("abc")}, map[string]string{"a": "", "b": "b-c-a"})
 }
+
+func BenchmarkIndependentMoves(b *testing.B) {
+	for _, n := range []int{1000, 2000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			var p Plan
+			files := make(map[string][]byte)
+			for i := range n {
+				path := fmt.Sprint(i)
+				files[path] = []byte("x")
+				p.Move(Span{path, 0, 1}, Anchor{path + "-new", -1}, MoveOptions{}, "move")
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := p.Apply(files); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

@@ -53,18 +53,22 @@ func topFrame(prim Primitive) string {
 // On any composition conflict Apply returns a *ConflictError; on a
 // bounds error or other structural problem it returns a plain error.
 func (p *Plan) Apply(files map[string][]byte) (map[string][]byte, error) {
-	for _, prim := range p.prims {
+	moves := make(map[string][]int)
+	for i, prim := range p.prims {
 		if err := validatePrimitive(prim, files); err != nil {
 			return nil, err
 		}
+		if mv, ok := prim.(Move); ok {
+			moves[mv.Span.Path] = append(moves[mv.Span.Path], i)
+		}
 	}
 
-	parent, err := classifyContainment(p.prims, files)
+	parent, err := classifyContainment(p.prims, files, moves)
 	if err != nil {
 		return nil, err
 	}
 
-	topLevel, err := p.lowerMoves(parent, files)
+	topLevel, err := p.lowerMoves(parent, files, moves)
 	if err != nil {
 		return nil, err
 	}
@@ -154,27 +158,23 @@ func validatePrimitive(prim Primitive, files map[string][]byte) error {
 // classifyContainment returns, for each primitive, the index of the
 // innermost Move that contains it, or -1 if none does. Two Moves that
 // overlap without nesting are reported as ConflictError.
-func classifyContainment(prims []Primitive, files map[string][]byte) ([]int, error) {
+func classifyContainment(prims []Primitive, files map[string][]byte, bySource map[string][]int) ([]int, error) {
 	parent := make([]int, len(prims))
 	for i := range parent {
 		parent[i] = -1
 	}
 
-	var moveIdx []int
-	for i, prim := range prims {
-		if _, ok := prim.(Move); ok {
-			moveIdx = append(moveIdx, i)
-		}
-	}
-
 	// Move-vs-Move: detect overlap-without-nesting as conflict; record
 	// strict containment into parent.
-	for _, i := range moveIdx {
-		for _, j := range moveIdx {
+	for i, prim := range prims {
+		mi, ok := prim.(Move)
+		if !ok {
+			continue
+		}
+		for _, j := range bySource[mi.Span.Path] {
 			if i == j {
 				continue
 			}
-			mi := prims[i].(Move)
 			mj := prims[j].(Move)
 			switch spanRelation(mi.Span, mj.Span) {
 			case relEqual:
@@ -193,7 +193,7 @@ func classifyContainment(prims []Primitive, files map[string][]byte) ([]int, err
 		if _, isMove := prim.(Move); isMove {
 			continue
 		}
-		for _, j := range moveIdx {
+		for _, j := range bySource[pathOf(prim)] {
 			mv := prims[j].(Move)
 			rel, err := relateToMove(prim, mv, len(files[mv.Span.Path]))
 			if err != nil {
@@ -309,7 +309,7 @@ func classifySpanIntoMove(sp Span, mv Move) (spanRel, error) {
 // at its destination. A Move carries the edits inside its source,
 // including the destinations of other Moves, so it is lowered after
 // every Move it carries. Index -1 denotes the file.
-func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, error) {
+func (p *Plan) lowerMoves(parent []int, files map[string][]byte, bySource map[string][]int) ([]Primitive, error) {
 	prims := p.prims
 	edits := make(map[int][]Primitive)
 	pending := make(map[int][]pendingInsert)
@@ -325,7 +325,7 @@ func (p *Plan) lowerMoves(parent []int, files map[string][]byte) ([]Primitive, e
 	owner := make(map[int]int, len(moves))
 	waiting := make(map[int]int, len(moves))
 	for _, i := range moves {
-		owner[i] = destOwner(prims, parent, moves, i, files)
+		owner[i] = destOwner(prims, parent, bySource[prims[i].(Move).Dest.Path], i, files)
 		for _, o := range [2]int{parent[i], owner[i]} {
 			if o >= 0 {
 				waiting[o]++
