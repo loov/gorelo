@@ -1164,10 +1164,13 @@ func isWithin(path, dir string) bool {
 func findModule(dir string) (*modfile.File, string) {
 	for d := dir; ; {
 		if data, err := os.ReadFile(filepath.Join(d, "go.mod")); err == nil {
-			f, err := modfile.ParseLax(filepath.Join(d, "go.mod"), data, nil)
+			f, err := modfile.Parse(filepath.Join(d, "go.mod"), data, nil)
 			if err == nil && f.Module != nil && f.Module.Mod.Path != "" {
 				return f, d
 			}
+			return nil, ""
+		} else if !os.IsNotExist(err) {
+			return nil, ""
 		}
 		if _, err := os.Stat(filepath.Join(d, "go.work")); err == nil {
 			return nil, ""

@@ -52,3 +52,13 @@ func TestImportPathRelative(t *testing.T) {
 		t.Errorf("ImportPath(.) = %q, want m/a/b", got)
 	}
 }
+
+func TestImportPathInvalidModule(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{"go 1.27\n", "module (\n", "module invalid\nmalformed\n"} {
+		dir := writeModule(t, map[string]string{"inner/go.mod": src})
+		if got := mast.ImportPath(filepath.Join(dir, "inner", "leaf")); got != "" {
+			t.Errorf("%q resolved as %q", src, got)
+		}
+	}
+}
