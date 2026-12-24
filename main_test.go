@@ -18,14 +18,26 @@ func TestMain(m *testing.M) {
 // tagged as an integration test — the scripts under testdata/script are the
 // package's main tests and run by default.
 func TestScript(t *testing.T) {
+	// Share the build cache even when HOME changes for each script.
+	cache := os.Getenv("GOCACHE")
+	if cache == "" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cache = filepath.Join(dir, "go-build")
+	}
 	testscript.Run(t, testscript.Params{
 		Dir: "testdata/script",
 		Setup: func(env *testscript.Env) error {
-			// Inherit the parent environment so the go toolchain can find
-			// its caches and platform-specific directories (notably GOCACHE
-			// and %LocalAppData% on Windows). HOME and GOPATH are then
-			// overridden to keep test state isolated to the work directory.
-			env.Vars = append(env.Vars, os.Environ()...)
+			// Keep the parent's workspace and unrelated environment out of
+			// script commands and testscript's verbose environment dumps.
+			for _, key := range []string{"GOROOT", "GOMAXPROCS", "CGO_ENABLED", "CC", "CXX", "SystemRoot", "LocalAppData", "USERPROFILE", "PATHEXT"} {
+				if value, ok := os.LookupEnv(key); ok {
+					env.Setenv(key, value)
+				}
+			}
+			env.Setenv("GOCACHE", cache)
 			env.Setenv("HOME", filepath.Join(env.WorkDir, "home"))
 			env.Setenv("GOPATH", filepath.Join(env.WorkDir, "gopath"))
 			return nil

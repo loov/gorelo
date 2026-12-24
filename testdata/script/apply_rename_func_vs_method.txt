@@ -14,7 +14,7 @@ exec grep -F 't.insertEvent()' tx.go
 ! exec grep -F 't.txInsertEvent()' tx.go
 
 # Sanity: the result still compiles.
-exec go build ./...
+exec go build -buildvcs=false ./...
 
 -- go.mod --
 module example.com/test
