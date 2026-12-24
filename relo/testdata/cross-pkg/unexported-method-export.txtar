@@ -3,6 +3,7 @@
 # exported so the call site remains valid.
 
 Foo -> pkg1/foo.go
+@warn automatically exporting method "Foo.greet" as "Greet"
 
 -- input/go.mod --
 module example.com/test

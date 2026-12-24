@@ -5,6 +5,7 @@
 
 @stubs
 Server -> dst/server.go
+@warn automatically exporting method "Server.greet" as "Greet"
 
 -- input/go.mod --
 module example.com/test

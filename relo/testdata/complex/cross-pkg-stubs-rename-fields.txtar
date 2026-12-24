@@ -2,7 +2,7 @@
 # all at once. The source package gets stub aliases for the renamed
 # type, and remaining source code uses the renamed fields through
 # the stub type alias. Consumer packages keep using source stubs.
-# The unexported method endpoint() is auto-exported and moved with
+# The unused method endpoint() stays unexported when it moves with
 # the type.
 
 @stubs

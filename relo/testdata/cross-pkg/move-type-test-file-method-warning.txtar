@@ -5,6 +5,7 @@
 T -> b/t.go
 
 @warn method "T.helper" is declared in test file "a_test.go" and moves into non-test file "t.go"
+@warn automatically exporting method "T.helper" as "Helper"
 
 -- input/go.mod --
 module example.com/pkg

@@ -416,6 +416,9 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 					Synthesized: true,
 				}
 				initResolvedDirs(rr)
+				if rename != "" {
+					plan.Warnings.addAtf(rr, ix, "automatically exporting method %q as %q", recvType+"."+grp.Name, rename)
+				}
 				seen[sk] = rr
 				resolved = append(resolved, rr)
 			}
