@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -188,6 +189,24 @@ func TestLeidenWeightScale(t *testing.T) {
 		g.AddEdge(0, 1, w)
 		if got := Leiden(g, 1, 1); !samePartition(got, []int{0, 0}) {
 			t.Errorf("weight %g split pair: %v", w, got)
+		}
+	}
+}
+
+func TestRejectInvalidWeight(t *testing.T) {
+	t.Parallel()
+	for _, w := range []float64{-1, math.Inf(1), math.NaN()} {
+		g := NewGraph(2)
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("accepted weight %g", w)
+				}
+			}()
+			g.AddEdge(0, 0, w)
+		}()
+		if g.TotalWeight != 0 || g.SelfLoops[0] != 0 {
+			t.Errorf("mutated graph for weight %g", w)
 		}
 	}
 }

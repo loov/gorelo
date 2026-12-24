@@ -1,5 +1,7 @@
 package cluster
 
+import "math"
+
 // Graph is an undirected weighted graph for community detection.
 // Nodes are identified by dense integer IDs (0-based).
 // Self-loops are tracked separately and represent internal edge weight
@@ -39,7 +41,11 @@ func NewGraph(n int) *Graph {
 
 // AddEdge adds an undirected weighted edge between u and v.
 // If an edge already exists, the weight is accumulated.
+// AddEdge panics if weight is negative or nonfinite, or the sum overflows.
 func (g *Graph) AddEdge(u, v int, weight float64) {
+	if !(weight >= 0) || math.IsInf(g.TotalWeight+weight, 1) {
+		panic("cluster: edge weights must be nonnegative and their sum finite")
+	}
 	if u == v {
 		g.SelfLoops[u] += weight
 		g.TotalWeight += weight
