@@ -9,7 +9,6 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
-	"go/version"
 	"maps"
 	"os"
 	"path"
@@ -438,12 +437,12 @@ func (p *typePass) covers(c *buildConfig) bool {
 	if p.byPlatform == nil {
 		p.byPlatform = map[string][]*buildConfig{}
 		for _, cfg := range p.cfgs {
-			k := cfg.goos + "/" + cfg.goarch
+			k := cfg.GOOS + "/" + cfg.GOARCH
 			p.byPlatform[k] = append(p.byPlatform[k], cfg)
 		}
 	}
-	for _, cfg := range p.byPlatform[c.goos+"/"+c.goarch] {
-		if cfg.matches(c) {
+	for _, cfg := range p.byPlatform[c.GOOS+"/"+c.GOARCH] {
+		if cfg.Matches(*c) {
 			return true
 		}
 	}
@@ -515,7 +514,7 @@ func importConfigs(cfgs []*buildConfig, passes []*typePass) []*buildConfig {
 	var all []*buildConfig
 	for _, p := range passes {
 		for _, c := range p.cfgs {
-			key := c.goos + "/" + c.goarch
+			key := c.GOOS + "/" + c.GOARCH
 			options[key] = append(options[key], c)
 			all = append(all, c)
 		}
@@ -530,30 +529,30 @@ func importConfigs(cfgs []*buildConfig, passes []*typePass) []*buildConfig {
 	// Independent dependencies can multiply the number of builds. Once
 	// the per-platform budget is spent, still cover every caller and
 	// dependency configuration, but skip further combinations of them.
-	const budget = 1 << (buildtags.MaxCustomTags + maxToolchainTags)
+	const budget = buildtags.MaxAssignments
 	count := map[string]int{}
 	seen := map[*buildConfig]bool{}
 	var joined []*buildConfig
 	for _, c := range cfgs {
-		platform := c.goos + "/" + c.goarch
+		platform := c.GOOS + "/" + c.GOARCH
 		start := len(joined)
 		for _, dep := range options[platform] {
 			if count[platform] >= budget && start != len(joined) && seen[dep] {
 				continue
 			}
-			if !c.matches(dep) {
+			if !c.Matches(*dep) {
 				continue
 			}
 			seen[dep] = true
 			count[platform]++
 			// Avoid copying identical configurations propagated through a diamond.
-			if maps.Equal(dep.tags, c.tags) {
+			if maps.Equal(dep.Tags, c.Tags) {
 				joined = append(joined, c)
 				break
 			}
 			next := *c
-			next.tags = maps.Clone(c.tags)
-			maps.Copy(next.tags, dep.tags)
+			next.Tags = maps.Clone(c.Tags)
+			maps.Copy(next.Tags, dep.Tags)
 			joined = append(joined, &next)
 		}
 		if start == len(joined) {
@@ -870,7 +869,7 @@ func partitionFiles(files []parsedFile) []fileSet {
 		}
 		exprs[i] = e
 	}
-	_, custom := buildtags.Variables(exprs)
+	choices := buildtags.Assignments(exprs)
 
 	withTags := func(tags []int) fileSet {
 		set := slices.Clone(unconstrained)
@@ -880,7 +879,7 @@ func partitionFiles(files []parsedFile) []fileSet {
 		return fileSet{files: set}
 	}
 
-	if len(custom) > buildtags.MaxCustomTags {
+	if choices == nil {
 		// Too many combinations to enumerate: check each tag group with
 		// the unconstrained files only. resolveUntracked links what this
 		// leaves unresolved by name.
@@ -891,28 +890,6 @@ func partitionFiles(files []parsedFile) []fileSet {
 		return sets
 	}
 
-	// Release tags are cumulative. Each release adds one possible
-	// selection, independent of custom tags and toolchain switches.
-	var releases, switches []string
-	for _, tag := range toolchainTags(exprs) {
-		if buildtags.IsRelease(tag) {
-			releases = append(releases, tag)
-		} else {
-			switches = append(switches, tag)
-		}
-	}
-	slices.SortFunc(releases, version.Compare)
-	vars := slices.Clone(custom)
-	fixed := map[string]bool{}
-	for i, tag := range switches {
-		if i < maxToolchainTags {
-			vars = append(vars, tag)
-			continue
-		}
-		fixed[tag] = tag == build.Default.Compiler || slices.Contains(build.Default.ToolTags, tag)
-	}
-
-	levels := buildtags.Levels(exprs)
 	// Group the configurations by the tag groups they select.
 	type selection struct {
 		tags []int
@@ -921,43 +898,22 @@ func partitionFiles(files []parsedFile) []fileSet {
 	var selections []*selection
 	byKey := map[string]*selection{}
 	selected := make([]bool, len(tagOrder))
-	for _, goos := range slices.Sorted(maps.Keys(buildtags.KnownOS)) {
-		for _, goarch := range slices.Sorted(maps.Keys(buildtags.KnownArch)) {
-			options := levels[goarch]
-			if len(options) == 0 {
-				options = []buildtags.Level{{}}
-			}
-			for _, level := range options {
-				for n := range len(releases) + 1 {
-					for mask := range 1 << len(vars) {
-						cfg := &buildConfig{goos: goos, goarch: goarch, tags: maps.Clone(fixed)}
-						maps.Copy(cfg.tags, level.Tags)
-						for i, tag := range releases {
-							cfg.tags[tag] = i < n
-						}
-						for i, tag := range vars {
-							cfg.tags[tag] = mask&(1<<i) != 0
-						}
-						key := buildtags.Selection(exprs, cfg.has)
-						s := byKey[key]
-						if s == nil {
-							s = &selection{}
-							for i := range len(key) {
-								if key[i] != 0 {
-									s.tags = append(s.tags, i)
-									selected[i] = true
-								}
-							}
-							byKey[key] = s
-							selections = append(selections, s)
-						}
-						s.cfgs = append(s.cfgs, cfg)
-					}
+	for cfg := range buildtags.Configurations(exprs, choices) {
+		key := buildtags.Selection(exprs, cfg.Has)
+		s := byKey[key]
+		if s == nil {
+			s = &selection{}
+			for i := range len(key) {
+				if key[i] != 0 {
+					s.tags = append(s.tags, i)
+					selected[i] = true
 				}
 			}
+			byKey[key] = s
+			selections = append(selections, s)
 		}
+		s.cfgs = append(s.cfgs, &cfg)
 	}
-
 	var sets []fileSet
 	for _, s := range selections {
 		if len(s.tags) == 0 && len(unconstrained) == 0 {
@@ -979,24 +935,6 @@ func partitionFiles(files []parsedFile) []fileSet {
 	return sets
 }
 
-// maxToolchainTags bounds how many toolchain tags are enumerated on top
-// of the custom ones. Remaining switches use the current build defaults.
-const maxToolchainTags = 2
-
-// toolchainTags returns the tags in exprs that the go command sets itself.
-func toolchainTags(exprs []constraint.Expr) []string {
-	tags := map[string]bool{}
-	for _, e := range exprs {
-		e.Eval(func(tag string) bool {
-			if buildtags.Toolchain(tag) {
-				tags[tag] = true
-			}
-			return false
-		})
-	}
-	return slices.Sorted(maps.Keys(tags))
-}
-
 // fileSet is a set of files type-checked together, and the build
 // configurations it stands for: those selecting exactly these files.
 // Nil cfgs means all configurations, and an empty
@@ -1006,31 +944,7 @@ type fileSet struct {
 	cfgs  []*buildConfig
 }
 
-// buildConfig is one concrete build: a GOOS, a GOARCH and a value for
-// each other tag a package's constraints mention.
-type buildConfig struct {
-	goos, goarch string
-	tags         map[string]bool
-}
-
-// has reports whether tag is satisfied, following go/build's matchTag.
-func (c *buildConfig) has(tag string) bool {
-	return tag == c.goarch || buildtags.MatchOS(c.goos, tag) || c.tags[tag]
-}
-
-// matches reports whether c and o can be the same build: the same
-// platform, and the same value for every tag both define.
-func (c *buildConfig) matches(o *buildConfig) bool {
-	if c.goos != o.goos || c.goarch != o.goarch {
-		return false
-	}
-	for tag, v := range c.tags {
-		if w, ok := o.tags[tag]; ok && v != w {
-			return false
-		}
-	}
-	return true
-}
+type buildConfig = buildtags.Config
 
 // walkRoot is a directory a pattern names, and whether the pattern
 // covers the directories below it too.

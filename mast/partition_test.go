@@ -82,3 +82,34 @@ func TestPartitionToolchainTags(t *testing.T) {
 		t.Errorf("got %d sets, want 2", len(sets))
 	}
 }
+
+func TestCumulativeReleaseCompatibility(t *testing.T) {
+	t.Parallel()
+	a := &buildConfig{Tags: map[string]bool{"go1.23": true}}
+	b := &buildConfig{Tags: map[string]bool{"go1.22": false}}
+	if a.Matches(*b) || b.Matches(*a) {
+		t.Fatal("go1.23 implies go1.22")
+	}
+}
+
+func TestThreeToolchainSwitches(t *testing.T) {
+	t.Parallel()
+	sets := partitionFiles([]parsedFile{{buildTag: "asan"}, {buildTag: "race"}, {buildTag: "race && cgo"}})
+	for _, s := range sets {
+		if len(s.files) == 2 && s.files[0].buildTag == "race" && s.files[1].buildTag == "race && cgo" {
+			return
+		}
+	}
+	t.Fatal("race not checked with race && cgo")
+}
+
+func BenchmarkPartitionAssignments(b *testing.B) {
+	for _, tag := range []string{"a && b && c && d && e && race && cgo", "a && b && c && d && e && f && race && cgo"} {
+		b.Run(tag, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				partitionFiles([]parsedFile{{buildTag: tag}, {}})
+			}
+		})
+	}
+}

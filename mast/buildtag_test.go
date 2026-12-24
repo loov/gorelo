@@ -168,8 +168,8 @@ func TestArchitectureSelection(t *testing.T) {
 	sets := partitionFiles([]parsedFile{{buildTag: "amd64.v2"}, {buildTag: "amd64.v3"}, {buildTag: "arm.7"}})
 	for _, set := range sets {
 		for _, c := range set.cfgs {
-			if c.has("amd64.v2") && c.goarch != "amd64" || c.has("amd64.v3") && !c.has("amd64.v2") || c.has("arm.7") && c.goarch != "arm" {
-				t.Fatalf("incompatible architecture tags for %s: %v", c.goarch, c.tags)
+			if c.Has("amd64.v2") && c.GOARCH != "amd64" || c.Has("amd64.v3") && !c.Has("amd64.v2") || c.Has("arm.7") && c.GOARCH != "arm" {
+				t.Fatalf("incompatible architecture tags for %s: %v", c.GOARCH, c.Tags)
 			}
 		}
 	}
@@ -181,18 +181,18 @@ func TestIndependentImportTags(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"} {
 		var passes []*typePass
 		for _, v := range []bool{false, true} {
-			passes = append(passes, &typePass{cfgs: []*buildConfig{{goos: "linux", goarch: "amd64", tags: map[string]bool{name: v}}}})
+			passes = append(passes, &typePass{cfgs: []*buildConfig{{GOOS: "linux", GOARCH: "amd64", Tags: map[string]bool{name: v}}}})
 		}
 		cfgs = importConfigs(cfgs, passes)
 	}
 	if len(cfgs) >= 1<<12 {
 		t.Fatal("checked all combinations of independent dependencies")
 	}
-	for tag := range cfgs[0].tags {
+	for tag := range cfgs[0].Tags {
 		var yes, no bool
 		for _, c := range cfgs {
-			yes = yes || c.tags[tag]
-			no = no || !c.tags[tag]
+			yes = yes || c.Tags[tag]
+			no = no || !c.Tags[tag]
 		}
 		if !yes || !no {
 			t.Errorf("missing variant for tag %s", tag)

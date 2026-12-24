@@ -298,3 +298,16 @@ func TestImportedTagVariants(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseCompatibilityAcrossImports(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"p/base.go": "package p\ntype A struct{}\ntype B struct{}\nfunc(A) M(){}\nfunc(B) M(){}\n",
+		"p/old.go":  "//go:build !go1.22\n\npackage p\ntype T struct{A}\n",
+		"p/new.go":  "//go:build go1.22\n\npackage p\ntype T struct{B}\n",
+		"caller.go": "//go:build go1.23\n\npackage m\nimport \"m/p\"\nfunc F(t p.T){ t.M() }\n",
+	})
+	if groupAt(t, ix, "p/base.go", "M", 0) == groupAt(t, ix, "caller.go", "M", 0) || groupAt(t, ix, "p/base.go", "M", 1) != groupAt(t, ix, "caller.go", "M", 0) {
+		t.Fatal("go1.23 caller linked to pre-go1.22 method")
+	}
+}

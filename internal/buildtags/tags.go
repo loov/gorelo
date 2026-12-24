@@ -14,7 +14,7 @@ const MaxCustomTags = 6
 
 // MatchOS includes the additional GOOS tags implied by some ports.
 func MatchOS(goos, tag string) bool {
-	return goos == tag || (tag == "unix" && unixOS[goos]) ||
+	return goos == tag || (tag == "unix" && IsUnix(goos)) ||
 		(goos == "android" && tag == "linux") ||
 		(goos == "ios" && tag == "darwin") ||
 		(goos == "illumos" && tag == "solaris")
@@ -50,7 +50,7 @@ func Toolchain(tag string) bool {
 	case "cgo", "gc", "gccgo", "race", "msan", "asan":
 		return true
 	}
-	return IsRelease(tag) || strings.HasPrefix(tag, "goexperiment.")
+	return IsRelease(tag) || strings.HasPrefix(canonical(tag), "goexperiment.")
 }
 
 // IsRelease reports whether tag has the form go1.N.

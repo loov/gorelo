@@ -72,3 +72,34 @@ func TestVariables(t *testing.T) {
 		}
 	}
 }
+
+func TestBoringAlias(t *testing.T) {
+	t.Parallel()
+	expr, err := constraint.Parse("//go:build boringcrypto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, custom := Variables([]constraint.Expr{expr}); len(custom) != 0 {
+		t.Fatal("classified boringcrypto as a custom tag")
+	}
+}
+
+func TestOverlap(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"linux && amd64", "darwin", false},
+		{"linux || darwin", "windows", false},
+		{"linux || darwin", "!linux || darwin", true},
+		{"go1.22", "!go1.21", false},
+		{"amd64.v3", "!amd64.v2", false},
+		{"android", "linux", true},
+		{"boringcrypto", "!goexperiment.boringcrypto", false},
+	} {
+		if Overlap(tc.a, tc.b) != tc.want || Overlap(tc.b, tc.a) != tc.want {
+			t.Errorf("overlap(%q,%q) want %v", tc.a, tc.b, tc.want)
+		}
+	}
+}
