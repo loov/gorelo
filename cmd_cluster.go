@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/zeebo/clingy"
 
@@ -59,6 +60,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 	}
 	w := clingy.Stdout(ctx)
 
+	var generated strings.Builder
 	// --json emits a single array holding one object per package.
 	jsonResults := []any{}
 	used := make(map[string]bool)
@@ -113,7 +115,7 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 				continue
 			}
 			if !first {
-				fmt.Fprintln(w)
+				fmt.Fprintln(&generated)
 			}
 			first = false
 			// Bare names are ambiguous once another package in the module
@@ -124,7 +126,9 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 				// A colon keeps dots in the last directory component literal.
 				qualifier = "./" + rel + ":"
 			}
-			c.writeRules(w, qualifier, g, stats, used, pkg, absDir)
+			if err := c.writeRules(&generated, qualifier, g, stats, used, pkg, absDir); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -147,6 +151,10 @@ func (c *cmdCluster) Execute(ctx context.Context) error {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(jsonResults)
+	}
+	if c.rulesOut {
+		_, err := io.WriteString(w, generated.String())
+		return err
 	}
 	return nil
 }
@@ -575,6 +583,14 @@ func moveUnits(pkg *mast.Package) map[string][]*moveUnit {
 				}
 				add(&moveUnit{file: file}, label)
 			case *ast.GenDecl:
+				// A blank-only spec cannot be named by a rule. Moving
+				// the other specs can change iota or implicit values.
+				if d.Tok == token.CONST && slices.ContainsFunc(d.Specs, func(spec ast.Spec) bool {
+					v := spec.(*ast.ValueSpec)
+					return !slices.ContainsFunc(v.Names, func(id *ast.Ident) bool { return id.Name != "_" })
+				}) {
+					continue
+				}
 				// Keep const blocks intact for implicit values and iota.
 				var u *moveUnit
 				for _, spec := range d.Specs {
@@ -598,7 +614,7 @@ func moveUnits(pkg *mast.Package) map[string][]*moveUnit {
 
 // writeRules emits gorelo move rule syntax, prefixing each name with
 // qualifier.
-func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat, used map[string]bool, pkg *mast.Package, absDir string) {
+func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph, stats []cluster.CommunityStat, used map[string]bool, pkg *mast.Package, absDir string) error {
 	units := moveUnits(pkg)
 	emitted := make(map[*moveUnit]bool)
 	clusterNum := 0
@@ -645,6 +661,9 @@ func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph,
 				if tag != "" {
 					prefix = "./" + relPath(absDir, u.file.Path) + ":"
 				}
+				if strings.IndexFunc(prefix, unicode.IsSpace) >= 0 {
+					return fmt.Errorf("cannot write a rule with whitespace in source %q", prefix)
+				}
 				for _, label := range u.labels {
 					byTag[tag] = append(byTag[tag], prefix+label)
 				}
@@ -660,6 +679,9 @@ func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph,
 			for n := clusterNum; used[strings.ToLower(targetFile)]; n++ {
 				targetFile = path.Join(dir, base+"_"+strconv.Itoa(n)+".go")
 			}
+			if strings.IndexFunc(targetFile, unicode.IsSpace) >= 0 {
+				return fmt.Errorf("cannot write a rule with whitespace in destination %q", targetFile)
+			}
 			used[strings.ToLower(targetFile)] = true
 
 			fmt.Fprintf(w, "%s <-\n", targetFile)
@@ -669,4 +691,5 @@ func (c *cmdCluster) writeRules(w io.Writer, qualifier string, g *cluster.Graph,
 			fmt.Fprintln(w)
 		}
 	}
+	return nil
 }

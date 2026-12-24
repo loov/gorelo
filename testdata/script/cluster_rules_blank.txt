@@ -1,0 +1,21 @@
+exec gorelo cluster --rules
+! stdout '^    (A|B)$'
+stdout 'Other'
+cp stdout split.rules
+exec gorelo check split.rules
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+
+const (
+ _ = iota
+ A
+ B
+)
+func Use() int { return A+B }
+func Other() { helper() }
+func helper(){}

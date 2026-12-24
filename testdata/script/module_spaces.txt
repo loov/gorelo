@@ -2,6 +2,9 @@ cd 'stand alone'
 exec gorelo check 'X=Y'
 cd '../with work'
 exec gorelo check 'X=Y'
+! exec gorelo cluster --rules
+! stdout .
+stderr 'whitespace'
 
 -- stand alone/go.mod --
 module example.com/one
@@ -23,3 +26,6 @@ go 1.21
 package p
 
 func X() {}
+func Y1(){ X() }
+func Z1(){ Z2() }
+func Z2(){}
