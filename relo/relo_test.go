@@ -124,13 +124,11 @@ func runGoldenTest(t *testing.T, txtarPath string) {
 	f, relos, fileMoves, resolveErr := parseRules(t, string(ar.Comment), ix, pkgDir)
 
 	// Build compile options from directives.
-	var opts relo.Options
-	for _, d := range f.Directives {
-		switch d.Key {
-		case "stubs":
-			opts.Stubs = true
-		}
+	stubs, err := f.Stubs()
+	if err != nil {
+		t.Fatal(err)
 	}
+	opts := relo.Options{Stubs: stubs}
 
 	// Check for @error directive — if present, expect an error.
 	var expectedError string

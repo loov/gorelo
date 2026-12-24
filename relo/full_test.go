@@ -92,12 +92,11 @@ func runFullScenario(t *testing.T, sc fullScenario) {
 		t.Fatalf("FromRules: %v", err)
 	}
 
-	var opts relo.Options
-	for _, d := range rf.Directives {
-		if d.Key == "stubs" {
-			opts.Stubs = true
-		}
+	stubs, err := rf.Stubs()
+	if err != nil {
+		t.Fatal(err)
 	}
+	opts := relo.Options{Stubs: stubs}
 
 	plan, err := relo.Compile(ix, relos, fileMoves, &opts)
 	if err != nil {

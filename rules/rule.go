@@ -1,5 +1,11 @@
 package rules
 
+import (
+	"cmp"
+	"fmt"
+	"strconv"
+)
+
 // File represents a parsed rules file.
 type File struct {
 	Directives []Directive
@@ -30,4 +36,21 @@ type Item struct {
 	MethodOf    string // convert function to method on this type (name=Type.Method)
 	IsFileMove  bool   // the item is a whole-file move; Source holds the source path
 	SourceExact bool   // a ":" or "#" fixed where the package path in Source ends
+}
+
+// Stubs returns the last @stubs setting, or false if none was given.
+// A bare @stubs enables stubs. All explicit values must be valid.
+func (f *File) Stubs() (bool, error) {
+	var enabled bool
+	for _, d := range f.Directives {
+		if d.Key != "stubs" {
+			continue
+		}
+		v, err := strconv.ParseBool(cmp.Or(d.Value, "true"))
+		if err != nil {
+			return false, fmt.Errorf("@stubs: invalid value %q, want true or false", d.Value)
+		}
+		enabled = v
+	}
+	return enabled, nil
 }
