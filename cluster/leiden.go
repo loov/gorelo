@@ -93,7 +93,7 @@ func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool 
 	// gain of placing u (detached, degree ku) into community c, up to a
 	// term that is the same for every c.
 	gain := func(c int, ku float64) float64 {
-		return weightTo[c]/m - gamma*ku*commDegree[c]/(2*m*m)
+		return moveGain(weightTo[c], ku, commDegree[c], m, gamma)
 	}
 
 	order := rng.Perm(n)
@@ -195,7 +195,7 @@ func refine(g *Graph, communities []int, gamma float64, rng *rand.Rand) []int {
 		// Staying alone has gain 0.
 		best, bestGain := sub[u], 0.0
 		for _, c := range touched {
-			gc := weightTo[c]/m - gamma*ku*subDegree[c]/(2*m*m)
+			gc := moveGain(weightTo[c], ku, subDegree[c], m, gamma)
 			if gc > bestGain+gainEpsilon {
 				best, bestGain = c, gc
 			}
@@ -299,4 +299,10 @@ func compact(communities []int) []int {
 		result[i] = remap[c]
 	}
 	return result
+}
+
+// Normalize before multiplying so scaling the graph cannot overflow or
+// underflow a squared weight in the modularity gain.
+func moveGain(weight, degree, community, total, gamma float64) float64 {
+	return weight/total - gamma*(degree/total)*(community/total)/2
 }

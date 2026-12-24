@@ -168,6 +168,9 @@ func TestLeiden_GammaSensitivity(t *testing.T) {
 // samePartition reports whether a and b group nodes the same way,
 // ignoring community IDs.
 func samePartition(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
 	for i := range a {
 		for j := range a {
 			if (a[i] == a[j]) != (b[i] == b[j]) {
@@ -176,4 +179,15 @@ func samePartition(a, b []int) bool {
 		}
 	}
 	return true
+}
+
+func TestLeidenWeightScale(t *testing.T) {
+	t.Parallel()
+	for _, w := range []float64{1e200, 1, 1e-200} {
+		g := NewGraph(2)
+		g.AddEdge(0, 1, w)
+		if got := Leiden(g, 1, 1); !samePartition(got, []int{0, 0}) {
+			t.Errorf("weight %g split pair: %v", w, got)
+		}
+	}
 }
