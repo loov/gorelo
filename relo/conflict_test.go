@@ -815,3 +815,21 @@ func TestInitOrderingWithWholeFile(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateFieldFollowsOwner(t *testing.T) {
+	t.Parallel()
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a.go": "package a\ntype T struct{ X int }\nfunc Use(t T) int {return t.X}\n",
+	})
+	rs := []Relo{
+		{Ident: ix.FindFieldDef("T", "X", ""), Rename: "x"},
+		{Ident: ix.FindDef("T", ""), MoveTo: filepath.Join(dir, "b", "t.go")},
+		{Ident: ix.FindDef("Use", ""), MoveTo: filepath.Join(dir, "b", "use.go")},
+	}
+	if _, err := Compile(ix, rs, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Compile(ix, rs[:2], nil, &Options{NoVerify: true}); !errContains(err, "outside its package") {
+		t.Fatalf("got %v", err)
+	}
+}

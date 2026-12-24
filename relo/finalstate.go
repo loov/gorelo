@@ -106,3 +106,17 @@ func (cc *compileCtx) finalPackageDecl(dir, pkgName, name, tag string) *finalDec
 	}
 	return nil
 }
+
+// enclosingPackage follows the declaration that holds id, including
+// fields that move with their type. A zero key means the code is removed.
+func (cc *compileCtx) enclosingPackage(id *mast.Ident) [2]string {
+	for _, def := range enclosingDefIdents(id.File.Syntax, id.Ident.Pos()) {
+		if rr := cc.byDef[definition{cc.ix.Group(def), id.File}]; rr != nil {
+			if isRemoval(rr) {
+				return [2]string{}
+			}
+			return [2]string{rr.TargetDir, cc.targetPkgName(rr)}
+		}
+	}
+	return [2]string{filepath.Dir(id.File.Path), id.File.Syntax.Name.Name}
+}

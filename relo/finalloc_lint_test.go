@@ -1,6 +1,9 @@
 package relo
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"regexp"
 	"strings"
@@ -52,4 +55,25 @@ func TestNoRawIdentityReadsInRewriters(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Fields travel with their owner, even when the field rule only renames.
+// Comparing the source package or the rule's target would miss that move.
+func TestMemberVisibilityUsesFinalOwner(t *testing.T) {
+	t.Parallel()
+	f, err := parser.ParseFile(token.NewFileSet(), "conflict.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == "checkUnexportingRenames" {
+			for n := range ast.Preorder(fd.Body) {
+				if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Pkg" || sel.Sel.Name == "TargetDir") {
+					t.Errorf("use enclosingPackage in visibility checks instead of %s", sel.Sel.Name)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("update visibility lint for renamed validator")
 }

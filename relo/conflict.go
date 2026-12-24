@@ -457,24 +457,17 @@ func checkMemberCollisions(cc *compileCtx) error {
 // when the other package has its own member or dot-imported declaration
 // of that name, silently binds to it.
 func checkUnexportingRenames(cc *compileCtx) error {
-	var byDef map[*ast.Ident]*resolvedRelo
 	for _, rr := range cc.resolved {
 		if rr.File == nil || rr.isCrossPackageMove() ||
 			!token.IsExported(rr.Group.Name) || token.IsExported(rr.TargetName) {
 			continue
 		}
-		if byDef == nil {
-			byDef = relosByDefIdent(cc.resolved)
-		}
+		owner := cc.enclosingPackage(rr.DefIdent)
 		for _, id := range rr.Group.Idents {
 			if id.Kind != mast.IdentUse || id.File == nil {
 				continue
 			}
-			samePkg := id.File.Pkg == rr.File.Pkg
-			if dir, moves := useFinalDir(byDef, id); moves {
-				samePkg = dir == "" || dir == rr.TargetDir
-			}
-			if !samePkg {
+			if use := cc.enclosingPackage(id); use[0] != "" && use != owner {
 				return fmt.Errorf("cannot rename %q to unexported %q: used outside its package at %v",
 					rr.Group.Name, rr.TargetName, cc.ix.Fset.Position(id.Ident.Pos()))
 			}

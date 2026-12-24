@@ -124,22 +124,6 @@ func relosByDefIdent(resolved []*resolvedRelo) map[*ast.Ident]*resolvedRelo {
 	return m
 }
 
-// useFinalDir returns the directory the code holding use id lives in
-// after the run, and whether the run moves that code. The code is the
-// top-level function, or the spec of a declaration group, around id.
-// The directory is "" when the run removes the code.
-func useFinalDir(byDef map[*ast.Ident]*resolvedRelo, id *mast.Ident) (string, bool) {
-	for _, def := range enclosingDefIdents(id.File.Syntax, id.Ident.Pos()) {
-		if rr := byDef[def]; rr != nil {
-			if isRemoval(rr) {
-				return "", true
-			}
-			return rr.TargetDir, rr.isCrossFileMove()
-		}
-	}
-	return filepath.Dir(id.File.Path), false
-}
-
 // enclosingDefIdents returns the names declared by the top-level
 // function, or the spec of a declaration group, that contains pos.
 func enclosingDefIdents(file *ast.File, pos token.Pos) []*ast.Ident {
