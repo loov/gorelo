@@ -413,12 +413,9 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 	// Build the graph.
 	g := cluster.NewGraph(len(nodes))
 	for _, ni := range nodes {
-		g.Nodes[ni.id] = cluster.Node{
-			Label: ni.label,
-			Kind:  ni.kind,
-			File:  ni.file,
-			Line:  ni.line,
-		}
+		node := &g.Nodes[ni.id]
+		node.Label, node.Kind = ni.label, ni.kind
+		node.File, node.Line = ni.file, ni.line
 	}
 
 	// Add strong edges between cross-file methods and their receiver type.

@@ -18,6 +18,8 @@ type Graph struct {
 
 // Node is a graph vertex with display metadata.
 type Node struct {
+	// Deprecated: use the node index in Graph.Nodes.
+	ID    int
 	Label string // declaration name, e.g. "Server"
 	Kind  string // "type", "func", "var", "const"
 	File  string // relative file path of definition
@@ -33,11 +35,15 @@ type Edge struct {
 // NewGraph creates a graph with n nodes. Caller fills in Node metadata
 // and adds edges via AddEdge.
 func NewGraph(n int) *Graph {
-	return &Graph{
+	g := &Graph{
 		Nodes:     make([]Node, n),
 		Adj:       make([][]Edge, n),
 		SelfLoops: make([]float64, n),
 	}
+	for i := range g.Nodes {
+		g.Nodes[i].ID = i
+	}
+	return g
 }
 
 // AddEdge adds an undirected weighted edge between u and v.

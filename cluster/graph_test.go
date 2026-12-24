@@ -34,3 +34,12 @@ func TestAddEdgeAfterReorder(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeID(t *testing.T) {
+	t.Parallel()
+	for id, node := range NewGraph(3).Nodes {
+		if node.ID != id {
+			t.Errorf("node %d has ID %d", id, node.ID)
+		}
+	}
+}
