@@ -122,7 +122,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 	// (e.g., //go:build linux files on Windows), packages.Load skips the
 	// directory entirely. Walk the filesystem to find these directories and
 	// load them manually.
-	for _, dir := range discoverMissedDirs(walkRoots(cfg.Dir, patterns, initial), loadedDirs) {
+	for _, dir := range discoverMissedDirs(walkRoots(cfg, patterns, initial), loadedDirs) {
 		f, modDir := findModule(dir)
 		if f == nil {
 			continue
@@ -962,8 +962,9 @@ type walkRoot struct {
 //
 // In a workspace "./..." also matches the member modules below the
 // directory, which the walk would skip as nested modules, so each member
-// module of an initial package below a recursive root is a root too.
-func walkRoots(dir string, patterns []string, initial []*packages.Package) []walkRoot {
+// module below a recursive root is a root too, even if go list omitted it.
+func walkRoots(cfg *Config, patterns []string, initial []*packages.Package) []walkRoot {
+	dir := cfg.Dir
 	var roots []walkRoot
 	add := func(r walkRoot) {
 		if !slices.Contains(roots, r) {
@@ -999,19 +1000,92 @@ func walkRoots(dir string, patterns []string, initial []*packages.Package) []wal
 		}
 		add(r)
 	}
+	members := workspaceMembers(cfg)
 	for _, pkg := range initial {
-		m := pkg.Module
-		if m == nil || m.Dir == "" {
+		if m := pkg.Module; m != nil && m.Dir != "" {
+			members = append(members, m.Dir)
+		}
+	}
+	for _, r := range roots {
+		if !r.recursive {
 			continue
 		}
-		for _, r := range roots {
-			if r.recursive && isWithin(m.Dir, r.dir) {
-				r.dir = m.Dir
-				add(r)
+		for _, member := range members {
+			if isWithin(member, r.dir) {
+				sub := r
+				sub.dir = member
+				add(sub)
 			}
 		}
 	}
 	return roots
+}
+
+// workspaceMembers finds modules declared by the active workspace,
+// including modules with no packages for the current host.
+func workspaceMembers(cfg *Config) []string {
+	env := cfg.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	var work string
+	for _, entry := range env {
+		if value, ok := strings.CutPrefix(entry, "GOWORK="); ok {
+			work = value
+		}
+	}
+	if work == "off" {
+		return nil
+	}
+	if work == "" || work == "auto" {
+		for dir := cfg.Dir; ; dir = filepath.Dir(dir) {
+			work = filepath.Join(dir, "go.work")
+			if _, err := os.Stat(work); err == nil {
+				break
+			}
+			if dir == filepath.Dir(dir) {
+				return nil
+			}
+		}
+	}
+	data, err := os.ReadFile(work)
+	if err != nil {
+		return nil
+	}
+	f, err := modfile.ParseWork(work, data, nil)
+	if err != nil {
+		return nil
+	}
+	var members []string
+	for _, use := range f.Use {
+		dir := filepath.FromSlash(use.Path)
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(filepath.Dir(work), dir)
+		}
+		members = append(members, dir)
+	}
+	return members
+}
+
+// ignoredDirectory matches go.mod ignore paths at any component boundary.
+// A leading ./ anchors the match to the module root.
+func ignoredDirectory(mod *modfile.File, root, dir string) bool {
+	if mod == nil || len(mod.Ignore) == 0 || root == dir {
+		return false
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
+	}
+	name := "/" + filepath.ToSlash(rel) + "/"
+	for _, rule := range mod.Ignore {
+		p, anchored := strings.CutPrefix(rule.Path, "./")
+		p = "/" + strings.Trim(filepath.ToSlash(p), "/") + "/"
+		if strings.HasPrefix(name, p) || !anchored && strings.Contains(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // discoverMissedDirs returns the directories under roots that contain
@@ -1047,9 +1121,13 @@ func discoverMissedDirs(roots []walkRoot, loadedDirs map[string]bool) []string {
 		// packages.Load already skipped, and a directory we cannot read
 		// cannot be loaded as a package either. The callback skips errored
 		// entries instead of aborting, so WalkDir never returns an error.
+		mod, modRoot := findModule(root.dir)
 		_ = filepath.WalkDir(root.dir, func(path string, d os.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
 				return nil
+			}
+			if ignoredDirectory(mod, modRoot, path) {
+				return filepath.SkipDir
 			}
 			if path != root.dir {
 				name := d.Name()

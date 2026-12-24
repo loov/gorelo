@@ -1,6 +1,7 @@
 package mast_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -59,6 +60,48 @@ func TestImportPathInvalidModule(t *testing.T) {
 		dir := writeModule(t, map[string]string{"inner/go.mod": src})
 		if got := mast.ImportPath(filepath.Join(dir, "inner", "leaf")); got != "" {
 			t.Errorf("%q resolved as %q", src, got)
+		}
+	}
+}
+
+func TestWorkspaceExcludedMember(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"go.work":      "go 1.27\nuse (\n .\n ./inner\n)\n",
+		"x.go":         "package m\n",
+		"inner/go.mod": "module inner\n\ngo 1.27\n",
+		"inner/x.go":   "//go:build nonhost\n\npackage inner\n",
+	})
+	for _, mode := range []string{"auto", filepath.Join(dir, "go.work"), "off"} {
+		ix, err := mast.Load(&mast.Config{Dir: dir, Env: append(os.Environ(), "GOWORK="+mode)}, "./...")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hasPkg(ix, "inner") != (mode != "off") {
+			t.Errorf("wrong workspace membership with GOWORK=%s", mode)
+		}
+	}
+}
+
+func TestIgnoreDirectories(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"go.mod":                "module m\n\ngo 1.27\nignore ./fixtures\nignore hidden\n",
+		"x.go":                  "package m\n",
+		"fixtures/x.go":         "package fixtures\n",
+		"other/fixtures/x.go":   "//go:build nonhost\n\npackage fixtures\n",
+		"other/hidden/pkg/x.go": "//go:build nonhost\n\npackage pkg\n",
+		"hidden/x.go":           "package hidden\n",
+		"hidden2/x.go":          "//go:build nonhost\n\npackage hidden2\n",
+	})
+	for _, p := range []string{"m/fixtures", "m/other/hidden/pkg", "m/hidden"} {
+		if hasPkg(ix, p) {
+			t.Errorf("ignored package %s included", p)
+		}
+	}
+	for _, p := range []string{"m/other/fixtures", "m/hidden2"} {
+		if !hasPkg(ix, p) {
+			t.Errorf("missing package %s", p)
 		}
 	}
 }
