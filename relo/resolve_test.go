@@ -861,6 +861,36 @@ func TestSameModuleThroughSymlink(t *testing.T) {
 	}
 }
 
+func TestMainWarningUsesFinalPackage(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, src, dst, want string }{
+		{"move out", "main", "lib", "loses entry-point"},
+		{"move in", "lib", "main", "gains entry-point"},
+		{"remove", "main", "", "loses entry-point"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{"a/a.go": "package " + tt.src + "\nfunc main(){}\nfunc Stay(){}\n"}
+			if tt.dst != "" {
+				files["b/b.go"] = "package " + tt.dst + "\nfunc Other(){}\n"
+			}
+			ix, dir := loadVerifyModule(t, files)
+			r := Relo{Ident: findDefIdentInIndex(ix, "main")}
+			if tt.dst == "" {
+				r.Remove = true
+			} else {
+				r.MoveTo = filepath.Join(dir, "b", "new.go")
+			}
+			plan, err := Compile(ix, []Relo{r}, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !hasWarning(plan, tt.want) {
+				t.Errorf("want warning %q, got %v", tt.want, plan.Warnings)
+			}
+		})
+	}
+}
+
 func TestRemoveReceiverVariants(t *testing.T) {
 	t.Parallel()
 	ix, dir := loadVerifyModule(t, map[string]string{

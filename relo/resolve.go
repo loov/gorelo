@@ -209,28 +209,39 @@ func (cc *compileCtx) resolve(relos []Relo) ([]*resolvedRelo, error) {
 			}
 		}
 
-		// Warn when a rename, detach or attach turns a declaration into
+		// Warn when the plan turns a declaration into
 		// or out of a func init, or func main of a main package.
 		verb := "renaming"
-		if r.Detach {
+		if isRemoval(rr) {
+			verb = "removing"
+		} else if rr.isCrossPackageMove() {
+			verb = "moving"
+		} else if r.Detach {
 			verb = "detaching"
 		} else if r.MethodOf != "" {
 			verb = "attaching"
 		}
-		wasFunc, isFunc := grp.Kind == mast.ObjectFunc, rr.targetKind() == mast.ObjectFunc
+		wasFunc, isFunc := grp.Kind == mast.ObjectFunc, rr.targetKind() == mast.ObjectFunc && !isRemoval(rr)
 		if wasFunc && grp.Name == "init" && !(isFunc && rr.TargetName == "init") {
 			plan.Warnings.Addf("%s init function loses automatic execution semantics", verb)
 		}
 		if !(wasFunc && grp.Name == "init") && isFunc && rr.TargetName == "init" {
 			plan.Warnings.Addf("%s %q to init gains automatic execution semantics", verb, grp.Name)
 		}
-		if defIdent.File != nil && defIdent.File.Pkg != nil && defIdent.File.Pkg.Name == "main" {
-			if wasFunc && grp.Name == "main" && !(isFunc && rr.TargetName == "main") {
-				plan.Warnings.Addf("%s main function in main package loses entry-point semantics", verb)
+		wasMain := wasFunc && grp.Name == "main" && rr.File != nil && rr.File.Syntax.Name.Name == "main"
+		isMain := isFunc && rr.TargetName == "main"
+		if isMain {
+			pkg := cc.targetPkgName(rr)
+			if pkg == "" {
+				pkg = guessPackageName(rr.TargetDir)
 			}
-			if !(wasFunc && grp.Name == "main") && isFunc && rr.TargetName == "main" {
-				plan.Warnings.Addf("%s %q to main in main package gains entry-point semantics", verb, grp.Name)
-			}
+			isMain = pkg == "main"
+		}
+		if wasMain && !isMain {
+			plan.Warnings.Addf("%s main function in main package loses entry-point semantics", verb)
+		}
+		if !wasMain && isMain {
+			plan.Warnings.Addf("%s %q to main in main package gains entry-point semantics", verb, grp.Name)
 		}
 
 		seen[sk] = rr
