@@ -20,7 +20,7 @@ import (
 // The lint scans the two files and flags any top-level declaration
 // whose name matches `check*`, `detect*`, or `validate*` but whose
 // parameter list does not include a []*resolvedRelo (or map keyed by
-// *resolvedRelo). Helper predicates (e.g. constraintsMayOverlap,
+// *resolvedRelo). Helper predicates (e.g. introducesPackageName,
 // declDirective) are exempt because their names do not
 // match the validator prefixes.
 func TestPostResolutionValidatorsTakeResolved(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"path/filepath"
 
+	"github.com/loov/gorelo/internal/buildtags"
 	"github.com/loov/gorelo/mast"
 )
 
@@ -30,7 +31,15 @@ func holdsPackageName(kind mast.ObjectKind, name string) bool {
 // the run moves, renames or removes are reported under their final name
 // only when they stay in dir, so a vacated name is free.
 func (cc *compileCtx) finalPackageDecls(dir, pkgName string) map[string][]finalDecl {
+	if cc.finalDecls == nil {
+		cc.finalDecls = make(map[[2]string]map[string][]finalDecl)
+	}
+	key := [2]string{dir, pkgName}
+	if decls := cc.finalDecls[key]; decls != nil {
+		return decls
+	}
 	out := make(map[string][]finalDecl)
+	cc.finalDecls[key] = out
 	for _, path := range sortedKeys(cc.ix.FilesByPath) {
 		f := cc.ix.FilesByPath[path]
 		if filepath.Dir(path) != dir || f.Syntax.Name.Name != pkgName {
@@ -85,4 +94,15 @@ func (cc *compileCtx) targetPkgName(rr *resolvedRelo) string {
 		return pkg.Name
 	}
 	return ""
+}
+
+// finalPackageDecl finds a declaration that can coexist with a reference
+// carrying tag. A nil result covers names freed by the same plan.
+func (cc *compileCtx) finalPackageDecl(dir, pkgName, name, tag string) *finalDecl {
+	for _, d := range cc.finalPackageDecls(dir, pkgName)[name] {
+		if buildtags.Overlap(d.file.BuildTag, tag) {
+			return &d
+		}
+	}
+	return nil
 }

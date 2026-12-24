@@ -125,7 +125,7 @@ func detectConflicts(cc *compileCtx) error {
 				if entries[i].rr.Group == entries[j].rr.Group {
 					continue
 				}
-				if !constraintsMayOverlap(entries[i].buildTag, entries[j].buildTag) {
+				if !buildtags.Overlap(entries[i].buildTag, entries[j].buildTag) {
 					continue
 				}
 				return fmt.Errorf("name collision: multiple declarations named %q end up in %q",
@@ -136,21 +136,15 @@ func detectConflicts(cc *compileCtx) error {
 
 	// Check against the declarations that still hold a name in the
 	// target package after the run.
-	finalDecls := make(map[[2]string]map[string][]finalDecl)
 	for _, dir := range sortedKeys(byTargetDir) {
 		for _, entry := range byTargetDir[dir] {
 			pkgName := entry.pkgName
 			if pkgName == "" {
 				continue
 			}
-			key := [2]string{dir, pkgName}
-			decls, ok := finalDecls[key]
-			if !ok {
-				decls = cc.finalPackageDecls(dir, pkgName)
-				finalDecls[key] = decls
-			}
+			decls := cc.finalPackageDecls(dir, pkgName)
 			for _, fd := range decls[entry.name] {
-				if (fd.group == entry.rr.Group && fd.file == entry.rr.File) || !constraintsMayOverlap(entry.buildTag, fd.file.BuildTag) {
+				if (fd.group == entry.rr.Group && fd.file == entry.rr.File) || !buildtags.Overlap(entry.buildTag, fd.file.BuildTag) {
 					continue
 				}
 				return fmt.Errorf("name collision: %q already exists in %q",
@@ -289,43 +283,11 @@ func srcPkgDir(grp *mast.Group) string {
 	return ""
 }
 
-// constraintsMayOverlap returns true if two build constraints could coexist.
-func constraintsMayOverlap(a, b string) bool {
-	a, b = extractConstraintTag(a), extractConstraintTag(b)
-	if a == "" || b == "" || a == b {
-		return true
-	}
-	if a == "!"+b || b == "!"+a {
-		return false
-	}
-	if a == "unix" && buildtags.KnownOS[b] {
-		return buildtags.IsUnix(b)
-	}
-	if b == "unix" && buildtags.KnownOS[a] {
-		return buildtags.IsUnix(a)
-	}
-	if buildtags.KnownOS[a] && buildtags.KnownOS[b] {
-		return buildtags.MatchOS(a, b) || buildtags.MatchOS(b, a)
-	}
-	return !buildtags.KnownArch[a] || !buildtags.KnownArch[b]
-}
-
-// extractConstraintTag extracts a single simple tag from a build constraint expression.
-// Returns "" if the constraint is compound (contains operators or parentheses).
-func extractConstraintTag(constraint string) string {
-	tag := strings.TrimSpace(constraint)
-	check := strings.TrimPrefix(tag, "!")
-	if strings.ContainsAny(check, "&|!() ") {
-		return ""
-	}
-	return tag
-}
-
 // The go command presents files in lexical order. A declaration moved
 // into an existing file runs after its existing init functions.
 func reordersInit(cc *compileCtx, rr *resolvedRelo) bool {
 	for _, file := range packageFiles(cc, rr) {
-		if !constraintsMayOverlap(rr.File.BuildTag, file.BuildTag) {
+		if !buildtags.Overlap(rr.File.BuildTag, file.BuildTag) {
 			continue
 		}
 		for _, decl := range file.Syntax.Decls {
@@ -886,7 +848,7 @@ func typeMemberList(cc *compileCtx, rr *resolvedRelo, typeName string) *ast.Fiel
 func typeMethodIdents(cc *compileCtx, rr *resolvedRelo, typeName string) []*ast.Ident {
 	var out []*ast.Ident
 	for _, file := range packageFiles(cc, rr) {
-		if !constraintsMayOverlap(rr.File.BuildTag, file.BuildTag) {
+		if !buildtags.Overlap(rr.File.BuildTag, file.BuildTag) {
 			continue
 		}
 		for _, decl := range file.Syntax.Decls {
@@ -962,14 +924,14 @@ func checkImportCycles(cc *compileCtx) error {
 	// Import pruning can remove a name when its last use moves out.
 	// Compare new declarations against the imports left after assembly.
 	type packageKey struct{ dir, name string }
-	newNames := make(map[packageKey]map[string]bool)
+	newNames := make(map[packageKey]map[string][]string)
 	for _, rr := range cc.resolved {
 		if introducesPackageName(rr) {
 			key := packageKey{rr.TargetDir, cc.targetPkgName(rr)}
 			if newNames[key] == nil {
-				newNames[key] = make(map[string]bool)
+				newNames[key] = make(map[string][]string)
 			}
-			newNames[key][rr.TargetName] = true
+			newNames[key][rr.TargetName] = append(newNames[key][rr.TargetName], rr.File.BuildTag)
 		}
 	}
 	all := make(importGraph)
@@ -991,7 +953,7 @@ func checkImportCycles(cc *compileCtx) error {
 				} else {
 					name = packageNameForImport(cc.ix, importPath(imp))
 				}
-				if names[name] {
+				if slices.ContainsFunc(names[name], func(tag string) bool { return buildtags.Overlap(fs.tag, tag) }) {
 					return fmt.Errorf("name collision: %q is also the name of an import in %q", name, path)
 				}
 			}
@@ -1195,9 +1157,9 @@ func checkLocalCaptures(cc *compileCtx) error {
 		dotImported := !moved && id.Qualifier == nil && id.File.Pkg != def.File.Pkg &&
 			groupDir == filepath.Dir(def.File.Path)
 		if dotImported && name != id.Ident.Name {
-			if decl := packageScopeDecl(id.File.Pkg, name); decl.IsValid() {
+			if decl := cc.finalPackageDecl(filepath.Dir(id.File.Path), id.File.Syntax.Name.Name, name, id.File.BuildTag); decl != nil {
 				return fmt.Errorf("rename of %q to %q would be captured by a declaration at %v in a package that dot-imports it",
-					grp.Name, name, ix.Fset.Position(decl))
+					grp.Name, name, ix.Fset.Position(decl.decl.Pos()))
 			}
 		}
 		if !dotImported && (groupDir != filepath.Dir(obsFile) ||
@@ -1264,27 +1226,6 @@ func checkLocalCaptures(cc *compileCtx) error {
 	return nil
 }
 
-// packageScopeDecl returns the position of a package-scope declaration
-// of name in pkg, or token.NoPos.
-func packageScopeDecl(pkg *mast.Package, name string) token.Pos {
-	if pkg == nil {
-		return token.NoPos
-	}
-	for _, f := range pkg.Files {
-		for _, decl := range f.Syntax.Decls {
-			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv != nil {
-				continue
-			}
-			for _, id := range topLevelDefIdents(decl) {
-				if id.Name == name {
-					return id.Pos()
-				}
-			}
-		}
-	}
-	return token.NoPos
-}
-
 func introducesPackageName(rr *resolvedRelo) bool {
 	if rr.File == nil || isRemoval(rr) || !rr.Group.IsPackageScope() || (rr.TargetName == rr.Group.Name && !rr.isCrossPackageMove() && !rr.Relo.Detach) {
 		return false
@@ -1315,14 +1256,14 @@ func checkFileScopeClashes(cc *compileCtx) error {
 		pkgName := cc.targetPkgName(rr)
 		for _, path := range sortedKeys(ix.FilesByPath) {
 			f := ix.FilesByPath[path]
-			if filepath.Dir(path) != rr.TargetDir || f.Syntax.Name.Name != pkgName {
+			if filepath.Dir(path) != rr.TargetDir || f.Syntax.Name.Name != pkgName || !buildtags.Overlap(f.BuildTag, rr.File.BuildTag) {
 				continue
 			}
 			regions = append(regions, region{f.Syntax, f.Syntax.Pos(), f.Syntax.End(), cc.movedSpans})
 		}
 		for _, other := range cc.resolved {
 			s := cc.spans[other]
-			if s != nil && other.TargetDir == rr.TargetDir && other.isCrossFileMove() && !isRemoval(other) && cc.targetPkgName(other) == pkgName {
+			if s != nil && other.TargetDir == rr.TargetDir && other.isCrossFileMove() && !isRemoval(other) && cc.targetPkgName(other) == pkgName && buildtags.Overlap(other.File.BuildTag, rr.File.BuildTag) {
 				tf := ix.Fset.File(other.File.Syntax.Pos())
 				regions = append(regions, region{other.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End), nil})
 			}
@@ -1352,7 +1293,6 @@ func checkPredeclaredCaptures(cc *compileCtx) error {
 		if pkgName == "" {
 			continue
 		}
-		targetDecls := cc.finalPackageDecls(rr.TargetDir, pkgName)
 		tf := ix.Fset.File(rr.File.Syntax.Pos())
 		checked := make(map[string]bool)
 		for _, name := range universeNamesIn(ix, rr.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End)) {
@@ -1360,9 +1300,9 @@ func checkPredeclaredCaptures(cc *compileCtx) error {
 				continue
 			}
 			checked[name] = true
-			if fds := targetDecls[name]; len(fds) > 0 {
+			if fd := cc.finalPackageDecl(rr.TargetDir, pkgName, name, rr.File.BuildTag); fd != nil {
 				return fmt.Errorf("moved decl %q uses the predeclared %q, which %q declares at %v",
-					rr.Group.Name, name, filepath.Base(rr.TargetDir), ix.Fset.Position(fds[0].decl.Pos()))
+					rr.Group.Name, name, filepath.Base(rr.TargetDir), ix.Fset.Position(fd.decl.Pos()))
 			}
 		}
 	}

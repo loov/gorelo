@@ -1,13 +1,18 @@
 package relo
 
 import (
+	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/loov/gorelo/internal/buildtags"
 
 	"github.com/loov/gorelo/mast"
 )
@@ -43,9 +48,9 @@ func TestConstraintsMayOverlap(t *testing.T) {
 		// Non-exclusive tags.
 		{"cgo", "race", true},
 
-		// Complex constraints — conservative overlap.
-		{"linux && amd64", "darwin", true},
-		{"(linux || darwin)", "windows", true},
+		// Compound constraints.
+		{"linux && amd64", "darwin", false},
+		{"(linux || darwin)", "windows", false},
 
 		// OS vs arch — not mutually exclusive categories.
 		{"linux", "amd64", true},
@@ -81,36 +86,9 @@ func TestConstraintsMayOverlap(t *testing.T) {
 		t.Run(tt.a+"_vs_"+tt.b, func(t *testing.T) {
 			t.Parallel()
 
-			got := constraintsMayOverlap(tt.a, tt.b)
+			got := buildtags.Overlap(tt.a, tt.b)
 			if got != tt.want {
-				t.Errorf("constraintsMayOverlap(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestExtractConstraintTag(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"linux", "linux"},
-		{"!linux", "!linux"},
-		{"amd64", "amd64"},
-		{"linux && amd64", ""},    // compound
-		{"linux || darwin", ""},   // compound
-		{"(linux)", ""},           // parentheses
-		{"!linux && !darwin", ""}, // compound negation
-	}
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			t.Parallel()
-
-			got := extractConstraintTag(tt.input)
-			if got != tt.want {
-				t.Errorf("extractConstraintTag(%q) = %q, want %q", tt.input, got, tt.want)
+				t.Errorf("buildtags.Overlap(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
 			}
 		})
 	}
@@ -749,6 +727,69 @@ func TestFileScopeClashesIgnoreOutgoingUses(t *testing.T) {
 			}, nil, nil)
 			if err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestDisjointNameClashes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, other string }{
+		{"fmt", "import \"fmt\"\nvar _=fmt.Sprint"},
+		{"len", "var _=len(\"\")"},
+	} {
+		ix, _ := loadVerifyModule(t, map[string]string{
+			"a_linux.go":   "package a\nfunc Size(){}\n",
+			"b_windows.go": "package a\n" + tc.other + "\n",
+		})
+		if _, err := Compile(ix, []Relo{{Ident: findDefIdentInIndex(ix, "Size"), Rename: tc.name}}, nil, nil); err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	ix, dir := loadVerifyModule(t, map[string]string{
+		"a/a_linux.go":   "package a\nfunc Size(){_=len(\"\")}\n",
+		"b/b_windows.go": "package b\nvar len int\n",
+	})
+	if _, err := Compile(ix, []Relo{{Ident: findDefIdentInIndex(ix, "Size"), MoveTo: filepath.Join(dir, "b", "s_linux.go")}}, nil, nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDotImportFreedName(t *testing.T) {
+	t.Parallel()
+	ix, _ := loadVerifyModule(t, map[string]string{
+		"a/a.go": "package a\nfunc Foo(){}\n",
+		"b/b.go": "package b\nimport . \"example.com/m/a\"\nfunc Bar(){Foo()}\n",
+	})
+	_, err := Compile(ix, []Relo{{Ident: findDefIdentInIndex(ix, "Foo"), Rename: "Bar"}, {Ident: findDefIdentInIndex(ix, "Bar"), Rename: "Baz"}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Simulate looking up one reference per moved declaration in a package
+// with an equal number of existing names.
+func BenchmarkFinalPackageLookups(b *testing.B) {
+	for _, n := range []int{100, 1000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			fset := token.NewFileSet()
+			ix := &mast.Index{Fset: fset, FilesByPath: map[string]*mast.File{}}
+			for i := range n {
+				path := filepath.Join("pkg", fmt.Sprintf("f%d.go", i))
+				f, err := parser.ParseFile(fset, path, fmt.Sprintf("package p; var N%d int", i), 0)
+				if err != nil {
+					b.Fatal(err)
+				}
+				ix.FilesByPath[path] = &mast.File{Syntax: f, Path: path}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				cc := compileCtx{ix: ix}
+				for range n {
+					if cc.finalPackageDecl("pkg", "p", "N0", "") == nil {
+						b.Fatal("missing declaration")
+					}
+				}
 			}
 		})
 	}

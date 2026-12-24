@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/loov/gorelo/internal/buildtags"
+
 	"github.com/loov/gorelo/mast"
 )
 
@@ -457,7 +459,7 @@ func synthesize(ix *mast.Index, resolved []*resolvedRelo, seen map[definition]*r
 				continue
 			}
 			leftBehind := slices.ContainsFunc(ctor.Idents, func(def *mast.Ident) bool {
-				if def.Kind != mast.IdentDef || !constraintsMayOverlap(id.File.BuildTag, def.File.BuildTag) {
+				if def.Kind != mast.IdentDef || !buildtags.Overlap(id.File.BuildTag, def.File.BuildTag) {
 					return false
 				}
 				move := seen[definition{ctor, def.File}]
@@ -570,7 +572,7 @@ func variantDef(grp *mast.Group, file *mast.File) *mast.File {
 		if id.File.BuildTag == file.BuildTag {
 			return id.File
 		}
-		if constraintsMayOverlap(id.File.BuildTag, file.BuildTag) {
+		if buildtags.Overlap(id.File.BuildTag, file.BuildTag) {
 			ambiguous = ambiguous || match != nil
 			match = id.File
 		}

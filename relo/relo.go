@@ -61,6 +61,7 @@ func (o *Options) stubsEnabled() bool { return o != nil && o.Stubs }
 // phase of a Compile run. Each field is populated progressively as
 // phases execute.
 type compileCtx struct {
+	finalDecls          map[[2]string]map[string][]finalDecl // immutable after resolution
 	ix                  *mast.Index
 	opts                *Options
 	plan                *Plan
