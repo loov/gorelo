@@ -559,6 +559,18 @@ func TestSaveAfterBackup(t *testing.T) {
 	}
 }
 
+func TestApplyPartialDirectoryCreation(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "new")
+	path := filepath.Join(dir, strings.Repeat("x", 300), "file.go")
+	if err := applyPlan(&Plan{Edits: []FileEdit{{Path: path, IsNew: true}}}); err == nil {
+		t.Skip("filesystem supports long path components")
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("new directory remained after rollback: %v", err)
+	}
+}
+
 func TestApplyReplacedWithSameContent(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -150,10 +150,13 @@ func (ops applyOps) apply(plan *Plan, moveAside func(string, string) error) (err
 				}
 				missing = append(missing, d)
 			}
-			if err := os.MkdirAll(dir, 0755); err != nil {
-				return fmt.Errorf("creating directory %q: %w", dir, err)
-			}
 			for i := len(missing) - 1; i >= 0; i-- {
+				if err := os.Mkdir(missing[i], 0755); err != nil {
+					if errors.Is(err, fs.ErrExist) {
+						continue
+					}
+					return fmt.Errorf("creating directory %q: %w", missing[i], err)
+				}
 				dirs = append(dirs, missing[i])
 			}
 		}
