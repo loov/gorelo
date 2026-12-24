@@ -43,3 +43,24 @@ func TestNodeID(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeOverPopulatedGraph(t *testing.T) {
+	t.Parallel()
+	g := NewGraph(3)
+	g.AddEdge(0, 1, 1)
+	next := NewGraph(3)
+	next.AddEdge(0, 2, 2)
+	data, err := json.Marshal(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, g); err != nil {
+		t.Fatal(err)
+	}
+	g.AddEdge(0, 2, 3)
+	for _, n := range []int{0, 2} {
+		if len(g.Adj[n]) != 1 || g.Adj[n][0].Weight != 5 {
+			t.Fatalf("stale index: %v", g.Adj)
+		}
+	}
+}

@@ -1,6 +1,9 @@
 package cluster
 
-import "math"
+import (
+	"encoding/json"
+	"math"
+)
 
 // Graph is an undirected weighted graph for community detection.
 // Nodes are identified by dense integer IDs (0-based).
@@ -113,4 +116,12 @@ func (g *Graph) boundedWeights() *Graph {
 		}
 	}
 	return scaled
+}
+
+// UnmarshalJSON invalidates cached adjacency offsets even when decoding
+// into an existing graph or when decoding fails partway through.
+func (g *Graph) UnmarshalJSON(data []byte) error {
+	type graph Graph
+	g.edgeIndex = nil
+	return json.Unmarshal(data, (*graph)(g))
 }
