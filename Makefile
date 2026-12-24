@@ -1,5 +1,6 @@
 .PHONY: all
-all: fmt test vet staticcheck deadcode
+all: fmt
+	$(MAKE) test vet staticcheck deadcode
 
 # --- formatting ---
 
