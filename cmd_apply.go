@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -118,16 +117,16 @@ func (c *cmdApply) runRelo(ctx context.Context) error {
 	}
 
 	// Process directives.
-	reloOpts := &relo.Options{NoVerify: c.noVerify}
+	stubs, err := merged.Stubs()
+	if err != nil {
+		return err
+	}
+	reloOpts := &relo.Options{NoVerify: c.noVerify, Stubs: stubs}
 	var fmtCmd string
 	for _, d := range merged.Directives {
 		switch d.Key {
 		case "stubs":
-			stubs, err := strconv.ParseBool(cmp.Or(d.Value, "true"))
-			if err != nil {
-				return fmt.Errorf("@stubs: invalid value %q, want true or false", d.Value)
-			}
-			reloOpts.Stubs = stubs
+			continue
 		case "fmt":
 			if strings.TrimSpace(d.Value) == "" {
 				return fmt.Errorf("@fmt needs a formatter command")
