@@ -489,26 +489,70 @@ func passOrder(passes map[string][]*typePass) []string {
 	return order
 }
 
-// checkVariants checks p with its imported packages' own passes. Each
-// configuration p covers uses the passes covering it; a pass of all
-// files takes the configurations of the imports' passes, so each file
-// sees its own platform's declarations. Run once per distinct choice.
+// importConfigs fills in tags an import uses but its caller leaves
+// unspecified. Each dependency sees the choices made for earlier imports,
+// so shared tags agree across a diamond.
+func importConfigs(cfgs []*buildConfig, passes []*typePass) []*buildConfig {
+	if len(passes) < 2 || cfgs != nil && len(cfgs) == 0 {
+		return cfgs
+	}
+	options := map[string][]*buildConfig{}
+	var all []*buildConfig
+	for _, p := range passes {
+		for _, c := range p.cfgs {
+			key := c.goos + "/" + c.goarch
+			options[key] = append(options[key], c)
+			all = append(all, c)
+		}
+	}
+	if len(all) == 0 {
+		return cfgs
+	}
+	if cfgs == nil {
+		return all
+	}
+
+	// Independent dependencies can multiply the number of builds. Once
+	// the per-platform budget is spent, still cover every caller and
+	// dependency configuration, but skip further combinations of them.
+	const budget = 1 << (buildtags.MaxCustomTags + maxToolchainTags)
+	count := map[string]int{}
+	seen := map[*buildConfig]bool{}
+	var joined []*buildConfig
+	for _, c := range cfgs {
+		platform := c.goos + "/" + c.goarch
+		start := len(joined)
+		for _, dep := range options[platform] {
+			if count[platform] >= budget && start != len(joined) && seen[dep] {
+				continue
+			}
+			if !c.matches(dep) {
+				continue
+			}
+			seen[dep] = true
+			count[platform]++
+			// Avoid copying identical configurations propagated through a diamond.
+			if maps.Equal(dep.tags, c.tags) {
+				joined = append(joined, c)
+				break
+			}
+			next := *c
+			next.tags = maps.Clone(c.tags)
+			maps.Copy(next.tags, dep.tags)
+			joined = append(joined, &next)
+		}
+		if start == len(joined) {
+			joined = append(joined, c)
+		}
+	}
+	return joined
+}
+
+// checkVariants checks p once per distinct choice of dependency passes.
 func checkVariants(ix *Index, p *typePass, imported []string, depPkgs map[string]*types.Package) []*typePass {
 	cfgs := p.cfgs
-	if cfgs == nil {
-		// In a diamond, both dependencies can propagate the same
-		// configurations. Keep each once across all import paths.
-		seen := map[*buildConfig]bool{}
-		for _, path := range imported {
-			for _, q := range ix.passes[path] {
-				for _, c := range q.cfgs {
-					if !seen[c] {
-						cfgs = append(cfgs, c)
-						seen[c] = true
-					}
-				}
-			}
-		}
+	for _, path := range imported {
+		cfgs = importConfigs(cfgs, ix.passes[path])
 	}
 	if len(cfgs) == 0 {
 		cfgs = []*buildConfig{nil}

@@ -174,3 +174,28 @@ func TestArchitectureSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentImportTags(t *testing.T) {
+	t.Parallel()
+	var cfgs []*buildConfig
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"} {
+		var passes []*typePass
+		for _, v := range []bool{false, true} {
+			passes = append(passes, &typePass{cfgs: []*buildConfig{{goos: "linux", goarch: "amd64", tags: map[string]bool{name: v}}}})
+		}
+		cfgs = importConfigs(cfgs, passes)
+	}
+	if len(cfgs) >= 1<<12 {
+		t.Fatal("checked all combinations of independent dependencies")
+	}
+	for tag := range cfgs[0].tags {
+		var yes, no bool
+		for _, c := range cfgs {
+			yes = yes || c.tags[tag]
+			no = no || !c.tags[tag]
+		}
+		if !yes || !no {
+			t.Errorf("missing variant for tag %s", tag)
+		}
+	}
+}

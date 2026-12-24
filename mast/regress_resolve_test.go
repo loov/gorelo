@@ -283,3 +283,18 @@ func TestNestedAliasOwner(t *testing.T) {
 		t.Error("unexpected field group")
 	}
 }
+
+func TestImportedTagVariants(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":         "package a\ntype A struct{}\ntype B struct{}\nfunc(A) Do(){}\nfunc(B) Do(){}\n",
+		"a/default.go":   "//go:build !feature\n\npackage a\ntype T struct{ A }\n",
+		"a/feature.go":   "//go:build feature\n\npackage a\ntype T struct{ B }\n",
+		"b/use_linux.go": "package b\nimport \"m/a\"\nfunc Call(t a.T){t.Do()}\n",
+	})
+	for i := range 2 {
+		if groupAt(t, ix, "a/a.go", "Do", i) != groupAt(t, ix, "use_linux.go", "Do", 0) {
+			t.Errorf("call missing method variant %d", i)
+		}
+	}
+}
