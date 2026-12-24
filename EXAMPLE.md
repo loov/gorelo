@@ -119,8 +119,9 @@ server/server.go <-
     newServer=New
 
 # Server methods follow automatically. Service calls handleRequest,
-# and handleRequest reads s.db and calls queryRow, so after the split
-# these cross package boundaries and must be exported.
+# and handleRequest calls queryRow, so after the split
+# both methods must be exported. Exporting Server fields is optional
+# because accesses from Server methods stay in the same package.
 
 server/server.go <-
     Server.handleRequest=HandleRequest
