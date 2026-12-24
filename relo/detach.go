@@ -473,6 +473,7 @@ func attachMethod(cc *compileCtx, rr *resolvedRelo, callSites bool) error {
 		}
 	}
 
+	warnAttachConstraints(cc, rr, fd, recvParams)
 	attachDeclEdits(ix, rr, fd, recvParams, edits)
 	if !callSites {
 		return nil
@@ -589,6 +590,53 @@ func attachRecvTypeParams(rr *resolvedRelo, fd *ast.FuncDecl, firstField *ast.Fi
 		positions = append(positions, pos)
 	}
 	return positions, nil
+}
+
+// A method takes its receiver constraints from the type declaration.
+// The body may still compile even when this broadens the method's API.
+// Compare spellings conservatively: equivalent constraints written
+// differently can also trigger a warning.
+func warnAttachConstraints(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl, positions []int) {
+	if len(positions) == 0 {
+		return
+	}
+	recv := fd.Type.Params.List[0].Type
+	ts := typeSpecFor(cc.ix, embeddedTypeIdent(recv))
+	if ts == nil {
+		return
+	}
+	from, to := fieldListTypes(fd.Type.TypeParams), fieldListTypes(ts.TypeParams)
+	if len(to) != len(positions) {
+		return // an invalid instantiation, reported by verification
+	}
+	params := fieldNames(fd.Type.TypeParams)
+	for i, pos := range positions {
+		before := nodeString(from[pos], cc.ix.Fset)
+		after := nodeString(to[i], cc.ix.Fset)
+		if before != after {
+			cc.plan.Warnings.addAtf(rr, cc.ix,
+				"attaching %q to %q replaces constraint %q on %q with %q, which may broaden the method's API",
+				rr.Group.Name, rr.Relo.MethodOf, before, params[pos], after)
+		} else if !slices.Equal(constraintPackages(cc.ix, from[pos]), constraintPackages(cc.ix, to[i])) {
+			cc.plan.Warnings.addAtf(rr, cc.ix,
+				"attaching %q to %q: constraint %q on %q refers to a different package in the receiver declaration",
+				rr.Group.Name, rr.Relo.MethodOf, before, params[pos])
+		}
+	}
+}
+
+// Matching qualifiers can denote different packages in different files.
+func constraintPackages(ix *mast.Index, expr ast.Expr) []string {
+	var pkgs []string
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if g := ix.Group(id); g != nil && g.Kind != mast.ObjectPackageName {
+				pkgs = append(pkgs, g.Pkg)
+			}
+		}
+		return true
+	})
+	return pkgs
 }
 
 // attachTypeParamsText returns the rewritten bracketed type parameter

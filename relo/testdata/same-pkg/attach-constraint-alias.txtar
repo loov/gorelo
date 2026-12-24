@@ -1,0 +1,46 @@
+F=Box.Apply
+
+@warn constraint "c.C" on "E" refers to a different package
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.21
+-- input/narrow/c.go --
+package narrow
+
+type C interface{ ~int }
+-- input/wide/c.go --
+package wide
+
+type C interface{ ~int | ~string }
+-- input/t.go --
+package p
+
+import c "example.com/pkg/wide"
+
+type Box[T c.C] struct{ V T }
+-- input/f.go --
+package p
+
+import c "example.com/pkg/narrow"
+
+func F[E c.C](b Box[E]) E { return b.V }
+-- golden/narrow/c.go --
+package narrow
+
+type C interface{ ~int }
+-- golden/wide/c.go --
+package wide
+
+type C interface{ ~int | ~string }
+-- golden/t.go --
+package p
+
+import c "example.com/pkg/wide"
+
+type Box[T c.C] struct{ V T }
+-- golden/f.go --
+package p
+
+func (b Box[E]) Apply() E { return b.V }
