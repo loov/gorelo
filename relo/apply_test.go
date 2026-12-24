@@ -550,7 +550,7 @@ func TestSaveAfterBackup(t *testing.T) {
 			t.Errorf("duringUndo=%t: %v", duringUndo, err)
 		}
 		checkContent(t, a, "package saved\n")
-		matches, err := filepath.Glob(filepath.Join(dir, ".a.go.*.orig"))
+		matches, err := filepath.Glob(filepath.Join(dir, ".gorelo.*.orig"))
 		if err != nil || len(matches) != 1 {
 			t.Errorf("expected a backup, got %v, %v", matches, err)
 			continue
@@ -626,6 +626,18 @@ func TestApplyCopyFailure(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestApplyLongBase(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), strings.Repeat("x", 250)+".go")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Skip(err)
+	}
+	if err := applyPlan(&Plan{Edits: []FileEdit{{Path: path, Content: "package new\n"}}}); err != nil {
+		t.Fatal(err)
+	}
+	checkContent(t, path, "package new\n")
 }
 
 func TestApplyCopyInterruptedBySave(t *testing.T) {

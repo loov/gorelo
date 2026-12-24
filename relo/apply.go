@@ -94,7 +94,7 @@ func (ops applyOps) apply(plan *Plan, moveAside func(string, string) error) (err
 	// Check the file we actually moved aside. A save just before the
 	// rename must be restored along with earlier steps on failure.
 	backup := func(s *applyStep) error {
-		f, err := createTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.orig", 0600)
+		f, err := createTemp(filepath.Dir(s.path), ".gorelo.*.orig", 0600)
 		if err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ func (ops applyOps) apply(plan *Plan, moveAside func(string, string) error) (err
 		if statErr == nil {
 			perm = fi.Mode().Perm()
 		}
-		tmp, err := createTemp(dir, "."+filepath.Base(s.path)+".*.tmp", perm)
+		tmp, err := createTemp(dir, ".gorelo.*.tmp", perm)
 		if err != nil {
 			return fmt.Errorf("writing %v: %w", s, err)
 		}
@@ -245,7 +245,7 @@ func undo(done []*applyStep) error {
 // Inspect the file actually taken out of the way, since the user may
 // have saved a different version since we installed the staged file.
 func (s *applyStep) undoInstall() error {
-	f, err := createTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".*.undo", 0600)
+	f, err := createTemp(filepath.Dir(s.path), ".gorelo.*.undo", 0600)
 	if err != nil {
 		return err
 	}
