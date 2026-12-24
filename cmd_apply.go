@@ -43,37 +43,18 @@ func (c *cmdApply) Setup(params clingy.Parameters) {
 }
 
 func (c *cmdApply) Execute(ctx context.Context) error {
-	ruleFiles, inlineRules := classifyArgs(c.args)
-	defaultFile := len(c.args) == 0
-	if defaultFile {
-		ruleFiles = []string{"gorelo.rules"}
-	}
 	return withProfile(c.cpuprofile, func() error {
-		return runRelo(ctx, reloOptions{
-			verbose:      c.verbose,
-			dryRun:       c.dryRun,
-			noVerify:     c.noVerify,
-			ruleFiles:    ruleFiles,
-			inlineRules:  inlineRules,
-			defaultFiles: defaultFile,
-		})
+		return c.runRelo(ctx)
 	})
 }
 
-// classifyArgs splits args into rule files and inline rules. An argument
-// naming an existing regular file is a file even when it looks like a
-// rule, so that "v=2.rules" can be loaded.
-func classifyArgs(args []string) (files, rules []string) {
-	for _, arg := range args {
-		if fi, err := os.Stat(arg); err == nil && fi.Mode().IsRegular() {
-			files = append(files, arg)
-		} else if isRuleSyntax(arg) {
-			rules = append(rules, arg)
-		} else {
-			files = append(files, arg)
-		}
+// An existing regular file wins even when its name looks like a rule.
+func isInlineRule(arg string) bool {
+	if !isRuleSyntax(arg) {
+		return false
 	}
-	return files, rules
+	fi, err := os.Stat(arg)
+	return err != nil || !fi.Mode().IsRegular()
 }
 
 func isRuleSyntax(s string) bool {
@@ -100,39 +81,33 @@ func withProfile(path string, fn func() error) (err error) {
 	return fn()
 }
 
-type reloOptions struct {
-	verbose      bool
-	dryRun       bool
-	noVerify     bool
-	ruleFiles    []string
-	inlineRules  []string
-	defaultFiles bool
-}
-
-func runRelo(ctx context.Context, opts reloOptions) error {
+func (c *cmdApply) runRelo(ctx context.Context) error {
 	var merged rules.File
 	stdout, stderr := clingy.Stdout(ctx), clingy.Stderr(ctx)
 
-	for _, rulesPath := range opts.ruleFiles {
-		data, err := os.ReadFile(rulesPath)
-		if err != nil {
-			if opts.defaultFiles && os.IsNotExist(err) {
-				return fmt.Errorf("%s not found; pass rules or a rules file", rulesPath)
-			}
-			return err
-		}
-		f, err := rules.Parse(rulesPath, data)
-		if err != nil {
-			return fmt.Errorf("parsing %s: %w", rulesPath, err)
-		}
-		merged.Directives = append(merged.Directives, f.Directives...)
-		merged.Rules = append(merged.Rules, f.Rules...)
+	args := c.args
+	if len(args) == 0 {
+		args = []string{"gorelo.rules"}
 	}
-
-	for i, r := range opts.inlineRules {
-		f, err := rules.Parse(fmt.Sprintf("arg[%d]", i), []byte(r))
+	for i, arg := range args {
+		name := arg
+		var data []byte
+		if isInlineRule(arg) {
+			name = fmt.Sprintf("arg[%d]", i)
+			data = []byte(arg)
+		} else {
+			var err error
+			data, err = os.ReadFile(arg)
+			if err != nil {
+				if len(c.args) == 0 && os.IsNotExist(err) {
+					return fmt.Errorf("%s not found; pass rules or a rules file", arg)
+				}
+				return err
+			}
+		}
+		f, err := rules.Parse(name, data)
 		if err != nil {
-			return fmt.Errorf("parsing rule %q: %w", r, err)
+			return fmt.Errorf("parsing %q: %w", arg, err)
 		}
 		merged.Directives = append(merged.Directives, f.Directives...)
 		merged.Rules = append(merged.Rules, f.Rules...)
@@ -143,7 +118,7 @@ func runRelo(ctx context.Context, opts reloOptions) error {
 	}
 
 	// Process directives.
-	reloOpts := &relo.Options{NoVerify: opts.noVerify}
+	reloOpts := &relo.Options{NoVerify: c.noVerify}
 	var fmtCmd string
 	for _, d := range merged.Directives {
 		switch d.Key {
@@ -195,11 +170,11 @@ func runRelo(ctx context.Context, opts reloOptions) error {
 	}
 
 	// Dry run or verbose: print plan summary.
-	if opts.dryRun || opts.verbose {
+	if c.dryRun || c.verbose {
 		// check prints the plan as its output; apply -v reports it on
 		// stderr next to the writes.
 		w := stdout
-		if !opts.dryRun {
+		if !c.dryRun {
 			w = stderr
 		}
 		printDeclSummary(w, ix, relos, fileMoves, absDir)
@@ -207,7 +182,7 @@ func runRelo(ctx context.Context, opts reloOptions) error {
 		for _, edit := range plan.Edits {
 			fmt.Fprintf(w, "  %-7s %s\n", editAction(edit), relPath(absDir, edit.Path))
 		}
-		if opts.dryRun {
+		if c.dryRun {
 			return nil
 		}
 	}

@@ -2,7 +2,7 @@ package main
 
 import (
 	"os"
-	"slices"
+
 	"testing"
 )
 
@@ -28,7 +28,7 @@ func TestIsRuleSyntax(t *testing.T) {
 	}
 }
 
-func TestClassifyArgs(t *testing.T) {
+func TestIsInlineRule(t *testing.T) {
 	t.Chdir(t.TempDir())
 	// An existing file wins even when its name looks like a rule.
 	for _, name := range []string{"v=2.rules", "plain.rules"} {
@@ -40,12 +40,15 @@ func TestClassifyArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, rules := classifyArgs([]string{"v=2.rules", "plain.rules", "missing.rules", "X=Y", "@stubs", "a=b"})
-	if want := []string{"v=2.rules", "plain.rules", "missing.rules"}; !slices.Equal(files, want) {
-		t.Errorf("files = %q, want %q", files, want)
+	for _, name := range []string{"v=2.rules", "plain.rules", "missing.rules"} {
+		if isInlineRule(name) {
+			t.Errorf("%q should be a file", name)
+		}
 	}
 	// A directory is not a rules file, so "a=b" stays a rule.
-	if want := []string{"X=Y", "@stubs", "a=b"}; !slices.Equal(rules, want) {
-		t.Errorf("rules = %q, want %q", rules, want)
+	for _, arg := range []string{"X=Y", "@stubs", "a=b"} {
+		if !isInlineRule(arg) {
+			t.Errorf("%q should be an inline rule", arg)
+		}
 	}
 }

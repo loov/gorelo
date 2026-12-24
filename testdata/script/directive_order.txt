@@ -1,0 +1,17 @@
+exec gorelo check @stubs=true v=2.rules
+stdout 'delete +a.go'
+
+exec gorelo check v=2.rules @stubs=true
+stdout 'modify +a.go'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- v=2.rules --
+@stubs=false
+Other -> b/b.go
+-- a.go --
+package a
+
+func Other() {}

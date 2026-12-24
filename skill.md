@@ -44,8 +44,10 @@ in the module, across all build constraints.
 - `skill` — this guide.
 
 Each positional argument to `apply`/`check` is either a `.rules` file
-path or an inline rule string. An argument is treated as inline when it
-contains `->`, `<-`, `=`, `#`, or starts with `@`.
+path or an inline rule string. An existing regular file always wins,
+even for names like `v=2.rules`. Otherwise an argument is inline when
+it contains `->`, `<-`, `=`, `#`, or starts with `@`. Arguments are processed
+in order. The last occurrence of a directive wins.
 
 ## Identifier specifiers
 
