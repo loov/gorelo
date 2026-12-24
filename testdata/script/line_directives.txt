@@ -1,5 +1,6 @@
 exec gorelo grep 'start'
-stdout 'start'
+stdout '^    6: func High'
+stdout '^    10: func Text'
 exec gorelo apply 'One=Two'
 exec go run .
 
