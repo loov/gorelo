@@ -201,3 +201,17 @@ func TestParseNoArrowMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestStubsAssignment(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{"@stubs=", "@stubs =   # value missing"} {
+		if _, err := Parse("test", []byte(s)); err == nil {
+			t.Errorf("%q accepted", s)
+		}
+	}
+	for _, s := range []string{"@stubs", "@stubs=false"} {
+		if _, err := Parse("test", []byte(s)); err != nil {
+			t.Errorf("%q: %v", s, err)
+		}
+	}
+}

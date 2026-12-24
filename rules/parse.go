@@ -31,6 +31,10 @@ func Parse(filename string, data []byte) (*File, error) {
 
 		if d, ok := parseDirective(trimmed); ok {
 			switch d.Key {
+			case "stubs":
+				if d.Value == "" && trimmed != "@stubs" {
+					return nil, fmt.Errorf("%s:%d: @stubs needs a boolean after =", filename, lineno)
+				}
 			case "attach":
 				return nil, fmt.Errorf("%s:%d: @attach is no longer supported; use \"fn=Type.Method\" instead", filename, lineno)
 			case "detach":
