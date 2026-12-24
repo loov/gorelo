@@ -66,11 +66,11 @@ const gainEpsilon = 1e-12
 // localMove visits nodes in random order and greedily moves each to the
 // neighboring community, or to an empty one, that maximizes modularity gain.
 // Repeats until no move improves. Community IDs must be in [0, NumNodes()).
-func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool {
+func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) {
 	n := g.NumNodes()
 	m := g.TotalWeight
 	if m == 0 {
-		return false
+		return
 	}
 
 	commDegree := make([]float64, n)
@@ -96,7 +96,6 @@ func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool 
 	}
 
 	order := rng.Perm(n)
-	anyImproved := false
 
 	for changed := true; changed; {
 		changed = false
@@ -142,12 +141,10 @@ func localMove(g *Graph, communities []int, gamma float64, rng *rand.Rand) bool 
 					empty = append(empty, oldComm)
 				}
 				changed = true
-				anyImproved = true
 			}
 		}
 	}
 
-	return anyImproved
 }
 
 // refine splits each community into subcommunities. Nodes start as

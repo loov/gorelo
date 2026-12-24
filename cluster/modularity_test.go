@@ -147,3 +147,16 @@ func TestModularity_PartitionLengthMismatch(t *testing.T) {
 		}()
 	}
 }
+
+func BenchmarkCommunityStats(b *testing.B) {
+	g := NewGraph(10000)
+	comm := make([]int, g.NumNodes())
+	for i := 1; i < len(comm); i++ {
+		comm[i] = i / 10
+		g.AddEdge(i-1, i, 1)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		CommunityStats(g, comm)
+	}
+}

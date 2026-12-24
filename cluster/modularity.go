@@ -80,10 +80,6 @@ func CommunityStats(g *Graph, communities []int) []CommunityStat {
 	var stats []CommunityStat
 	for _, commID := range slices.Sorted(maps.Keys(members)) {
 		nodes := members[commID]
-		nodeSet := make(map[int]bool, len(nodes))
-		for _, n := range nodes {
-			nodeSet[n] = true
-		}
 
 		// Normalize per community so even a tiny disconnected component
 		// retains its cohesion in a graph with large weights.
@@ -104,7 +100,7 @@ func CommunityStats(g *Graph, communities []int) []CommunityStat {
 			internal += loop
 			for _, e := range g.Adj[n] {
 				total += e.Weight / scale
-				if nodeSet[e.Target] {
+				if communities[e.Target] == commID {
 					internal += e.Weight / scale
 				}
 			}
