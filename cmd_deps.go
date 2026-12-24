@@ -129,12 +129,7 @@ func resolveDeps(ix *mast.Index, absDir string, arg string) (depsResult, error) 
 			nodes = append(nodes, declNodes(method)...)
 		}
 	}
-	var refs []*mast.Group
-	for _, ref := range declDeps(ix, nodes, skip) {
-		if def := ref.DefIdent(); def != nil && def.File != nil {
-			refs = append(refs, ref)
-		}
-	}
+	refs := declDeps(ix, nodes, skip)
 	names := depNames(refs)
 	deps := make([]depsEntry, 0, len(refs))
 	for i, ref := range refs {
@@ -188,7 +183,7 @@ func packageReference(ix *mast.Index, id *ast.Ident) *mast.Group {
 	return nil
 }
 
-// declDeps returns the groups that nodes use, as packageReference
+// declDeps returns the locally defined groups that nodes use, as packageReference
 // selects them, each once and in order of first use, skipping those in
 // skip. deps and ls --deps share it so they agree.
 func declDeps(ix *mast.Index, nodes []ast.Node, skip map[*mast.Group]bool) []*mast.Group {
@@ -205,7 +200,9 @@ func declDeps(ix *mast.Index, nodes []ast.Node, skip map[*mast.Group]bool) []*ma
 			}
 			if ref := packageReference(ix, ident); ref != nil && !seen[ref] {
 				seen[ref] = true
-				refs = append(refs, ref)
+				if def := ref.DefIdent(); def != nil && def.File != nil {
+					refs = append(refs, ref)
+				}
 			}
 			return true
 		})
