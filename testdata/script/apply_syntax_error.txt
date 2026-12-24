@@ -4,6 +4,9 @@
 stderr '^warning: .*a\.go:5:\d+: expected'
 cmp a.go a.go.orig
 
+! exec gorelo check --no-verify 'Helper=Assist'
+stderr 'a\.go has syntax errors'
+
 ! exec gorelo apply --no-verify 'Helper=Assist'
 stderr '^warning: .*a\.go:5'
 stderr 'a\.go has syntax errors'

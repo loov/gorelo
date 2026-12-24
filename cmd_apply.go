@@ -185,6 +185,15 @@ func runRelo(ctx context.Context, opts reloOptions) error {
 		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 
+	// Writing a file that did not parse would drop what the parser
+	// skipped.
+	broken := syntaxErrorFiles(ix)
+	for _, edit := range plan.Edits {
+		if broken[edit.Path] {
+			return fmt.Errorf("%s has syntax errors; fix them before applying", relPath(absDir, edit.Path))
+		}
+	}
+
 	// Dry run or verbose: print plan summary.
 	if opts.dryRun || opts.verbose {
 		// check prints the plan as its output; apply -v reports it on
@@ -200,15 +209,6 @@ func runRelo(ctx context.Context, opts reloOptions) error {
 		}
 		if opts.dryRun {
 			return nil
-		}
-	}
-
-	// Writing a file that did not parse would drop what the parser
-	// skipped.
-	broken := syntaxErrorFiles(ix)
-	for _, edit := range plan.Edits {
-		if broken[edit.Path] {
-			return fmt.Errorf("%s has syntax errors; fix them before applying", relPath(absDir, edit.Path))
 		}
 	}
 
@@ -304,6 +304,8 @@ func printDeclSummary(w io.Writer, ix *mast.Index, relos []relo.Relo, fileMoves 
 		case r.Detach && r.MoveTo != "":
 			fmt.Fprintf(w, "  detach  %-7s %s -> %s\n",
 				kind, name, relPath(absDir, r.MoveTo))
+		case r.Detach && r.Rename != "":
+			fmt.Fprintf(w, "  detach  %-7s %s -> %s\n", kind, name, r.Rename)
 		case r.Detach:
 			fmt.Fprintf(w, "  detach  %-7s %s\n", kind, name)
 

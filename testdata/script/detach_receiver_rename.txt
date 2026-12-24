@@ -1,3 +1,5 @@
+exec gorelo check 'T.F=!G'
+stdout 'detach +method +F -> G'
 exec go run .
 stderr '^2 3$'
 exec gorelo apply 'T.F=!G' Read.x=y T=U
