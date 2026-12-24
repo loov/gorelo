@@ -168,13 +168,16 @@ func grepDecl(ix *mast.Index, absDir string, file *mast.File, fd *ast.FuncDecl, 
 
 	tf := ix.Fset.File(fd.Pos())
 	var matches []grepMatch
-	seenLine := make(map[int]bool)
+	// Matches arrive in source order. Copy a line only once even if
+	// every character on it matches.
+	lastLine := 0
 	for _, loc := range locs {
-		line, text := lineAt(file, tf, start+loc[0])
-		if seenLine[line] {
+		line := tf.PositionFor(tf.Pos(start+loc[0]), false).Line
+		if line == lastLine {
 			continue
 		}
-		seenLine[line] = true
+		lastLine = line
+		text := lineText(file, tf, line)
 		matches = append(matches, grepMatch{Line: line, Text: text})
 	}
 
@@ -192,22 +195,13 @@ func grepDecl(ix *mast.Index, absDir string, file *mast.File, fd *ast.FuncDecl, 
 	return r, true
 }
 
-// lineAt returns the 1-based source line containing the byte offset and the
-// trimmed text of that line.
-func lineAt(file *mast.File, tf *token.File, offset int) (int, string) {
-	if offset >= len(file.Src) {
-		offset = len(file.Src) - 1
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	line := tf.PositionFor(tf.Pos(offset), false).Line
+func lineText(file *mast.File, tf *token.File, line int) string {
 	ls := tf.Offset(tf.LineStart(line))
 	le := ls
 	for le < len(file.Src) && file.Src[le] != '\n' {
 		le++
 	}
-	return line, strings.TrimSpace(string(file.Src[ls:le]))
+	return strings.TrimSpace(string(file.Src[ls:le]))
 }
 
 // compileContentGlob translates a content glob into an unanchored, dotall
