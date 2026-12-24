@@ -1,0 +1,33 @@
+S.Start=!
+Do -> cons/do.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/src/s.go --
+package src
+
+type S struct{}
+
+func (s S) Start() {}
+-- input/cons/c.go --
+package cons
+
+import "example.com/test/src"
+
+func Do(s src.S) { s.Start() }
+-- golden/src/s.go --
+package src
+
+type S struct{}
+
+func Start(s S) {}
+-- golden/cons/do.go --
+package cons
+
+import (
+	"example.com/test/src"
+)
+
+func Do(s src.S) { src.Start(s) }

@@ -373,7 +373,7 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 
 		// For same-package detaches, add the source package qualifier
 		// at cross-package call sites.
-		if sameSrcPkg && id.File.Pkg != rr.File.Pkg {
+		if sameSrcPkg && id.File.Pkg != rr.File.Pkg && !cc.movedSpans.Contains(filePath, selStart, selStart+len(id.Ident.Name)) {
 			srcImportPath := cc.cachedImportPath(rr.SourceDir)
 			if srcImportPath == "" {
 				return fmt.Errorf("cannot detach %q: cannot determine the import path of %s for the call at %v",
@@ -386,7 +386,10 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 
 		remove := ed.Span{Path: filePath, Start: xStart, End: selStart}
 		var prefix, suffix string
-		for _, f := range ms.Path {
+		for i, f := range ms.Path {
+			if name := cc.targetNames[ms.PathGroups[i]]; name != "" {
+				f = name
+			}
 			suffix += "." + f
 		}
 		switch {
