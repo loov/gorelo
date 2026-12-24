@@ -20,6 +20,6 @@
 //	-cpuprofile file to write the CPU profile to (disabled by default)
 //	-dir        directory to load (default ".")
 //	-listen     listen address (default "127.0.0.1:8080"); on a loopback
-//	            address requests must use a localhost, 127.0.0.1 or [::1]
+//	            address requests must use localhost or a loopback IP in the
 //	            Host header, on any other address every Host is accepted
 package main

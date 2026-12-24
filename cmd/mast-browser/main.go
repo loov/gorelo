@@ -79,6 +79,10 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "listen address")
 	cpuprofile := flag.String("cpuprofile", "", "write CPU profile to file")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		fmt.Fprintf(os.Stderr, "unexpected argument %q, use -dir to select a directory\n", flag.Arg(0))
+		os.Exit(2)
+	}
 
 	if err := run(*dir, *listen, *cpuprofile); err != nil {
 		slog.Error("run failed", "error", err)
@@ -119,43 +123,13 @@ func run(dir, listen, cpuprofile string) (err error) {
 
 	s := newServer(ix, absDir)
 
-	// Response write errors below are ignored: a failed write means the
-	// client went away, which is not actionable on a local dev server.
-	http.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		_, _ = w.Write(styleCSS)
-	})
-	http.HandleFunc("GET /file.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		_, _ = w.Write(fileJS)
-	})
-	http.HandleFunc("GET /theme.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		_, _ = w.Write(themeJS)
-	})
-	serveFont := func(data []byte) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "font/woff2")
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			_, _ = w.Write(data)
-		}
-	}
-	http.HandleFunc("GET /fonts/JetBrainsMono-Regular.woff2", serveFont(fontRegular))
-	http.HandleFunc("GET /fonts/JetBrainsMono-Bold.woff2", serveFont(fontBold))
-	http.HandleFunc("GET /{$}", s.handleIndex)
-	http.HandleFunc("GET /file", s.handleFile)
-	http.HandleFunc("GET /group", s.handleGroup)
-
-	// The Host check guards a loopback server against DNS rebinding. A
-	// non-loopback listen address is a request for remote access, which
-	// the check would refuse.
-	var handler http.Handler = http.DefaultServeMux
-	if isLoopback(listen) {
-		handler = localHostOnly(handler)
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
 	}
 	srv := &http.Server{
 		Addr:              listen,
-		Handler:           handler,
+		Handler:           s.handler(listen),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		// WriteTimeout is generous so large file responses can finish.
@@ -168,8 +142,8 @@ func run(dir, listen, cpuprofile string) (err error) {
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		slog.Info("listening", "url", "http://"+listen)
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		slog.Info("listening", "url", "http://"+ln.Addr().String())
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
 		return nil
@@ -181,6 +155,45 @@ func run(dir, listen, cpuprofile string) (err error) {
 		return srv.Shutdown(shutdownCtx)
 	})
 	return g.Wait()
+}
+
+func (s *server) handler(listen string) http.Handler {
+	mux := http.NewServeMux()
+	// Response write errors below are ignored: a failed write means the
+	// client went away, which is not actionable on a local dev server.
+	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write(styleCSS)
+	})
+	mux.HandleFunc("GET /file.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = w.Write(fileJS)
+	})
+	mux.HandleFunc("GET /theme.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = w.Write(themeJS)
+	})
+	serveFont := func(data []byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "font/woff2")
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			_, _ = w.Write(data)
+		}
+	}
+	mux.HandleFunc("GET /fonts/JetBrainsMono-Regular.woff2", serveFont(fontRegular))
+	mux.HandleFunc("GET /fonts/JetBrainsMono-Bold.woff2", serveFont(fontBold))
+	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /file", s.handleFile)
+	mux.HandleFunc("GET /group", s.handleGroup)
+
+	// The Host check guards a loopback server against DNS rebinding. A
+	// non-loopback listen address is a request for remote access, which
+	// the check would refuse.
+	var handler http.Handler = mux
+	if isLoopback(listen) {
+		handler = localHostOnly(handler)
+	}
+	return handler
 }
 
 type server struct {
@@ -596,7 +609,11 @@ func isLoopback(listen string) bool {
 	if err != nil {
 		return false
 	}
-	if host == "localhost" {
+	return loopbackHost(host)
+}
+
+func loopbackHost(host string) bool {
+	if host == "localhost" || host == "[::1]" {
 		return true
 	}
 	ip := net.ParseIP(host)
@@ -611,10 +628,9 @@ func localHostOnly(next http.Handler) http.Handler {
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		switch host {
-		case "localhost", "127.0.0.1", "::1", "[::1]":
+		if loopbackHost(host) {
 			next.ServeHTTP(w, r)
-		default:
+		} else {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 		}
 	})

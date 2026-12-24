@@ -170,6 +170,7 @@ func TestLocalHostOnly(t *testing.T) {
 	}{
 		{"localhost", http.StatusOK},
 		{"localhost:8080", http.StatusOK},
+		{"127.0.0.2:8080", http.StatusOK},
 		{"127.0.0.1:8080", http.StatusOK},
 		{"[::1]:8080", http.StatusOK},
 		{"[::1]", http.StatusOK},
@@ -321,5 +322,17 @@ func TestRecoveredParameterSource(t *testing.T) {
 	plain := regexp.MustCompile("<[^>]+>").ReplaceAllString(w.Body.String(), "")
 	if !strings.Contains(plain, line) {
 		t.Errorf("rendered source missing %q in %s", line, plain)
+	}
+}
+
+func TestIndependentHandlers(t *testing.T) {
+	t.Parallel()
+	for range 2 {
+		s := loadTestServer(t, "package m\n")
+		w := httptest.NewRecorder()
+		s.handler("127.0.0.2:0").ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.2/", nil))
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
 	}
 }
