@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -308,4 +309,17 @@ func TestGeneratorReferences(t *testing.T) {
 		return
 	}
 	t.Fatal("missing group for F")
+}
+
+func TestRecoveredParameterSource(t *testing.T) {
+	t.Parallel()
+	// Recovery inserts a synthetic blank identifier at the start of time.Time.
+	const line = "func F(x int, time.Time){}"
+	s := loadTestServer(t, "package m\nimport \"time\"\n"+line+"\n")
+	w := httptest.NewRecorder()
+	s.handleFile(w, httptest.NewRequest(http.MethodGet, "/file?path=a.go", nil))
+	plain := regexp.MustCompile("<[^>]+>").ReplaceAllString(w.Body.String(), "")
+	if !strings.Contains(plain, line) {
+		t.Errorf("rendered source missing %q in %s", line, plain)
+	}
 }

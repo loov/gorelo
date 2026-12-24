@@ -312,7 +312,8 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 
 		start := pos.Offset
 		end := endPos.Offset
-		if start < 0 || end > len(src) {
+		// Parser recovery can insert identifiers with no matching source.
+		if start < 0 || end <= start || end > len(src) || string(src[start:end]) != id.Name {
 			return true
 		}
 
@@ -367,7 +368,7 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 		lineEnd := lineOffset + len(lineContent)
 		for spanIdx < len(spans) && spans[spanIdx].start < lineEnd {
 			sp := spans[spanIdx]
-			if sp.end <= lineOffset {
+			if sp.start < cursor {
 				spanIdx++
 				continue
 			}
