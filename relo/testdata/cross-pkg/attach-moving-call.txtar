@@ -1,0 +1,42 @@
+Start=Server.Begin -> srv/methods.go
+Do -> consumer/moved.go
+
+-- input/go.mod --
+module example.com/test
+
+go 1.21
+-- input/util/start.go --
+package util
+
+import "example.com/test/srv"
+
+func Start(s *srv.Server) {}
+-- input/srv/server.go --
+package srv
+
+type Server struct{}
+-- input/consumer/consumer.go --
+package consumer
+
+import (
+	"example.com/test/srv"
+	"example.com/test/util"
+)
+
+func Do(s *srv.Server) { util.Start(s) }
+-- golden/consumer/moved.go --
+package consumer
+
+import (
+	"example.com/test/srv"
+)
+
+func Do(s *srv.Server) { s.Begin() }
+-- golden/srv/server.go --
+package srv
+
+type Server struct{}
+-- golden/srv/methods.go --
+package srv
+
+func (s *Server) Begin() {}

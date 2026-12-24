@@ -219,6 +219,7 @@ type spanRewriter struct {
 // groupAction describes how a moved group's references should be
 // rewritten in the destination.
 type groupAction struct {
+	attached   bool // attachment owns the old package qualifier
 	targetName string
 	ref        qualifyEdit
 }
@@ -285,7 +286,7 @@ func newSpanRewriter(cc *compileCtx, rr *resolvedRelo, s *span) *spanRewriter {
 				continue
 			}
 		}
-		sw.actions[grp] = &groupAction{targetName: name, ref: ref}
+		sw.actions[grp] = &groupAction{targetName: name, ref: ref, attached: grp.Kind == mast.ObjectFunc && kind == mast.ObjectMethod}
 	}
 
 	// Propagate type renames to embedded field groups.
@@ -445,6 +446,12 @@ func rewriteSpanQualifiers(cc *compileCtx, rr *resolvedRelo, s *span, origin str
 			if grp := ix.Group(sel.Sel); grp != nil {
 				if act, ok := sw.actions[grp]; ok {
 					if gid := grp.FindIdent(sel.Sel, mast.IdentUse); gid != nil && gid.Qualifier == qid {
+						if act.attached {
+							if sel.Sel.Name != act.targetName {
+								emitEdit(plan, srcPath, selOff, selEnd, act.targetName, origin)
+							}
+							return false
+						}
 						emitEdit(plan, srcPath, qOff, selEnd, act.qualifiedName(sw), origin)
 						return false
 					}
