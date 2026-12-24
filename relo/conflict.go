@@ -1469,7 +1469,11 @@ func localScopes(file *ast.File, name string, renamed map[*ast.Ident]string) []p
 		case *ast.TypeSwitchStmt:
 			if as, ok := n.Assign.(*ast.AssignStmt); ok && len(as.Lhs) == 1 {
 				id, _ := as.Lhs[0].(*ast.Ident)
-				add(id, n.Body.Pos(), n.Body.End())
+				for _, stmt := range n.Body.List {
+					if clause, ok := stmt.(*ast.CaseClause); ok {
+						add(id, clause.Colon+1, clause.End())
+					}
+				}
 			}
 		}
 		stack = append(stack, n)
