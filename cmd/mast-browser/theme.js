@@ -1,7 +1,7 @@
 "use strict";
 
 // Theme toggle: cycles system -> light -> dark -> system.
-// Persists choice in localStorage; other frames follow via the storage event.
+// Persists choice in localStorage; other tabs follow via the storage event.
 
 var STORAGE_KEY = "mast-browser-theme";
 var THEMES = ["system", "light", "dark"];
@@ -11,11 +11,27 @@ function validTheme(theme) {
 	return THEMES.indexOf(theme) >= 0 ? theme : "system";
 }
 
-function currentTheme() {
-	return validTheme(localStorage.getItem(STORAGE_KEY));
+var selectedTheme = "system";
+try {
+	selectedTheme = validTheme(localStorage.getItem(STORAGE_KEY));
+} catch {
+	// Storage can be disabled for the page.
 }
 
+// Source navigation creates a new document. Copy the current choice on
+// every load, including when localStorage is unavailable.
+var sourceFrame = document.querySelector('iframe[name="src"]');
+function syncSourceTheme() {
+	if (sourceFrame && sourceFrame.contentDocument) {
+		var child = sourceFrame.contentWindow;
+		if (child && typeof child.applyTheme === "function") child.applyTheme(selectedTheme);
+	}
+}
+if (sourceFrame) sourceFrame.addEventListener("load", syncSourceTheme);
+
 function applyTheme(theme) {
+	selectedTheme = theme;
+	syncSourceTheme();
 	var root = document.documentElement;
 	root.removeAttribute("data-theme");
 	if (theme === "light" || theme === "dark") {
@@ -29,14 +45,17 @@ function applyTheme(theme) {
 }
 
 function cycleTheme() {
-	var current = currentTheme();
-	var next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
-	localStorage.setItem(STORAGE_KEY, next);
+	var next = THEMES[(THEMES.indexOf(selectedTheme) + 1) % THEMES.length];
 	applyTheme(next);
+	try {
+		localStorage.setItem(STORAGE_KEY, next);
+	} catch {
+		// Keep the choice for this page even if it cannot be saved.
+	}
 }
 
 // Apply on load.
-applyTheme(currentTheme());
+applyTheme(selectedTheme);
 
 // Listen for storage changes from other frames.
 window.addEventListener("storage", function (e) {
