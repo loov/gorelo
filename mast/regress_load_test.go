@@ -367,3 +367,17 @@ func TestIgnoredGeneratorDirectory(t *testing.T) {
 		t.Error("generator call missing from F group")
 	}
 }
+
+func TestReleaseTagSelection(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a.go": "//go:build go1.21\n\npackage m\ntype T struct { F int }\n",
+		"b.go": "//go:build go1.22\n\npackage m\nvar _ = T{}.F\n",
+		"c.go": "//go:build go1.23\n\npackage m\nvar _ = T{}.F\n",
+	})
+	for _, file := range []string{"b.go", "c.go"} {
+		if groupAt(t, ix, "a.go", "F", 0) != groupAt(t, ix, file, "F", 0) {
+			t.Errorf("T.F in %s is not linked", file)
+		}
+	}
+}

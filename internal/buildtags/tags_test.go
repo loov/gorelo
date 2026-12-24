@@ -53,6 +53,7 @@ func TestVariables(t *testing.T) {
 		{[]string{"arm64 && !purego"}, true, []string{"purego"}},
 		{[]string{"cgo || gc || gccgo", "race || msan || asan"}, false, nil},
 		{[]string{"go1.21 && goexperiment.rangefunc", "integration"}, false, []string{"integration"}},
+		{[]string{"go1.preview || go1.21foo || go1.23"}, false, []string{"go1.21foo", "go1.preview"}},
 		{[]string{"b || a", "a && !windows"}, true, []string{"a", "b"}},
 	}
 	for _, tt := range tests {

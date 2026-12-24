@@ -50,7 +50,13 @@ func Toolchain(tag string) bool {
 	case "cgo", "gc", "gccgo", "race", "msan", "asan":
 		return true
 	}
-	return strings.HasPrefix(tag, "go1.") || strings.HasPrefix(tag, "goexperiment.")
+	return IsRelease(tag) || strings.HasPrefix(tag, "goexperiment.")
+}
+
+// IsRelease reports whether tag has the form go1.N.
+func IsRelease(tag string) bool {
+	minor, ok := strings.CutPrefix(tag, "go1.")
+	return ok && minor != "" && strings.Trim(minor, "0123456789") == ""
 }
 
 // Selection returns a key with one byte per constraint, set to 1 if active.

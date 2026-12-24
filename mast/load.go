@@ -9,6 +9,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"go/version"
 	"maps"
 	"os"
 	"path"
@@ -831,12 +832,25 @@ func partitionFiles(files []parsedFile) []fileSet {
 		return sets
 	}
 
-	// Toolchain tags (cgo, go1.N, ...) don't count against MaxCustomTags,
-	// but both values are still worth checking when only a few appear:
-	// a cgo file and its !cgo fallback are separate builds.
-	vars := custom
-	if tc := toolchainTags(exprs); len(tc) <= maxToolchainTags {
-		vars = append(slices.Clone(custom), tc...)
+	// Release tags are cumulative. Each release adds one possible
+	// selection, independent of custom tags and toolchain switches.
+	var releases, switches []string
+	for _, tag := range toolchainTags(exprs) {
+		if buildtags.IsRelease(tag) {
+			releases = append(releases, tag)
+		} else {
+			switches = append(switches, tag)
+		}
+	}
+	slices.SortFunc(releases, version.Compare)
+	vars := slices.Clone(custom)
+	fixed := map[string]bool{}
+	for i, tag := range switches {
+		if i < maxToolchainTags {
+			vars = append(vars, tag)
+			continue
+		}
+		fixed[tag] = tag == build.Default.Compiler || slices.Contains(build.Default.ToolTags, tag)
 	}
 
 	// Group the configurations by the tag groups they select.
@@ -849,25 +863,30 @@ func partitionFiles(files []parsedFile) []fileSet {
 	selected := make([]bool, len(tagOrder))
 	for _, goos := range slices.Sorted(maps.Keys(buildtags.KnownOS)) {
 		for _, goarch := range slices.Sorted(maps.Keys(buildtags.KnownArch)) {
-			for mask := range 1 << len(vars) {
-				cfg := &buildConfig{goos: goos, goarch: goarch, tags: make(map[string]bool, len(vars))}
-				for i, tag := range vars {
-					cfg.tags[tag] = mask&(1<<i) != 0
-				}
-				key := buildtags.Selection(exprs, cfg.has)
-				s := byKey[key]
-				if s == nil {
-					s = &selection{}
-					for i := range len(key) {
-						if key[i] != 0 {
-							s.tags = append(s.tags, i)
-							selected[i] = true
-						}
+			for n := range len(releases) + 1 {
+				for mask := range 1 << len(vars) {
+					cfg := &buildConfig{goos: goos, goarch: goarch, tags: maps.Clone(fixed)}
+					for i, tag := range releases {
+						cfg.tags[tag] = i < n
 					}
-					byKey[key] = s
-					selections = append(selections, s)
+					for i, tag := range vars {
+						cfg.tags[tag] = mask&(1<<i) != 0
+					}
+					key := buildtags.Selection(exprs, cfg.has)
+					s := byKey[key]
+					if s == nil {
+						s = &selection{}
+						for i := range len(key) {
+							if key[i] != 0 {
+								s.tags = append(s.tags, i)
+								selected[i] = true
+							}
+						}
+						byKey[key] = s
+						selections = append(selections, s)
+					}
+					s.cfgs = append(s.cfgs, cfg)
 				}
-				s.cfgs = append(s.cfgs, cfg)
 			}
 		}
 	}
@@ -894,7 +913,7 @@ func partitionFiles(files []parsedFile) []fileSet {
 }
 
 // maxToolchainTags bounds how many toolchain tags are enumerated on top
-// of the custom ones; past it they are all false.
+// of the custom ones. Remaining switches use the current build defaults.
 const maxToolchainTags = 2
 
 // toolchainTags returns the tags in exprs that the go command sets itself.
