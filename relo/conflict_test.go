@@ -667,3 +667,17 @@ func TestFinalMethodNameFreed(t *testing.T) {
 		}
 	}
 }
+
+func TestFinalNameAfterAttach(t *testing.T) {
+	t.Parallel()
+	ix := loadTestIndex(t, map[string]string{
+		"t.go": "package p\ntype T int\nfunc F(t T) {}\nfunc G() {}\n",
+	})
+	_, err := Compile(ix, []Relo{
+		{Ident: findDefIdentInIndex(ix, "F"), MethodOf: "T", Rename: "M"},
+		{Ident: findDefIdentInIndex(ix, "G"), Rename: "M"},
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

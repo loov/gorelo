@@ -8,15 +8,20 @@ import (
 	"github.com/loov/gorelo/mast"
 )
 
-// finalOf returns the name and directory that the definition of grp in
+// finalOf returns the name, directory and kind that the definition of grp in
 // file has after the run, and whether the run removes it. Checks that
 // ask whether a name is free in a package after the plan should go
 // through here rather than inferring it from moves or renames alone.
-func (cc *compileCtx) finalOf(grp *mast.Group, file *mast.File) (name, dir string, removed bool) {
+func (cc *compileCtx) finalOf(grp *mast.Group, file *mast.File) (name, dir string, kind mast.ObjectKind, removed bool) {
 	if rr := cc.byDef[definition{grp, file}]; rr != nil {
-		return rr.TargetName, rr.TargetDir, isRemoval(rr)
+		return rr.TargetName, rr.TargetDir, rr.targetKind(), isRemoval(rr)
 	}
-	return cmp.Or(cc.targetNames[grp], grp.Name), filepath.Dir(file.Path), false
+	return cmp.Or(cc.targetNames[grp], grp.Name), filepath.Dir(file.Path), grp.Kind, false
+}
+
+// holdsPackageName excludes members and the special init function.
+func holdsPackageName(kind mast.ObjectKind, name string) bool {
+	return !kind.TravelsWithType() && !(kind == mast.ObjectFunc && name == "init")
 }
 
 // finalPackageDecls returns, for each top-level declaration of a file in
@@ -32,9 +37,6 @@ func (cc *compileCtx) finalPackageDecls(dir, pkgName string) map[string][]finalD
 			continue
 		}
 		for _, decl := range f.Syntax.Decls {
-			if fd, ok := decl.(*ast.FuncDecl); ok && (fd.Recv != nil || fd.Name.Name == "init") {
-				continue
-			}
 			for _, id := range topLevelDefIdents(decl) {
 				if id.Name == "_" {
 					continue
@@ -44,11 +46,14 @@ func (cc *compileCtx) finalPackageDecls(dir, pkgName string) map[string][]finalD
 				grp := cc.ix.Group(id)
 				if grp != nil {
 					var finalDir string
+					var kind mast.ObjectKind
 					var removed bool
-					name, finalDir, removed = cc.finalOf(grp, f)
-					if removed || finalDir != dir {
+					name, finalDir, kind, removed = cc.finalOf(grp, f)
+					if removed || finalDir != dir || !holdsPackageName(kind, name) {
 						continue
 					}
+				} else if fd, ok := decl.(*ast.FuncDecl); ok && (fd.Recv != nil || name == "init") {
+					continue
 				}
 				out[name] = append(out[name], finalDecl{grp, f, decl})
 			}

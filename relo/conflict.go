@@ -93,7 +93,7 @@ func detectConflicts(cc *compileCtx) error {
 	}
 	byTargetDir := make(map[string][]targetEntry)
 	for _, rr := range resolved {
-		if rr.targetKind().TravelsWithType() || (rr.targetKind() == mast.ObjectFunc && rr.TargetName == "init") || isRemoval(rr) {
+		if !holdsPackageName(rr.targetKind(), rr.TargetName) || isRemoval(rr) {
 			continue
 		}
 		tag := ""
