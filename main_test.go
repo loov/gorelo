@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -43,4 +46,15 @@ func TestScript(t *testing.T) {
 			return nil
 		},
 	})
+}
+
+func TestOutputFailure(t *testing.T) {
+	t.Parallel()
+	var stderr bytes.Buffer
+	r, w := io.Pipe()
+	r.Close()
+	defer w.Close()
+	if code := runCLI([]string{"help"}, w, &stderr); code == 0 || !strings.Contains(stderr.String(), "writing output") {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
 }

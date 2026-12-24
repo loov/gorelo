@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -18,9 +20,16 @@ import (
 func main() { os.Exit(run()) }
 
 func run() int {
+	return runCLI(os.Args[1:], os.Stdout, os.Stderr)
+}
+
+func runCLI(args []string, out, errOut io.Writer) int {
+	// A buffered writer remembers the first failed write even if a
+	// command prints multiple rows without checking each one.
+	stdout, stderr := bufio.NewWriter(out), bufio.NewWriter(errOut)
 	ctx := context.Background()
 	ok, err := (clingy.Environment{
-		Name: "gorelo",
+		Name: "gorelo", Args: args, Stdout: stdout, Stderr: stderr,
 	}).Run(ctx, func(cmds clingy.Commands) {
 		// clingy guarantees that Flag/Arg results have the dynamic type
 		// implied by the default value and transforms, so the bare type
@@ -37,10 +46,13 @@ func run() int {
 		cmds.New("help", "print rule syntax and examples", new(cmdHelp))
 		cmds.New("skill", "print an LLM-oriented guide to using gorelo", new(cmdSkill))
 	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "gorelo: %v\n", err)
+	if writeErr := stdout.Flush(); writeErr != nil && err == nil {
+		err = fmt.Errorf("writing output: %w", writeErr)
 	}
-	if !ok || err != nil {
+	if err != nil {
+		fmt.Fprintf(stderr, "gorelo: %v\n", err)
+	}
+	if stderr.Flush() != nil || !ok || err != nil {
 		return 1
 	}
 	return 0
