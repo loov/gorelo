@@ -251,18 +251,18 @@ func TestIsPackageScope_ResultVar(t *testing.T) {
 	t.Parallel()
 	ix := loadTestdata(t)
 
-	// In ShortVarDeclReuse, "err" is a result parameter.
+	// In Divide, "err" is a result parameter.
 	// Find the err def in that function.
-	ids := findIdentsInFunc(ix, "err", "scoping.go", "ShortVarDeclReuse")
+	ids := findIdentsInFunc(ix, "err", "expressions.go", "Divide")
 	if len(ids) == 0 {
-		t.Fatal("no err idents in ShortVarDeclReuse")
+		t.Fatal("no err idents in Divide")
 	}
 	grp := ix.Group(ids[0])
 	if grp == nil {
 		t.Fatal("err has no group")
 	}
 	if grp.IsPackageScope() {
-		t.Error("result 'err' in ShortVarDeclReuse should NOT be package-scope")
+		t.Error("result 'err' in Divide should NOT be package-scope")
 	}
 }
 

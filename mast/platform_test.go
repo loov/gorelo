@@ -1,7 +1,6 @@
 package mast_test
 
 import (
-	"runtime"
 	"strings"
 	"testing"
 
@@ -137,39 +136,33 @@ func TestCrossPackage(t *testing.T) {
 
 	ix := loadTestdata(t)
 
-	var subpkgName, platformFile string
-	if runtime.GOOS == "linux" {
-		subpkgName = "linux"
-		platformFile = "platform_linux.go"
-	} else {
-		subpkgName = "linux"
-		platformFile = "platform_linux.go"
-	}
-
-	subIdents := findIdentsInFile(ix, "Name", subpkgName+"/"+subpkgName+".go")
-	if len(subIdents) == 0 {
-		t.Skipf("no %s subpackage Name idents found", subpkgName)
-	}
-
-	subGrp := ix.Group(subIdents[0])
-	if subGrp == nil {
-		t.Fatalf("%s.Name has no group", subpkgName)
-	}
-
-	platIdents := findIdentsInFile(ix, "Name", platformFile)
-	if len(platIdents) == 0 {
-		t.Skipf("no Name idents found in %s", platformFile)
-	}
-
-	linked := false
-	for _, id := range platIdents {
-		if ix.Group(id) == subGrp {
-			linked = true
-			break
+	for _, subpkgName := range []string{"linux", "windows"} {
+		platformFile := "platform_" + subpkgName + ".go"
+		subIdents := findIdentsInFile(ix, "Name", subpkgName+"/"+subpkgName+".go")
+		if len(subIdents) == 0 {
+			t.Fatalf("no %s subpackage Name idents found", subpkgName)
 		}
-	}
-	if !linked {
-		t.Errorf("cross-package link: %s.Name() call not linked to %s.Name definition", subpkgName, subpkgName)
+
+		subGrp := ix.Group(subIdents[0])
+		if subGrp == nil {
+			t.Fatalf("%s.Name has no group", subpkgName)
+		}
+
+		platIdents := findIdentsInFile(ix, "Name", platformFile)
+		if len(platIdents) == 0 {
+			t.Fatalf("no Name idents found in %s", platformFile)
+		}
+
+		linked := false
+		for _, id := range platIdents {
+			if ix.Group(id) == subGrp {
+				linked = true
+				break
+			}
+		}
+		if !linked {
+			t.Errorf("cross-package link: %s.Name() call not linked to %s.Name definition", subpkgName, subpkgName)
+		}
 	}
 }
 

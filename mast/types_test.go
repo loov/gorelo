@@ -87,17 +87,8 @@ func TestEmbeddedField(t *testing.T) {
 	if typeGroup == nil {
 		t.Fatal("no TypeName group for User")
 	}
-	if len(typeGroup.Idents) < 2 {
-		t.Errorf("expected User type group to have at least 2 idents (def + embedded), got %d", len(typeGroup.Idents))
-	}
-
-	hasEmbedded := false
-	for _, id := range typeGroup.Idents {
-		if strings.Contains(id.File.Path, "structs.go") && id.Kind == mast.IdentUse {
-			hasEmbedded = true
-		}
-	}
-	if !hasEmbedded {
+	id := ix.FindFieldDef("Admin", "User", "structs.go")
+	if id == nil || ix.Group(id) != typeGroup {
 		t.Error("embedded User field in structs.go not linked to User type group")
 	}
 }
@@ -490,12 +481,9 @@ func TestInterfaceMethodVsConcreteMethod(t *testing.T) {
 		t.Error("Stringer.String() and User.String() should be in separate groups")
 	}
 
-	// s.String() in CallStringer should resolve to some Method group.
-	for _, id := range findIdentsInFunc(ix, "String", "expressions.go", "CallStringer") {
-		grp := ix.Group(id)
-		if grp != nil && grp.Kind != mast.ObjectMethod {
-			t.Errorf("s.String() call expected Method kind, got %v", grp.Kind)
-		}
+	ids := findIdentsInFunc(ix, "String", "expressions.go", "CallStringer")
+	if len(ids) != 1 || ix.Group(ids[0]) != stringerStringGrp {
+		t.Error("s.String() in CallStringer must resolve to Stringer.String")
 	}
 }
 
