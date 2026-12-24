@@ -12,7 +12,8 @@ Record=Entry Record#Data=Payload NewRecord -> models.go
 MaxRetries DefaultTimeout -> settings.go
 
 
-@warn changes its name in reflection-based encodings
+@warn renaming field "Addr"
+@warn renaming field "Data"
 
 -- input/go.mod --
 module example.com/pkg

@@ -189,31 +189,8 @@ func runGoldenTest(t *testing.T, txtarPath string) {
 		}
 		actualWarnings = append(actualWarnings, w.String())
 	}
-	// Each expected warning must be a substring of some actual warning.
-	for _, exp := range expectedWarnings {
-		found := false
-		for _, act := range actualWarnings {
-			if strings.Contains(act, exp) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("expected warning containing %q not found", exp)
-		}
-	}
-	// Each actual warning must match some expected warning.
-	for _, act := range actualWarnings {
-		found := false
-		for _, exp := range expectedWarnings {
-			if strings.Contains(act, exp) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("unexpected warning: %s", act)
-		}
+	if !matchWarnings(expectedWarnings, actualWarnings) {
+		t.Errorf("warnings differ:\nwant substrings %q\n            got %q", expectedWarnings, actualWarnings)
 	}
 
 	// Build actual output: start with input files, apply edits.
@@ -394,4 +371,50 @@ func mustGetwd(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return wd
+}
+
+func TestMatchWarnings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		want, got []string
+		ok        bool
+	}{
+		{[]string{"warn"}, []string{"warn", "warn"}, false},
+		{[]string{"warn", "warn"}, []string{"warn"}, false},
+		{[]string{"first", "first", "second"}, []string{"first", "second", "second"}, false},
+		{[]string{"short", "long"}, []string{"short and long", "short"}, true},
+	} {
+		if matchWarnings(tc.want, tc.got) != tc.ok {
+			t.Errorf("want %q got %q: expected match=%v", tc.want, tc.got, tc.ok)
+		}
+	}
+}
+
+// Each @warn consumes one diagnostic. Reassign an earlier match when
+// a more specific substring can only match the same diagnostic.
+func matchWarnings(want, got []string) bool {
+	if len(want) != len(got) {
+		return false
+	}
+	owner := make(map[int]int)
+	var assign func(int, []bool) bool
+	assign = func(i int, seen []bool) bool {
+		for j, w := range got {
+			if seen[j] || !strings.Contains(w, want[i]) {
+				continue
+			}
+			seen[j] = true
+			if prev, ok := owner[j]; !ok || assign(prev, seen) {
+				owner[j] = i
+				return true
+			}
+		}
+		return false
+	}
+	for i := range want {
+		if !assign(i, make([]bool, len(got))) {
+			return false
+		}
+	}
+	return true
 }

@@ -1,5 +1,4 @@
 # Rename init to Setup warns about losing automatic execution semantics.
-# Also rename setupDB to init warns about gaining automatic execution.
 
 init=Setup -> lifecycle.go
 

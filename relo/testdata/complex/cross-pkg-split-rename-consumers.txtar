@@ -7,7 +7,8 @@ Config=Settings Config#Host=Address -> dst1/config.go
 Handler=Router Handler#Path=Route NewHandler=NewRouter -> dst2/handler.go
 
 
-@warn changes its name in reflection-based encodings
+@warn renaming field "Host"
+@warn renaming field "Path"
 
 -- input/go.mod --
 module example.com/test

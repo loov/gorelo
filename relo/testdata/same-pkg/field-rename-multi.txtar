@@ -4,7 +4,8 @@
 Config#Host=Hostname
 Config#Port=ListenPort
 
-@warn changes its name in reflection-based encodings
+@warn renaming field "Host"
+@warn renaming field "Port"
 
 -- input/go.mod --
 module example.com/pkg

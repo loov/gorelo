@@ -12,7 +12,8 @@ Store Store#Items=Records -> storage.go
 Request#Method=Verb
 
 
-@warn changes its name in reflection-based encodings
+@warn renaming field "Items"
+@warn renaming field "Method"
 
 -- input/go.mod --
 module example.com/pkg
