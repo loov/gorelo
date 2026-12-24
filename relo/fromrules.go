@@ -128,7 +128,7 @@ func FromRules(ix *mast.Index, parsed []rules.Rule, dir string) ([]Relo, []FileM
 				}
 				// Moving a declaration into the file that holds it
 				// is at most a rename.
-				if r.MoveTo != "" && !r.Detach && r.MethodOf == "" && sameFile(ix.Fset.Position(r.Ident.Pos()).Filename, r.MoveTo) {
+				if r.MoveTo != "" && !r.Detach && r.MethodOf == "" && sameFile(ix.Fset.PositionFor(r.Ident.Pos(), false).Filename, r.MoveTo) {
 					if r.Rename == "" {
 						return nil, nil, fmt.Errorf("%q is already in %s", item.Name, rule.Dest)
 					}

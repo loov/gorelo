@@ -1,0 +1,12 @@
+exec gorelo check 'Helper -> target.go'
+stdout 'source.go -> target.go'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- source.go --
+package m
+
+//line target.go:10
+func Helper() {}
