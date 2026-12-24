@@ -908,6 +908,14 @@ func TestApplyMixedEndAnchors(t *testing.T) {
 	}
 }
 
+func TestWholeFileCarriesEmptyReplace(t *testing.T) {
+	t.Parallel()
+	var p Plan
+	p.Move(Span{"a", 0, 3}, Anchor{"b", -1}, MoveOptions{}, "move")
+	p.Replace(Span{"a", 3, 3}, "!", "suffix")
+	checkApply(t, &p, map[string][]byte{"a": []byte("abc")}, map[string]string{"a": "", "b": "abc!"})
+}
+
 func TestMixedEndAnchorDuplicates(t *testing.T) {
 	t.Parallel()
 	var p Plan

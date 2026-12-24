@@ -267,7 +267,7 @@ func movesWholeFile(mv Move, fileLen int) bool {
 // Returns relContained if the primitive is carried; relDisjoint otherwise.
 // Partial overlap returns an error message describing the conflict.
 func relateToMove(prim Primitive, mv Move, fileLen int) (spanRel, error) {
-	switch x := prim.(type) {
+	switch x := insertOf(prim).(type) {
 	case Insert:
 		if x.Anchor.Path != mv.Span.Path {
 			return relDisjoint, nil
