@@ -80,14 +80,10 @@
 // defined in a shared file and used in two platform files) are
 // automatically merged into the same group.
 //
-// Imported packages come from go/packages, type-checked for the host
-// platform only. A pass that leaves selectors unresolved (a field or
-// method declared only in an imported package's windows files) is
-// type-checked again with its direct module imports replaced by mast's
-// own passes of those packages, matched by build configuration. A pass
-// importing a package that was rechecked this way is rechecked too, so
-// a type reached through a further module package gets the method set
-// of that package's own pass.
+// Loaded packages are checked in dependency order, matching imported
+// packages by build configuration. This also applies to types embedded
+// through intermediate packages. Dependencies outside the load and
+// cycles through test files fall back to go/packages on the host.
 //
 // Same-package test files (package foo in _test.go files) are
 // type-checked together with the main package files. External test

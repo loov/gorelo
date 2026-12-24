@@ -198,3 +198,23 @@ func TestBuiltinInDisjointFile(t *testing.T) {
 		t.Errorf("builtin min use joined group %s", g.Name)
 	}
 }
+
+func TestImportedMethodVariant(t *testing.T) {
+	t.Parallel()
+	ix := loadModule(t, map[string]string{
+		"a/a.go":       "package a\ntype A struct{}\ntype B struct{}\nfunc (A) M() {}\nfunc (B) M() {}\n",
+		"a/normal.go":  "//go:build !plan9\n\npackage a\ntype T struct{ A }\n",
+		"a/a_plan9.go": "package a\ntype T struct{ B }\nfunc (T) Plan() {}\n",
+		"mid/m.go":     "package mid\nimport \"m/a\"\ntype H struct{ a.T }\n",
+		"b/b_plan9.go": "package b\nimport (\"m/a\"; \"m/mid\")\nfunc F(t a.T) { t.M() }\nfunc G(h mid.H) { h.Plan() }\n",
+	})
+	if groupAt(t, ix, "a/a.go", "M", 0) == groupAt(t, ix, "b/b_plan9.go", "M", 0) {
+		t.Error("Plan 9 selector joined the other platforms' A.M group")
+	}
+	if groupAt(t, ix, "a/a.go", "M", 1) != groupAt(t, ix, "b/b_plan9.go", "M", 0) {
+		t.Error("Plan 9 selector missed B.M")
+	}
+	if groupAt(t, ix, "a/a_plan9.go", "Plan", 0) != groupAt(t, ix, "b/b_plan9.go", "Plan", 0) {
+		t.Error("mid.H did not import the Plan 9 method set")
+	}
+}

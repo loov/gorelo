@@ -51,7 +51,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		universeUses:   map[*ast.Ident]bool{},
 		embeddedFields: map[*ast.Ident]objectKey{},
 		methodSels:     map[*ast.Ident]*MethodSel{},
-		passes:         map[string][]*checkedPass{},
+		passes:         map[string][]*typePass{},
 	}
 
 	// Step 1: Load packages via go/packages to get dependency type info.
@@ -82,7 +82,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		}
 	}
 
-	// Step 2-5: For each target package, discover all files, parse, partition, type-check.
+	// For each target package, discover, parse and partition all files.
 	loadedDirs := map[string]bool{}
 	for _, pkg := range initial {
 		reported := false
@@ -149,12 +149,13 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 		ix.Errors = append(ix.Errors, errs...)
 	}
 
+	checkPasses(ix, depPkgs)
+
 	// Resolve idents that were untracked due to build-tag partitioning.
 	// When conflicting build constraints cause separate type-check passes,
 	// cross-partition references (e.g. a const defined in one build tag
 	// and used in another) are unresolved. Link them to matching
 	// package-level groups by name.
-	recheckPasses(ix, depPkgs)
 	resolveUntracked(ix)
 
 	ix.FilesByPath = make(map[string]*File, len(ix.Pkgs)*4)
@@ -168,7 +169,7 @@ func load(cfg *Config, patterns ...string) (*Index, error) {
 }
 
 // loadPackage loads a single target package: discovers all files,
-// parses them, partitions by build constraints, and type-checks each set.
+// parses them and partitions by build constraints.
 // Test files (_test.go) are included. Files declaring the external test
 // package (e.g. package foo_test) are returned as a separate Package.
 func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs map[string]*types.Package) ([]*Package, []error) {
@@ -313,12 +314,12 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 		}
 	}
 
-	// Type-check main package files (including same-package _test.go files).
-	typeCheckFiles(ix, mainFiles, fileMap, pkg.PkgPath, pkg.Name, depPkgs)
+	// Plan passes for main package files (including same-package _test.go files).
+	planPasses(ix, mainFiles, fileMap, pkg.PkgPath, pkg.Name)
 
-	// Type-check external test package files.
+	// External tests have their own package.
 	if len(extTestFiles) > 0 {
-		typeCheckFiles(ix, extTestFiles, fileMap, pkg.PkgPath+"_test", extTestName, depPkgs)
+		planPasses(ix, extTestFiles, fileMap, pkg.PkgPath+"_test", extTestName)
 	}
 
 	// A file with another package clause is its own program. Check each
@@ -338,7 +339,7 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 			BuildTag: pf.buildTag,
 		}
 		fpkg.Files = []*File{mf}
-		typeCheckFiles(ix, []parsedFile{pf}, map[*ast.File]*File{pf.syntax: mf}, fpkg.Path, fpkg.Name, depPkgs)
+		planPasses(ix, []parsedFile{pf}, map[*ast.File]*File{pf.syntax: mf}, fpkg.Path, fpkg.Name)
 		ix.Foreign = append(ix.Foreign, fpkg)
 	}
 
@@ -349,27 +350,22 @@ func loadPackage(ix *Index, pkg *packages.Package, cfg *packages.Config, depPkgs
 	return pkgs, errs
 }
 
-// typeCheckFiles partitions files by build constraints and type-checks
-// each partition under the given package path and name.
-func typeCheckFiles(ix *Index, files []parsedFile, fileMap map[*ast.File]*File, pkgPath, pkgName string, depPkgs map[string]*types.Package) {
+// planPasses partitions files by build constraints for later type checking.
+func planPasses(ix *Index, files []parsedFile, fileMap map[*ast.File]*File, pkgPath, pkgName string) {
 	for _, set := range partitionFiles(files) {
 		astFiles := make([]*ast.File, len(set.files))
 		for i, pf := range set.files {
 			astFiles[i] = pf.syntax
 		}
-		tpkg, info := checkPass(ix, astFiles, fileMap, pkgPath, pkgName, func(path string) *types.Package {
-			return depPkgs[path]
-		})
-		ix.passes[pkgPath] = append(ix.passes[pkgPath], &checkedPass{
+		ix.passes[pkgPath] = append(ix.passes[pkgPath], &typePass{
 			cfgs: set.cfgs, files: astFiles, fileMap: fileMap,
-			pkgPath: pkgPath, pkgName: pkgName, pkg: tpkg,
-			unresolved: hasUnresolvedSelectors(astFiles, info),
+			pkgPath: pkgPath, pkgName: pkgName,
 		})
 	}
 }
 
 // checkPass type-checks one set of files and links its identifiers.
-func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkgPath, pkgName string, imp func(path string) *types.Package) (*types.Package, *types.Info) {
+func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkgPath, pkgName string, imp func(path string) *types.Package) *types.Package {
 	info := &types.Info{
 		Defs:       map[*ast.Ident]types.Object{},
 		Uses:       map[*ast.Ident]types.Object{},
@@ -392,7 +388,7 @@ func checkPass(ix *Index, astFiles []*ast.File, fileMap map[*ast.File]*File, pkg
 	_ = types.NewChecker(tcfg, ix.Fset, tpkg, info).Files(astFiles)
 
 	resolveInfo(ix, info, astFiles, fileMap)
-	return tpkg, info
+	return tpkg
 }
 
 // goVersion returns the language version for type-checking files, from
@@ -407,21 +403,20 @@ func goVersion(astFiles []*ast.File, fileMap map[*ast.File]*File) string {
 	return ""
 }
 
-// checkedPass is one type-check of a set of a package's files.
-type checkedPass struct {
-	cfgs       []*buildConfig // the configurations selecting these files; nil for all
-	files      []*ast.File
-	fileMap    map[*ast.File]*File
-	pkgPath    string
-	pkgName    string
-	pkg        *types.Package
-	unresolved bool // left a selector or composite literal key unresolved
+// typePass holds the files of one build and, after checking, their package.
+type typePass struct {
+	cfgs    []*buildConfig // the configurations selecting these files; nil for all
+	files   []*ast.File
+	fileMap map[*ast.File]*File
+	pkgPath string
+	pkgName string
+	pkg     *types.Package
 
 	byPlatform map[string][]*buildConfig // cfgs by "goos/goarch", built on demand
 }
 
 // covers reports whether the pass covers a configuration matching c.
-func (p *checkedPass) covers(c *buildConfig) bool {
+func (p *typePass) covers(c *buildConfig) bool {
 	if p.cfgs == nil {
 		return true
 	}
@@ -441,7 +436,7 @@ func (p *checkedPass) covers(c *buildConfig) bool {
 }
 
 // passFor returns the pass covering c, or the first pass.
-func passFor(passes []*checkedPass, c *buildConfig) *checkedPass {
+func passFor(passes []*typePass, c *buildConfig) *typePass {
 	if c != nil {
 		for _, p := range passes {
 			if p.covers(c) {
@@ -452,63 +447,15 @@ func passFor(passes []*checkedPass, c *buildConfig) *checkedPass {
 	return passes[0]
 }
 
-// hasUnresolvedSelectors reports whether a pass left a selector, a
-// composite literal key, or a bare name in a file with a dot import
-// unresolved.
-func hasUnresolvedSelectors(files []*ast.File, info *types.Info) bool {
-	found := false
-	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
-			if found {
-				return false
-			}
-			switch n := n.(type) {
-			case *ast.SelectorExpr:
-				_, used := info.Uses[n.Sel]
-				_, selected := info.Selections[n]
-				found = !used && !selected
-			case *ast.KeyValueExpr:
-				if id, ok := n.Key.(*ast.Ident); ok {
-					_, used := info.Uses[id]
-					found = !used
-				}
-			}
-			return !found
-		})
-		// A bare name may come from a dot import.
-		if !found && slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Name != nil && s.Name.Name == "." }) {
-			found = slices.ContainsFunc(f.Unresolved, func(id *ast.Ident) bool {
-				_, used := info.Uses[id]
-				return !used
-			})
-		}
-	}
-	return found
-}
-
-// recheckPasses repeats passes that left selectors unresolved, importing
-// mast's own checked module packages instead of the host-platform ones.
-// The importer serves module packages as packages.Load type-checked them,
-// for the host platform only, so a field or method declared only in an
-// imported package's windows files cannot be resolved against it.
-//
-// Packages are rechecked after the module packages they import, and a
-// rechecked package replaces its passes with the new ones. A pass that
-// imports a rechecked package is rechecked too, so a type reached
-// through a further module package (mid.H embedding w.T) gets the
-// method set of w's own pass rather than the host-platform one.
-func recheckPasses(ix *Index, depPkgs map[string]*types.Package) {
-	rebuilt := map[string]bool{}
+// checkPasses checks module dependencies first. A host-platform pass can
+// bind a selector to the wrong promoted method even if it reports no errors.
+// Only link identifiers after choosing the relevant dependency variants.
+func checkPasses(ix *Index, depPkgs map[string]*types.Package) {
 	for _, path := range passOrder(ix.passes) {
-		var out []*checkedPass
+		var out []*typePass
 		for _, p := range ix.passes[path] {
 			imported := moduleImports(ix.passes, p)
-			if len(imported) == 0 || !p.unresolved && !slices.ContainsFunc(imported, func(s string) bool { return rebuilt[s] }) {
-				out = append(out, p)
-				continue
-			}
-			out = append(out, recheck(ix, p, imported, depPkgs)...)
-			rebuilt[path] = true
+			out = append(out, checkVariants(ix, p, imported, depPkgs)...)
 		}
 		ix.passes[path] = out
 	}
@@ -518,7 +465,7 @@ func recheckPasses(ix *Index, depPkgs map[string]*types.Package) {
 // passOrder returns the paths of passes with each package after the
 // module packages it imports. Import cycles through test files are
 // broken arbitrarily.
-func passOrder(passes map[string][]*checkedPass) []string {
+func passOrder(passes map[string][]*typePass) []string {
 	var order []string
 	seen := map[string]bool{}
 	var visit func(path string)
@@ -540,17 +487,24 @@ func passOrder(passes map[string][]*checkedPass) []string {
 	return order
 }
 
-// recheck repeats p importing the imported packages' own passes. Each
+// checkVariants checks p with its imported packages' own passes. Each
 // configuration p covers uses the passes covering it; a pass of all
 // files takes the configurations of the imports' passes, so each file
-// sees its own platform's declarations. p runs once per distinct choice,
-// and recheck returns the resulting passes.
-func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*types.Package) []*checkedPass {
+// sees its own platform's declarations. Run once per distinct choice.
+func checkVariants(ix *Index, p *typePass, imported []string, depPkgs map[string]*types.Package) []*typePass {
 	cfgs := p.cfgs
 	if cfgs == nil {
+		// In a diamond, both dependencies can propagate the same
+		// configurations. Keep each once across all import paths.
+		seen := map[*buildConfig]bool{}
 		for _, path := range imported {
 			for _, q := range ix.passes[path] {
-				cfgs = append(cfgs, q.cfgs...)
+				for _, c := range q.cfgs {
+					if !seen[c] {
+						cfgs = append(cfgs, c)
+						seen[c] = true
+					}
+				}
 			}
 		}
 	}
@@ -583,10 +537,11 @@ func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*t
 		}
 	}
 
-	out := make([]*checkedPass, 0, len(variants))
+	out := make([]*typePass, 0, len(variants))
 	for _, v := range variants {
-		tpkg, _ := checkPass(ix, p.files, p.fileMap, p.pkgPath, p.pkgName, func(path string) *types.Package {
-			if pkg, ok := v.chosen[path]; ok {
+		tpkg := checkPass(ix, p.files, p.fileMap, p.pkgPath, p.pkgName, func(path string) *types.Package {
+			// An import cycle through tests may reach a package before its turn.
+			if pkg := v.chosen[path]; pkg != nil {
 				return pkg
 			}
 			return depPkgs[path]
@@ -595,7 +550,7 @@ func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*t
 		if len(variants) == 1 {
 			cfgs = p.cfgs
 		}
-		out = append(out, &checkedPass{
+		out = append(out, &typePass{
 			cfgs: cfgs, files: p.files, fileMap: p.fileMap,
 			pkgPath: p.pkgPath, pkgName: p.pkgName, pkg: tpkg,
 		})
@@ -605,7 +560,7 @@ func recheck(ix *Index, p *checkedPass, imported []string, depPkgs map[string]*t
 
 // moduleImports returns the paths p's files import that mast loaded
 // itself, other than p's own package.
-func moduleImports(passes map[string][]*checkedPass, p *checkedPass) []string {
+func moduleImports(passes map[string][]*typePass, p *typePass) []string {
 	var imported []string
 	for _, f := range p.files {
 		for _, spec := range f.Imports {

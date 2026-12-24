@@ -38,9 +38,8 @@ type Index struct {
 	// embeddedFields maps an embedded field's type name ident to the
 	// field's key.
 	embeddedFields map[*ast.Ident]objectKey
-	// passes holds each loaded package's checked passes by path, for
-	// rechecking passes against them; it is load-time only.
-	passes map[string][]*checkedPass
+	// passes holds the planned and checked passes by path during loading.
+	passes map[string][]*typePass
 	// methodSels holds, for the Sel ident of each selector that
 	// selects a method, how the selector reaches it.
 	methodSels map[*ast.Ident]*MethodSel
