@@ -19,6 +19,9 @@ function showRefsPanel() {
 function openRefsPanel(gid) {
 	activeGroupId = gid;
 	highlightGroup(gid);
+	refsBody.textContent = "";
+	refsTitle.textContent = "Loading references...";
+	showRefsPanel();
 	fetch("/group?id=" + encodeURIComponent(gid))
 		.then(function (r) {
 			if (!r.ok) throw new Error("/group: " + r.status + " " + r.statusText);
@@ -28,13 +31,11 @@ function openRefsPanel(gid) {
 			if (activeGroupId !== gid) return;
 			data.files = data.files || [];
 			renderRefs(data);
-			showRefsPanel();
 		})
 		.catch(function (err) {
 			if (activeGroupId !== gid) return;
 			refsTitle.textContent = String(err);
 			while (refsBody.firstChild) refsBody.removeChild(refsBody.firstChild);
-			showRefsPanel();
 		});
 }
 

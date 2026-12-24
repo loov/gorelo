@@ -198,6 +198,8 @@ body {
 	z-index: 1;
 
 	& .title {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		color: var(--accent);
 	}
 	& .close-btn {
