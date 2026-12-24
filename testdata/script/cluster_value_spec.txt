@@ -1,0 +1,15 @@
+exec gorelo cluster --json
+stdout '"total_dependencies": 2,'
+stdout '"name": "A"[^\x5d]*"name": "f"'
+stdout '"name": "B"[^\x5d]*"name": "g"'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+
+var A, B = f(), g()
+func f() int { return 1 }
+func g() int { return 2 }

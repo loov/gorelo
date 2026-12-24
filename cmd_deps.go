@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/token"
+	"iter"
 	"maps"
 	"sort"
 	"strconv"
@@ -272,25 +274,51 @@ func findDeclNode(file *ast.File, ident *ast.Ident) ast.Node {
 				return d
 			}
 		case *ast.GenDecl:
-			for _, spec := range d.Specs {
-				switch s := spec.(type) {
-				case *ast.TypeSpec:
-					if s.Name == ident {
-						return s
-					}
-				case *ast.ValueSpec:
-					for i, name := range s.Names {
-						if name != ident {
-							continue
-						}
-						if len(s.Names) > 1 && len(s.Values) == len(s.Names) {
-							return &ast.ValueSpec{Names: []*ast.Ident{name}, Type: s.Type, Values: []ast.Expr{s.Values[i]}}
-						}
-						return s
-					}
+			for name, spec := range namedSpecs(d) {
+				if name == ident {
+					return spec
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// namedSpecs pairs each declaration with the type and values it depends
+// on. Implicit constants repeat the previous explicit specification.
+// A single multi-result expression supplies every name.
+func namedSpecs(d *ast.GenDecl) iter.Seq2[*ast.Ident, ast.Spec] {
+	return func(yield func(*ast.Ident, ast.Spec) bool) {
+		var previous *ast.ValueSpec
+		for _, spec := range d.Specs {
+			switch s := spec.(type) {
+			case *ast.TypeSpec:
+				if !yield(s.Name, s) {
+					return
+				}
+			case *ast.ValueSpec:
+				source := s
+				if d.Tok == token.CONST {
+					if len(s.Values) == 0 && previous != nil {
+						source = previous
+					} else {
+						previous = s
+					}
+				}
+				for i, name := range s.Names {
+					values := source.Values
+					if len(s.Names) > 1 && len(values) == len(s.Names) {
+						values = values[i : i+1]
+					}
+					part := s
+					if source != s || len(values) != len(s.Values) {
+						part = &ast.ValueSpec{Names: s.Names[i : i+1], Type: source.Type, Values: values}
+					}
+					if !yield(name, part) {
+						return
+					}
+				}
+			}
+		}
+	}
 }

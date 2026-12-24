@@ -380,15 +380,8 @@ func buildGraph(ix *mast.Index, absDir string, pkg *mast.Package) (*cluster.Grap
 					add(d.Name, "func", d)
 				}
 			case *ast.GenDecl:
-				for _, spec := range d.Specs {
-					switch s := spec.(type) {
-					case *ast.TypeSpec:
-						add(s.Name, "type", s)
-					case *ast.ValueSpec:
-						for _, name := range s.Names {
-							add(name, genDeclKind(d.Tok), s)
-						}
-					}
+				for name, spec := range namedSpecs(d) {
+					add(name, genDeclKind(d.Tok), spec)
 				}
 			}
 		}

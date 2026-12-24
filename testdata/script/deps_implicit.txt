@@ -1,0 +1,25 @@
+exec gorelo deps B
+stdout 'type +T '
+stdout 'const +Base '
+! stdout 'const +Other '
+
+exec gorelo ls --deps D
+stdout 'deps: Other, T$'
+
+exec gorelo cluster --json
+stdout '"total_dependencies": 8,'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+
+type T int
+const Base = 1
+const Other = 2
+const (
+	A, C T = Base+iota, Other+iota
+	B, D
+)
