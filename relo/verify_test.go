@@ -212,10 +212,14 @@ func TestVerifyIgnoresNonGoOverlay(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	overlay := map[string][]byte{filepath.Join(dir, "notes.txt"): []byte("package p\n")}
-	if hasGoFiles(dir, overlay, nil) {
+	names, _, err := goFileNames(dir, overlay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasGoFiles(dir, names, nil) {
 		t.Error("hasGoFiles counted notes.txt")
 	}
-	if names := goFileNames(dir, overlay); len(names) != 0 {
+	if len(names) != 0 {
 		t.Errorf("goFileNames = %v, want none", names)
 	}
 }
@@ -225,10 +229,14 @@ func TestVerifyCountsNewIgnoredFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "gen.go")
 	overlay := map[string][]byte{path: []byte("//go:build ignore\n\npackage main\n")}
-	if !hasGoFiles(dir, overlay, nil) {
+	names, _, err := goFileNames(dir, overlay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasGoFiles(dir, names, nil) {
 		t.Error("hasGoFiles treated a new ignored file as deleted")
 	}
-	if hasGoFiles(dir, overlay, map[string]bool{path: true}) {
+	if hasGoFiles(dir, names, map[string]bool{path: true}) {
 		t.Error("hasGoFiles counted a deleted file")
 	}
 }
@@ -313,6 +321,21 @@ func TestVerifyMovedErrorEmptiesPackage(t *testing.T) {
 	_, err := Compile(ix, []Relo{{Ident: findDefIdentInIndex(ix, "Broken"), MoveTo: filepath.Join(dir, "b", "b.go")}}, nil, nil)
 	if err != nil {
 		t.Fatalf("existing error in moved declaration: %v", err)
+	}
+}
+
+func TestVerifyDirectoryReadError(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "ordinary-file")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildConfigs([]string{path}, nil); err == nil {
+		t.Fatal("buildConfigs ignored directory read error")
+	}
+	plan := &Plan{Edits: []FileEdit{{Path: filepath.Join(path, "old.go"), IsDelete: true}}}
+	if err := Verify(&mast.Index{}, plan); err == nil {
+		t.Fatal("Verify ignored directory read error")
 	}
 }
 

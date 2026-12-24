@@ -89,10 +89,14 @@ func Verify(ix *mast.Index, plan *Plan) error {
 	for dir := range dirs {
 		// Moving the last declaration can empty an entire package.
 		// Its existing errors still belong in the baseline.
-		if hasGoFiles(dir, overlay, deleted) {
+		names, before, err := goFileNames(dir, overlay)
+		if err != nil {
+			return err
+		}
+		if hasGoFiles(dir, names, deleted) {
 			patterns = append(patterns, dir)
 		}
-		if hasGoFiles(dir, nil, nil) {
+		if before {
 			existing = append(existing, dir)
 		}
 	}
@@ -386,23 +390,10 @@ func typeErrors(dir string, c buildConfig, overlay map[string][]byte, patterns [
 	return errs, nil
 }
 
-// hasGoFiles reports whether dir holds a Go file once overlay is
-// applied and the deleted files are gone.
-func hasGoFiles(dir string, overlay map[string][]byte, deleted map[string]bool) bool {
-	names := make(map[string]bool)
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
-			names[filepath.Join(dir, e.Name())] = true
-		}
-	}
-	for path := range overlay {
-		if filepath.Dir(path) == dir && strings.HasSuffix(path, ".go") {
-			names[path] = !deleted[path]
-		}
-	}
-	for _, ok := range names {
-		if ok {
+// hasGoFiles reports whether any of the listed files survive the plan.
+func hasGoFiles(dir string, names []string, deleted map[string]bool) bool {
+	for _, name := range names {
+		if !deleted[filepath.Join(dir, name)] {
 			return true
 		}
 	}
@@ -470,7 +461,11 @@ func buildConfigs(dirs []string, overlay map[string][]byte) ([]buildConfig, erro
 	var exprs []constraint.Expr
 	seen := make(map[string]bool)
 	for _, dir := range dirs {
-		for _, name := range goFileNames(dir, overlay) {
+		names, _, err := goFileNames(dir, overlay)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
 			if strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
 				continue
 			}
@@ -581,12 +576,13 @@ func toolchainTag(ctx build.Context, tag string) bool {
 	return ok
 }
 
-// goFileNames lists the .go files in dir once overlay is applied.
-func goFileNames(dir string, overlay map[string][]byte) []string {
-	var names []string
-	entries, _ := os.ReadDir(dir)
+// goFileNames lists the .go files in dir including overlay additions,
+// and reports whether any existed on disk before the edits.
+func goFileNames(dir string, overlay map[string][]byte) (names []string, before bool, err error) {
+	entries, err := os.ReadDir(dir)
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			before = true
 			names = append(names, e.Name())
 		}
 	}
@@ -595,8 +591,12 @@ func goFileNames(dir string, overlay map[string][]byte) []string {
 			names = append(names, filepath.Base(path))
 		}
 	}
+	// A move can introduce a package in a new directory.
+	if err != nil && !(os.IsNotExist(err) && len(names) != 0) {
+		return nil, false, err
+	}
 	slices.Sort(names)
-	return slices.Compact(names)
+	return slices.Compact(names), before, nil
 }
 
 var (
