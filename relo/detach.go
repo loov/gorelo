@@ -352,7 +352,10 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 				rr.Group.Name, nodeString(sel, fset), fset.Position(sel.Pos()))
 		}
 		switch {
-		case ms.Expr && ms.PtrOperand && !ptrRecv:
+		case ms.Expr && len(ms.Path) > 0 && (call == nil || len(call.Args) == 0):
+			return fmt.Errorf("cannot detach %q: promoted method expression %s at %v needs an explicit receiver argument; wrap it in a function literal first",
+				rr.Group.Name, nodeString(sel, fset), fset.Position(sel.Pos()))
+		case ms.Expr && len(ms.Path) == 0 && ms.PtrOperand && !ptrRecv:
 			return fmt.Errorf("cannot detach %q: method expression %s at %v takes a pointer, but the method has a value receiver",
 				rr.Group.Name, nodeString(sel, fset), fset.Position(sel.Pos()))
 		case !ms.Expr && call == nil:
@@ -376,10 +379,6 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 		}
 
 		remove := ed.Span{Path: filePath, Start: xStart, End: selStart}
-		if ms.Expr {
-			edits.Discard(remove, "detach-method-expression")
-			continue // the receiver is already the first argument
-		}
 		var prefix, suffix string
 		for _, f := range ms.Path {
 			suffix += "." + f
@@ -389,6 +388,24 @@ func detachCallSites(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) error {
 			prefix = "&"
 		case !ptrRecv && ms.PtrOperand:
 			prefix = "*"
+		}
+		if ms.Expr {
+			edits.Discard(remove, "detach-method-expression")
+			if len(ms.Path) > 0 {
+				// The first argument is the outer receiver. Select
+				// the promoted method's receiver inside that argument.
+				arg := call.Args[0]
+				switch arg.(type) {
+				case *ast.BinaryExpr, *ast.UnaryExpr, *ast.StarExpr:
+					prefix, suffix = prefix+"(", ")"+suffix
+				}
+				tf := fset.File(arg.Pos())
+				if prefix != "" {
+					edits.Insert(ed.Anchor{Path: filePath, Offset: tf.Offset(arg.Pos())}, prefix, ed.SideBefore, "detach-expression-argument")
+				}
+				edits.Insert(ed.Anchor{Path: filePath, Offset: tf.Offset(arg.End())}, suffix, ed.SideBefore, "detach-expression-argument")
+			}
+			continue
 		}
 		if len(call.Args) > 0 {
 			suffix += ", "
