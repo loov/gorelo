@@ -731,3 +731,25 @@ func TestImportCycleIgnoresRemovedDecl(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFileScopeClashesIgnoreOutgoingUses(t *testing.T) {
+	t.Parallel()
+	for name, src := range map[string]string{
+		"len": "package m\nfunc Move(xs []int)int{return len(xs)}\n",
+		"fmt": "package m\nimport \"fmt\"\nfunc Move(){fmt.Println(1)}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ix, dir := loadVerifyModule(t, map[string]string{
+				"src.go":  src,
+				"stay.go": "package m\nfunc Stay(){}\n",
+			})
+			_, err := Compile(ix, []Relo{
+				{Ident: findDefIdentInIndex(ix, "Stay"), Rename: name},
+				{Ident: findDefIdentInIndex(ix, "Move"), MoveTo: filepath.Join(dir, "r", "r.go")},
+			}, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

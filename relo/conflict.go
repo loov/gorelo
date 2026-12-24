@@ -959,6 +959,19 @@ func checkImportCycles(cc *compileCtx) error {
 		test     bool
 	}
 	var edges []edge
+	// Import pruning can remove a name when its last use moves out.
+	// Compare new declarations against the imports left after assembly.
+	type packageKey struct{ dir, name string }
+	newNames := make(map[packageKey]map[string]bool)
+	for _, rr := range cc.resolved {
+		if introducesPackageName(rr) {
+			key := packageKey{rr.TargetDir, cc.targetPkgName(rr)}
+			if newNames[key] == nil {
+				newNames[key] = make(map[string]bool)
+			}
+			newNames[key][rr.TargetName] = true
+		}
+	}
 	all := make(importGraph)
 	for _, path := range sortedKeys(files) {
 		fs := files[path]
@@ -968,6 +981,19 @@ func checkImportCycles(cc *compileCtx) error {
 			syntax, err = parser.ParseFile(token.NewFileSet(), path, fs.content, parser.ImportsOnly)
 			if err != nil {
 				return fmt.Errorf("planned edit does not parse: %w", err)
+			}
+		}
+		if names := newNames[packageKey{fs.dir, syntax.Name.Name}]; names != nil {
+			for _, imp := range syntax.Imports {
+				var name string
+				if imp.Name != nil {
+					name = imp.Name.Name
+				} else {
+					name = packageNameForImport(cc.ix, importPath(imp))
+				}
+				if names[name] {
+					return fmt.Errorf("name collision: %q is also the name of an import in %q", name, path)
+				}
 			}
 		}
 		// External test packages and ignored generators may import the
@@ -1259,22 +1285,23 @@ func packageScopeDecl(pkg *mast.Package, name string) token.Pos {
 	return token.NoPos
 }
 
-// checkFileScopeClashes returns an error when a declaration renamed or
-// moved into a package takes a name that a file of that package imports,
-// which the compiler rejects, or a predeclared name such as len that
-// code in the package uses, which would then refer to the declaration.
+func introducesPackageName(rr *resolvedRelo) bool {
+	if rr.File == nil || isRemoval(rr) || !rr.Group.IsPackageScope() || (rr.TargetName == rr.Group.Name && !rr.isCrossPackageMove() && !rr.Relo.Detach) {
+		return false
+	}
+	switch rr.targetKind() {
+	case mast.ObjectFunc, mast.ObjectConst, mast.ObjectVar, mast.ObjectTypeName:
+		return true
+	}
+	return false
+}
+
+// checkFileScopeClashes rejects names that shadow a builtin in code
+// that remains in or moves into the destination package.
 func checkFileScopeClashes(cc *compileCtx) error {
 	ix := cc.ix
 	for _, rr := range cc.resolved {
-		if rr.File == nil || (rr.TargetName == rr.Group.Name && !rr.isCrossPackageMove() && !rr.Relo.Detach) {
-			continue
-		}
-		switch rr.targetKind() {
-		case mast.ObjectFunc, mast.ObjectConst, mast.ObjectVar, mast.ObjectTypeName:
-		default:
-			continue
-		}
-		if !rr.Group.IsPackageScope() {
+		if !introducesPackageName(rr) || types.Universe.Lookup(rr.TargetName) == nil {
 			continue
 		}
 		name := rr.TargetName
@@ -1282,6 +1309,7 @@ func checkFileScopeClashes(cc *compileCtx) error {
 		type region struct {
 			file       *ast.File
 			start, end token.Pos
+			skip       movedSpanIndex
 		}
 		var regions []region
 		pkgName := cc.targetPkgName(rr)
@@ -1290,32 +1318,17 @@ func checkFileScopeClashes(cc *compileCtx) error {
 			if filepath.Dir(path) != rr.TargetDir || f.Syntax.Name.Name != pkgName {
 				continue
 			}
-			for _, imp := range f.Syntax.Imports {
-				var impName string
-				if imp.Name != nil {
-					impName = imp.Name.Name
-				} else {
-					impName = packageNameForImport(ix, importPath(imp))
-				}
-				if impName == name {
-					return fmt.Errorf("name collision: %q is also the name of an import in %q",
-						name, path)
-				}
-			}
-			regions = append(regions, region{f.Syntax, f.Syntax.Pos(), f.Syntax.End()})
-		}
-		if types.Universe.Lookup(name) == nil {
-			continue
+			regions = append(regions, region{f.Syntax, f.Syntax.Pos(), f.Syntax.End(), cc.movedSpans})
 		}
 		for _, other := range cc.resolved {
 			s := cc.spans[other]
-			if s != nil && other.TargetDir == rr.TargetDir && other.isCrossPackageMove() {
+			if s != nil && other.TargetDir == rr.TargetDir && other.isCrossFileMove() && !isRemoval(other) && cc.targetPkgName(other) == pkgName {
 				tf := ix.Fset.File(other.File.Syntax.Pos())
-				regions = append(regions, region{other.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End)})
+				regions = append(regions, region{other.File.Syntax, tf.Pos(s.Start), tf.Pos(s.End), nil})
 			}
 		}
 		for _, r := range regions {
-			if use := predeclaredUse(ix, r.file, r.start, r.end, name); use.IsValid() {
+			if use := predeclaredUse(ix, r.file, r.start, r.end, name, r.skip); use.IsValid() {
 				return fmt.Errorf("name collision: %q would shadow the predeclared %q used at %v",
 					name, name, ix.Fset.Position(use))
 			}
@@ -1384,7 +1397,7 @@ func universeNamesIn(ix *mast.Index, file *ast.File, start, end token.Pos) []str
 // identifier name in [start, end) of file, or token.NoPos. Identifiers
 // that mast links to a declaration are not predeclared references, and
 // neither are selectors.
-func predeclaredUse(ix *mast.Index, file *ast.File, start, end token.Pos, name string) token.Pos {
+func predeclaredUse(ix *mast.Index, file *ast.File, start, end token.Pos, name string, skip movedSpanIndex) token.Pos {
 	found := token.NoPos
 	selectors := make(map[*ast.Ident]bool)
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -1398,7 +1411,10 @@ func predeclaredUse(ix *mast.Index, file *ast.File, start, end token.Pos, name s
 			selectors[n.Sel] = true
 		case *ast.Ident:
 			if n.Name == name && n != file.Name && !selectors[n] && n.Pos() >= start && ix.Group(n) == nil {
-				found = n.Pos()
+				pos := ix.Fset.PositionFor(n.Pos(), false)
+				if !skip.Contains(pos.Filename, pos.Offset, pos.Offset+len(name)) {
+					found = n.Pos()
+				}
 			}
 		}
 		return true

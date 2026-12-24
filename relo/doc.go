@@ -54,7 +54,7 @@
 //   - Phase 5 (conflicts): detect movement conflicts (same group sent to
 //     different targets), naming conflicts (duplicate names in the target
 //     package or among a type's fields and methods, promoted ones
-//     included; names that clash with an import or shadow a builtin the
+//     included; names that shadow a builtin the
 //     package uses; references captured by locals), references to
 //     unexported or main-package symbols, and build-constraint
 //     propagation issues.
@@ -85,7 +85,8 @@
 //     checking the import graph.
 //
 //   - Phase 8b (import cycles): rebuild the module's import graph from
-//     the assembled files and reject the plan if it contains a cycle.
+//     the assembled files and reject import cycles and name clashes
+//     with remaining imports.
 //
 //   - Phase 8c (verify): type-check edited packages and their direct
 //     and indirect importers in the index. Check the host and build
