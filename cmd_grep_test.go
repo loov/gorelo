@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -59,20 +60,24 @@ func TestCompileContentGlob(t *testing.T) {
 }
 
 func BenchmarkGrepLongLine(b *testing.B) {
-	ix := &mast.Index{Fset: token.NewFileSet()}
-	src := []byte("package p\nfunc F(){ _ = \"" + strings.Repeat("x", 10000) + "\" }\n")
-	f, err := parser.ParseFile(ix.Fset, "a.go", src, 0)
-	if err != nil {
-		b.Fatal(err)
-	}
-	file := &mast.File{Path: "a.go", Syntax: f, Src: src}
-	fd := f.Decls[0].(*ast.FuncDecl)
-	re := regexp.MustCompile(".")
-	b.ReportAllocs()
-	for b.Loop() {
-		r, ok := grepDecl(ix, ".", file, fd, re)
-		if !ok || len(r.Matches) != 1 {
-			b.Fatal("expected one matching line")
-		}
+	for _, n := range []int{10000, 20000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			ix := &mast.Index{Fset: token.NewFileSet()}
+			src := []byte("package p\nfunc F(){ _ = \"" + strings.Repeat("x", n) + "\" }\n")
+			f, err := parser.ParseFile(ix.Fset, "a.go", src, 0)
+			if err != nil {
+				b.Fatal(err)
+			}
+			file := &mast.File{Path: "a.go", Syntax: f, Src: src}
+			fd := f.Decls[0].(*ast.FuncDecl)
+			re := regexp.MustCompile(".")
+			b.ReportAllocs()
+			for b.Loop() {
+				r, ok := grepDecl(ix, ".", file, fd, re)
+				if !ok || len(r.Matches) != 1 {
+					b.Fatal("expected one matching line")
+				}
+			}
+		})
 	}
 }

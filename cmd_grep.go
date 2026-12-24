@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -161,24 +162,26 @@ func grepDecl(ix *mast.Index, absDir string, file *mast.File, fd *ast.FuncDecl, 
 	}
 	src := file.Src[start:end]
 
-	locs := re.FindAllIndex(src, -1)
-	if len(locs) == 0 {
-		return grepResult{}, false
-	}
-
+	// Resume on the line after each match start. A multiline match
+	// can contain another alternative starting on a later line.
 	tf := ix.Fset.File(fd.Pos())
 	var matches []grepMatch
-	// Matches arrive in source order. Copy a line only once even if
-	// every character on it matches.
-	lastLine := 0
-	for _, loc := range locs {
-		line := tf.PositionFor(tf.Pos(start+loc[0]), false).Line
-		if line == lastLine {
-			continue
+	for pos := 0; pos < len(src); {
+		loc := re.FindIndex(src[pos:])
+		if loc == nil {
+			break
 		}
-		lastLine = line
-		text := lineText(file, tf, line)
-		matches = append(matches, grepMatch{Line: line, Text: text})
+		pos += loc[0]
+		line := tf.PositionFor(tf.Pos(start+pos), false).Line
+		matches = append(matches, grepMatch{Line: line, Text: lineText(file, tf, line)})
+		n := bytes.IndexByte(src[pos:], '\n')
+		if n < 0 {
+			break
+		}
+		pos += n + 1
+	}
+	if len(matches) == 0 {
+		return grepResult{}, false
 	}
 
 	r := grepResult{

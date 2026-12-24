@@ -1,0 +1,14 @@
+exec gorelo grep 'begin*end|middle'
+stdout '3: begin'
+stdout '4: middle'
+
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.go --
+package m
+func F(){ _ = `
+begin
+middle
+end` }
