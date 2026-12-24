@@ -84,7 +84,9 @@ func computeLocalRenames(cc *compileCtx, locals []Relo) error {
 
 		blocks := declBlocks(file, scope.decl)
 		for _, other := range localScopes(file, newName, cc.localNames) {
-			if other.decl == scope.decl {
+			// A short declaration may assign to an existing variable.
+			// localScopes lists every name on its left, including such uses.
+			if slices.ContainsFunc(grp.Idents, func(id *mast.Ident) bool { return id.Ident.Pos() == other.decl }) {
 				continue
 			}
 			if slices.ContainsFunc(declBlocks(file, other.decl), func(b ast.Node) bool { return slices.Contains(blocks, b) }) {
