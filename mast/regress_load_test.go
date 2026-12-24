@@ -183,6 +183,7 @@ func TestLoadPatternScope(t *testing.T) {
 		{".", []string{"m"}},
 		{"./p", []string{"m/p"}},
 		{"./p/...", []string{"m/p", "m/p/q"}},
+		{filepath.Join(dir, "p", "..."), []string{"m/p", "m/p/q"}},
 		{"./...", []string{"m", "m/b", "m/p", "m/p/q"}},
 		{"./nope", nil},
 	} {

@@ -973,6 +973,7 @@ func walkRoots(dir string, patterns []string, initial []*packages.Package) []wal
 		}
 	}
 	for _, p := range patterns {
+		p = filepath.ToSlash(p)
 		if !build.IsLocalImport(p) && !filepath.IsAbs(p) {
 			continue
 		}
@@ -980,8 +981,9 @@ func walkRoots(dir string, patterns []string, initial []*packages.Package) []wal
 		if i := strings.Index(p, "..."); i >= 0 {
 			r = walkRoot{dir: p[:strings.LastIndex(p[:i], "/")+1], recursive: true}
 		}
+		r.dir = filepath.Clean(filepath.FromSlash(r.dir))
 		if !filepath.IsAbs(r.dir) {
-			r.dir = filepath.Join(dir, filepath.FromSlash(r.dir))
+			r.dir = filepath.Join(dir, r.dir)
 		}
 		add(r)
 	}
@@ -1120,6 +1122,10 @@ func ReadModulePath(dir string) string {
 // ImportPath returns the import path of the package in dir, derived
 // from the nearest go.mod at or above dir, or "" when there is none.
 func ImportPath(dir string) string {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
 	f, modDir := findModule(dir)
 	if f == nil {
 		return ""

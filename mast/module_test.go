@@ -44,3 +44,11 @@ func TestImportPath(t *testing.T) {
 		}
 	}
 }
+
+func TestImportPathRelative(t *testing.T) {
+	dir := writeModule(t, map[string]string{"a/b/x.go": "package b\n"})
+	t.Chdir(filepath.Join(dir, "a", "b"))
+	if got := mast.ImportPath("."); got != "m/a/b" {
+		t.Errorf("ImportPath(.) = %q, want m/a/b", got)
+	}
+}
