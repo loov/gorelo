@@ -273,19 +273,6 @@ func fieldNames(fl *ast.FieldList) []string {
 	return names
 }
 
-func formatTypeParams(fl *ast.FieldList, fset *token.FileSet) string {
-	var parts []string
-	for _, field := range fl.List {
-		typeStr := nodeString(field.Type, fset)
-		names := make([]string, len(field.Names))
-		for i, n := range field.Names {
-			names[i] = n.Name
-		}
-		parts = append(parts, strings.Join(names, ", ")+" "+typeStr)
-	}
-	return strings.Join(parts, ", ")
-}
-
 func formatFieldList(fl *ast.FieldList, fset *token.FileSet, params []string) string {
 	var parts []string
 	for _, field := range fl.List {

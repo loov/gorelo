@@ -1,0 +1,24 @@
+Bound=Range
+S.Gen=!
+Run=S.Run
+
+-- input/go.mod --
+module example.com/pkg
+
+go 1.27
+-- input/s.go --
+package pkg
+
+type Bound interface{ ~int }
+type S[T any] struct{}
+
+func (s S[T]) Gen[P Bound](v P) {}
+func Run[T any, P Bound](s S[T], v P) {}
+-- golden/s.go --
+package pkg
+
+type Range interface{ ~int }
+type S[T any] struct{}
+
+func Gen[P Range, T any](s S[T], v P) {}
+func (s S[T]) Run[P Range](v P) {}

@@ -198,8 +198,8 @@ func fieldListTypes(fl *ast.FieldList) []ast.Expr {
 	return out
 }
 
-// detachTypeParams returns the bracketed type parameter list text for
-// the detached function, or "" when it has none. The method's own type
+// detachTypeParams returns the receiver parameters to append to the
+// detached function, or "" when it has none. The method's own type
 // parameters (Go 1.27 generic methods) come first, followed by the
 // receiver's type parameters with constraints copied from the type
 // declaration. Method parameters go first so explicit instantiations
@@ -210,9 +210,6 @@ func fieldListTypes(fl *ast.FieldList) []ast.Expr {
 func detachTypeParams(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) (string, error) {
 	ix := cc.ix
 	var parts []string
-	if tp := fd.Type.TypeParams; tp != nil && len(tp.List) > 0 {
-		parts = append(parts, formatTypeParams(tp, ix.Fset))
-	}
 	args := typeArgExprs(fd.Recv.List[0].Type)
 	if len(args) > 0 {
 		recvType := receiverTypeIdent(fd.Recv)
@@ -252,7 +249,7 @@ func detachTypeParams(cc *compileCtx, rr *resolvedRelo, fd *ast.FuncDecl) (strin
 	if len(parts) == 0 {
 		return "", nil
 	}
-	return "[" + strings.Join(parts, ", ") + "]", nil
+	return strings.Join(parts, ", "), nil
 }
 
 // copiedConstraint rewrites a copy of the constraint for the detached
@@ -287,11 +284,14 @@ func detachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, typePar
 	src := fileContent(rr.File)
 	path := rr.File.Path
 
-	// Rewrite (or insert) the type parameter list.
-	if tp := fd.Type.TypeParams; tp != nil {
-		emitEdit(edits, path, fset.Position(tp.Opening).Offset, fset.Position(tp.Closing).Offset+1, typeParams, "detach-type-params")
-	} else if typeParams != "" {
-		emitEdit(edits, path, fset.Position(fd.Type.Params.Opening).Offset, fset.Position(fd.Type.Params.Opening).Offset, typeParams, "detach-type-params")
+	// Leave existing constraints in place for renames and import edits.
+	if typeParams != "" {
+		at, text := fd.Type.Params.Opening, "["+typeParams+"]"
+		if tp := fd.Type.TypeParams; tp != nil {
+			at, text = tp.List[len(tp.List)-1].End(), ", "+typeParams
+		}
+		off := fset.Position(at).Offset
+		emitEdit(edits, path, off, off, text, "detach-type-params")
 	}
 
 	// Remove receiver: from opening paren to closing paren + trailing space.
@@ -642,28 +642,54 @@ func constraintPackages(ix *mast.Index, expr ast.Expr) []string {
 	return pkgs
 }
 
-// attachTypeParamsText returns the rewritten bracketed type parameter
-// list of fd with the parameters at the given positions removed, or ""
-// when none remain.
-func attachTypeParamsText(fd *ast.FuncDecl, removed []int, fset *token.FileSet) string {
-	kept := &ast.FieldList{}
-	pos := 0
-	for _, f := range fd.Type.TypeParams.List {
-		nf := &ast.Field{Type: f.Type}
-		for _, n := range f.Names {
-			if !slices.Contains(removed, pos) {
-				nf.Names = append(nf.Names, n)
+// dropReceiverParams removes runs of names or whole fields, keeping
+// edits to the constraints that remain on the method.
+func dropReceiverParams(edits *ed.Plan, path string, tf *token.File, tp *ast.FieldList, removed []int) {
+	drop := func(start, end token.Pos) {
+		edits.Discard(ed.Span{Path: path, Start: tf.Offset(start), End: tf.Offset(end)}, "attach-type-params")
+	}
+	if len(removed) == len(fieldListTypes(tp)) {
+		drop(tp.Pos(), tp.End())
+		return
+	}
+	// Remove the following comma, or the preceding one for a
+	// trailing run. The caller handles lists with no survivors.
+	dropRuns := func(nodes []ast.Node, remove []bool) {
+		for i := 0; i < len(nodes); {
+			if !remove[i] {
+				i++
+				continue
 			}
+			start := i
+			for i < len(nodes) && remove[i] {
+				i++
+			}
+			if i < len(nodes) {
+				drop(nodes[start].Pos(), nodes[i].Pos())
+			} else {
+				drop(nodes[start-1].End(), nodes[i-1].End())
+			}
+		}
+	}
+	var fields []ast.Node
+	var dropFields []bool
+	pos := 0
+	for _, f := range tp.List {
+		var names []ast.Node
+		var dropNames []bool
+		for _, name := range f.Names {
+			names = append(names, name)
+			dropNames = append(dropNames, slices.Contains(removed, pos))
 			pos++
 		}
-		if len(nf.Names) > 0 {
-			kept.List = append(kept.List, nf)
+		whole := !slices.Contains(dropNames, false)
+		if !whole {
+			dropRuns(names, dropNames)
 		}
+		fields = append(fields, f)
+		dropFields = append(dropFields, whole)
 	}
-	if len(kept.List) == 0 {
-		return ""
-	}
-	return "[" + formatTypeParams(kept, fset) + "]"
+	dropRuns(fields, dropFields)
 }
 
 func attachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvParams []int, edits *ed.Plan) {
@@ -673,8 +699,7 @@ func attachDeclEdits(ix *mast.Index, rr *resolvedRelo, fd *ast.FuncDecl, recvPar
 
 	// Drop the type parameters that moved onto the receiver.
 	if tp := fd.Type.TypeParams; tp != nil && len(recvParams) > 0 {
-		emitEdit(edits, path, fset.Position(tp.Opening).Offset, fset.Position(tp.Closing).Offset+1,
-			attachTypeParamsText(fd, recvParams, fset), "attach-type-params")
+		dropReceiverParams(edits, path, fset.File(tp.Pos()), tp, recvParams)
 	}
 
 	tf := fset.File(fd.Pos())
