@@ -6,6 +6,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Parse parses rules from data. The filename is used in error messages.
@@ -283,6 +285,20 @@ func ParseItem(tok string) (Item, error) {
 			dotOff := strings.Index(last, ".")
 			if explicitField {
 				dotOff = strings.LastIndex(last, ".")
+			} else if dotOff > 0 {
+				// Components that cannot name a declaration must belong
+				// to the package (./pkg.v2-beta.F or ./pkg.2.T.X).
+				for start := dotOff + 1; start < len(last); {
+					part, _, ok := strings.Cut(last[start:], ".")
+					if !ok || part == "" {
+						break
+					}
+					end := start + len(part)
+					if !token.IsIdentifier(part) && !strings.ContainsAny(part, "*?[]") {
+						dotOff = end
+					}
+					start = end + 1
+				}
 			}
 			// "./.Name" names the package in the current directory,
 			// but "pkg/.Name" has an empty last path element.
@@ -490,7 +506,8 @@ func stripComment(line string) string {
 		if line[i] != '#' {
 			continue
 		}
-		if i == 0 || line[i-1] == ' ' || line[i-1] == '\t' {
+		prev, _ := utf8.DecodeLastRuneInString(line[:i])
+		if i == 0 || unicode.IsSpace(prev) {
 			return line[:i]
 		}
 	}

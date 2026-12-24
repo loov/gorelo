@@ -215,3 +215,11 @@ func TestStubsAssignment(t *testing.T) {
 		}
 	}
 }
+
+func TestCommentAfterUnicodeSpace(t *testing.T) {
+	t.Parallel()
+	f, err := Parse("test", []byte("F=G\u00a0# comment"))
+	if err != nil || len(f.Rules) != 1 || len(f.Rules[0].Items) != 1 {
+		t.Fatalf("got %v, %v", f, err)
+	}
+}

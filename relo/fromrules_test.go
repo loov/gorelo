@@ -250,3 +250,19 @@ func TestFromRulesSameFileInit(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestFromRulesDottedNonIdentifier(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"pkg.2", "pkg.v2-beta", "pkg.v2.api-beta"} {
+		ix, dir := loadFromRulesIndex(t, map[string]string{"go.mod": "module m\n\ngo 1.21\n", path + "/a.go": "package p\nfunc F(){}\n"})
+		f, err := rules.Parse("test", []byte("./"+path+".F=G"))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		r, _, err := relo.FromRules(ix, f.Rules, dir)
+		if err != nil || len(r) != 1 || r[0].Rename != "G" {
+			t.Errorf("%s: %v %v", path, r, err)
+		}
+	}
+}
