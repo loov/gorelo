@@ -223,7 +223,7 @@ func newServer(ix *mast.Index, dir string) *server {
 			rel := relativePath(dir, f.Path)
 			if _, ok := s.files[rel]; !ok {
 				s.files[rel] = f
-				s.fileLines[f.Path] = strings.Split(string(f.Src), "\n")
+				s.fileLines[f.Path] = strings.Split(strings.TrimSuffix(string(f.Src), "\n"), "\n")
 			}
 			ast.Inspect(f.Syntax, func(n ast.Node) bool {
 				id, ok := n.(*ast.Ident)
@@ -418,23 +418,10 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var lines []sourceLine
-	lineNum := 1
 	lineStart := 0
-	for i, b := range src {
-		if b == '\n' {
-			lines = append(lines, sourceLine{
-				Num:     lineNum,
-				Content: renderLine(srcStr[lineStart:i], lineStart),
-			})
-			lineNum++
-			lineStart = i + 1
-		}
-	}
-	if lineStart < len(src) {
-		lines = append(lines, sourceLine{
-			Num:     lineNum,
-			Content: renderLine(srcStr[lineStart:], lineStart),
-		})
+	for i, line := range s.fileLines[file.Path] {
+		lines = append(lines, sourceLine{Num: i + 1, Content: renderLine(line, lineStart)})
+		lineStart += len(line) + 1
 	}
 
 	data := struct {

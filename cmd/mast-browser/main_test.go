@@ -336,3 +336,11 @@ func TestIndependentHandlers(t *testing.T) {
 		}
 	}
 }
+
+func TestPhysicalLines(t *testing.T) {
+	t.Parallel()
+	s := loadTestServer(t, "package m\n\nvar A int\n")
+	if got := len(s.fileLines[filepath.Join(s.dir, "a.go")]); got != 3 {
+		t.Fatalf("got %d lines", got)
+	}
+}
