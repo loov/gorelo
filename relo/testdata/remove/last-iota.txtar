@@ -1,0 +1,19 @@
+B=-
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+const (
+	A = iota
+	B
+)
+-- golden/a.go --
+package m
+
+const (
+	A = iota
+)

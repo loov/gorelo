@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -394,6 +395,9 @@ func checkConstBlock(ix *mast.Index, gd *ast.GenDecl, file *mast.File, resolved 
 	}
 
 	for _, d := range sortedKeys(byDest) {
+		if filepath.Base(d) == removedFile {
+			continue
+		} // Only surviving specs must preserve their values.
 		idx := byDest[d]
 		for k, i := range idx {
 			orig := provider(all, i)

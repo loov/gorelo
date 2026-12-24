@@ -1,0 +1,14 @@
+A=-
+@error depends on iota
+
+-- input/go.mod --
+module example.com/m
+
+go 1.21
+-- input/a.go --
+package m
+
+const (
+	A = iota
+	B
+)
